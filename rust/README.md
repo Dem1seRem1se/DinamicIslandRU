@@ -27,7 +27,7 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - Focus countdown timer: configurable 1–180 minutes, start, pause, resume and reset.
 - Focus duration is stored in the Rust app data file; the active countdown continues when switching between app sections and resets when the app is closed.
 - Windows system media integration through Global System Media Transport Controls: current track title/artist, playback state, timeline and previous/play-pause/next commands.
-- Media controls are available on the Music page and directly on the floating island; a background worker polls Windows media sessions without blocking the UI.
+- Media controls are available on the Music page and directly on the floating island; a background worker polls Windows media sessions without blocking the UI. The floating island reads the latest shared snapshot itself, so track metadata continues updating while the main window is hidden.
 - Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
 This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
@@ -90,4 +90,4 @@ The app checks for releases at startup and every six hours while running, and al
 
 ## Windows media integration
 
-The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork, choosing between multiple sessions and seeking are not implemented yet.
+The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork, choosing between multiple sessions and seeking are not implemented yet. Timeline values are normalized relative to the track start and clamped to the reported duration; regression tests cover these cases.
