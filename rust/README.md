@@ -65,6 +65,6 @@ The source repository is private, so a distributed client must not embed a GitHu
 
 The Settings page can register/unregister the current executable in the current user's Windows Run key. It does not require administrator privileges.
 
-GitHub release checks query the latest stable release for the configured repository. For a private repository, enter a fine-grained personal access token with read-only Contents access. The token is stored in Windows Credential Manager and is never written to the app's JSON settings. For a public repository no token is required.
+GitHub release checks query the latest published release (including prereleases) for the configured repository. For a private repository, enter a fine-grained personal access token with read-only Contents access. The token is stored in Windows Credential Manager and is never written to the app's JSON settings. For a public repository no token is required.
 
-This milestone checks and displays release metadata only. It does not yet download, verify, replace or install an update. Alpha/prerelease tags are not returned by the GitHub `releases/latest` endpoint.
+The app checks for releases at startup and every six hours while running, and also offers a manual check. This milestone displays release metadata only. It does not yet download, verify, replace or install an update. Alpha/prerelease tags are not returned by the GitHub `releases/latest` endpoint.
