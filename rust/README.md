@@ -85,9 +85,9 @@ The app checks for releases at startup and every six hours while running, and al
 
 ## Проверка сборки
 
-Для проверки актуального состояния ветки используется GitHub Actions: `cargo check`, `cargo test` (включая проверку WGSL через Naga) и `cargo build --release` на Windows x64. Результат следует сверять с SHA текущего коммита ветки, а не только с последним завершившимся запуском.
+Для проверки актуального состояния ветки используется GitHub Actions: `cargo check`, `cargo test` (включая проверку WGSL через Naga) и `cargo build --release` на Windows x64. Последняя подтверждённая проверка: run #31, commit `9a808aa1936ade11aa0570304beae9c1b42cd805` — `cargo check`, `cargo test`, `cargo build --release` и загрузка EXE-артефакта завершились успешно. Workflow использует `actions/checkout@v6` и `actions/upload-artifact@v6` (Node.js 24).
 
 
 ## Windows media integration
 
-The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork is not implemented yet. The session selector enumerates available GSMTC sessions and keeps commands targeted at the selected session. Seeking uses the selected session's reported timeline and clamps requests to its duration; live behavior still depends on player support.
+The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork is the next planned media milestone. The session selector enumerates available GSMTC sessions and keeps commands targeted at the selected session. Seeking uses the selected session's reported timeline and clamps requests to its duration; live behavior still depends on player support.
