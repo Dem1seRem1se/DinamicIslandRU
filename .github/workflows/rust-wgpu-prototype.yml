@@ -32,7 +32,7 @@ jobs:
         working-directory: rust
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -52,7 +52,7 @@ jobs:
         run: cargo build --release
 
       - name: Upload Windows executable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: DynamicIslandRU-Rust-${{ github.sha }}
           path: rust/target/release/dynamic-island-ru.exe
