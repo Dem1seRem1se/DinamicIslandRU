@@ -6,3 +6,7 @@ dist/
 dist-installer/
 DynamicIslandRU.spec
 *.log
+
+# Rust prototype
+/rust/target/
+/rust/Cargo.lock
