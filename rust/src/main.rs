@@ -153,7 +153,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 has_session: true,
                                 title: "Загрузка названия…".to_owned(),
                                 artist: String::new(),
-                                source_app: session.SourceAppUserModelId().map(|value| value.to_string()).unwrap_or_default(),
+                                source_app: session.SourceAppUserModelId().map(|value| value.to_string_lossy()).unwrap_or_default(),
                                 is_playing: false,
                                 position_secs: 0,
                                 duration_secs: 0,
@@ -162,8 +162,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
 
                             if let Ok(properties) = session.TryGetMediaPropertiesAsync() {
                                 if let Ok(properties) = properties.await {
-                                    next.title = properties.Title().map(|value| value.to_string()).unwrap_or_default();
-                                    next.artist = properties.Artist().map(|value| value.to_string()).unwrap_or_default();
+                                    next.title = properties.Title().map(|value| value.to_string_lossy()).unwrap_or_default();
+                                    next.artist = properties.Artist().map(|value| value.to_string_lossy()).unwrap_or_default();
                                 }
                             }
                             if next.title.trim().is_empty() {
