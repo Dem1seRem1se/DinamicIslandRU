@@ -1,5 +1,14 @@
 # История изменений — Dynamic Island RU
 
+## Rust 0.1.0-alpha.1 / Python 0.2.0 — автозапуск и GitHub — 2026-12-07
+
+- Исправлен egui 0.38 API: используется `Panel::exact_size` и актуальный метод `show`.
+- Rust: добавлены настройки дизайна (акцент, прозрачность, свечение, скругление) с отдельным файлом настроек.
+- Rust: добавлена проверка latest stable GitHub Release; токен приватного репозитория хранится в Windows Credential Manager.
+- Rust и Python: добавлен управляемый автозапуск через HKCU Run key без прав администратора.
+- Автоматическая загрузка и установка Rust-обновлений пока не реализованы.
+
+
 ## Rust prototype — 0.1.0-alpha.1 — 2026-12-07 (shader groundwork and CI fixes)
 
 - Fixed Rust compilation issues identified by the first Windows CI run: egui 0.38 uses unified `Panel` API (the old `SidePanel` and `TopBottomPanel` were removed); moved viewport-close commands outside the UI closure to avoid a borrow conflict.
