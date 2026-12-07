@@ -1,5 +1,16 @@
 # История изменений — Dynamic Island RU
 
+## Rust 0.1.0-alpha.1 — обложки музыкальных треков — 2026-12-07
+
+- Добавлено получение thumbnail-обложки из Windows GSMTC через `Thumbnail()` и WinRT `OpenReadAsync()`.
+- Поток читается в фоне через `DataReader`; данные больше 5 МиБ отбрасываются для ограничения памяти.
+- Добавлено декодирование PNG/JPEG/WebP и кэширование `egui::TextureHandle` до смены трека.
+- Обложка показывается на странице «Музыка» и в отдельном острове; при отсутствии поддерживаемого изображения сохраняется fallback-значок.
+- Добавлены `image` и `Storage_Streams` в зависимости Rust.
+- CI для итогового коммита ещё должен подтвердить `cargo check`, `cargo test` и `cargo build --release`.
+- Версия остаётся `0.1.0-alpha.1`; Python `main` не затронут.
+
+
 ## Rust 0.1.0-alpha.1 — обновление GitHub Actions до Node.js 24 — 2026-12-07
 
 - Обновлены actions/checkout с v4 до v6 и actions/upload-artifact с v4 до v6: новые major-версии используют Node.js 24 и убирают предупреждение о принудительном запуске Node.js 20 actions на Node.js 24.
