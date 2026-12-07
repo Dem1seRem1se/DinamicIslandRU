@@ -277,8 +277,10 @@ impl DynamicIslandApp {
             ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.5).text("Свечение"));
             ui.add(egui::Slider::new(&mut self.design.radius, 0.08..=0.48).text("Скругление"));
             if ui.button("Сохранить дизайн").clicked() {
-                self.settings_status = save_design(&self.design).unwrap_or_else(|e| format!("Ошибка сохранения: {e}"));
-                if self.settings_status.is_empty() { self.settings_status = "Дизайн сохранён".to_owned(); }
+                self.settings_status = match save_design(&self.design) {
+                    Ok(()) => "Дизайн сохранён".to_owned(),
+                    Err(e) => format!("Ошибка сохранения: {e}"),
+                };
             }
         });
         ui.add_space(10.0);
@@ -294,7 +296,7 @@ impl DynamicIslandApp {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.heading("GitHub — проверка обновлений");
             ui.label(format!("Репозиторий: {GITHUB_REPO}"));
-            ui.label("Для приватного репозитория нужен Fine-grained token с Contents: Read. Он сохраняется в Диспетчере учётных данных Windows, а не в JSON.");
+            ui.label("Репозиторий открыт: проверка обновлений и загрузка публичных релизов не требуют токена. Поле ниже нужно только если репозиторий снова станет приватным; токен хранится в Диспетчере учётных данных Windows.");
             ui.add(egui::TextEdit::singleline(&mut self.github_token_input).password(true).hint_text("GitHub token для приватного репозитория").desired_width(520.0));
             ui.horizontal(|ui| {
                 if ui.button("Сохранить подключение").clicked() {
