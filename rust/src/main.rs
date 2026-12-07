@@ -570,6 +570,7 @@ struct DynamicIslandApp {
     #[cfg(windows)]
     tray_icon: Option<tray_icon::TrayIcon>,
     tray_action_rx: std::sync::mpsc::Receiver<TrayAction>,
+    hide_root_after_island_open: bool,
     quit_requested: bool,
 }
 
@@ -615,6 +616,7 @@ impl DynamicIslandApp {
             #[cfg(windows)]
             tray_icon,
             tray_action_rx,
+            hide_root_after_island_open: false,
             quit_requested: false,
         }
     }
@@ -1321,6 +1323,12 @@ impl DynamicIslandApp {
 }
 
 impl eframe::App for DynamicIslandApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // eframe calls logic while the root window is hidden, allowing tray
+        // menu commands to restore it without keeping an invisible UI frame alive.
+        self.process_tray_actions(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.process_tray_actions(&ctx);
@@ -1424,6 +1432,10 @@ impl eframe::App for DynamicIslandApp {
             });
 
         self.show_island_viewport(&ctx);
+        if self.hide_root_after_island_open {
+            self.hide_root_after_island_open = false;
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
         let media_active = self.media_snapshot.lock().map(|state| state.has_session).unwrap_or(false);
         ctx.request_repaint_after(if self.focus_running || media_active {
             Duration::from_millis(500)
@@ -1453,7 +1465,10 @@ impl DynamicIslandApp {
                 }
                 TrayAction::OpenIsland => {
                     self.island_open.store(true, Ordering::SeqCst);
-                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                    // Let the next visible UI pass create the deferred island
+                    // viewport before hiding the root window.
+                    self.hide_root_after_island_open = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                     ctx.request_repaint();
                 }
                 TrayAction::Exit => {
