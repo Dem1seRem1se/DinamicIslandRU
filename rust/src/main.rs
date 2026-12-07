@@ -233,7 +233,7 @@ impl DynamicIslandApp {
                         .strong(),
                 );
                 ui.add_space(16.0);
-                island_preview(ui, "12:45", "Dynamic Island RU", "Графический прототип");
+                island_preview(ui, &self.design, "12:45", "Dynamic Island RU", "Liquid Glass · WGPU");
                 ui.add_space(18.0);
 
                 if ui
@@ -312,6 +312,9 @@ impl DynamicIslandApp {
             ui.label(status);
         });
         if !self.settings_status.is_empty() { ui.label(&self.settings_status); }
+        ui.add_space(10.0);
+        ui.heading("Предпросмотр острова");
+        island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "Предварительный вид");
         ui.label("Проверка запускается при старте приложения и повторяется каждые 6 часов. Пока отображаются сведения о релизе; скачивание и установка обновлений будут добавлены следующим этапом.");
     }
 
@@ -538,23 +541,42 @@ impl eframe::App for DynamicIslandApp {
     }
 }
 
-fn island_preview(ui: &mut egui::Ui, clock: &str, title: &str, subtitle: &str) {
+fn island_preview(ui: &mut egui::Ui, design: &DesignSettings, clock: &str, title: &str, subtitle: &str) {
     let desired_size = Vec2::new(ui.available_width().min(560.0), 74.0);
     let (rect, _) = ui.allocate_exact_size(desired_size, Sense::hover());
     let painter = ui.painter();
+    let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
+    let radius = (design.radius * 100.0).clamp(12.0, 36.0) as u8;
 
+    for layer in (1..=4).rev() {
+        let spread = layer as f32 * 2.0;
+        let alpha = (design.glow * 17.0 / layer as f32).clamp(0.0, 26.0) as u8;
+        painter.rect_filled(
+            rect.expand(spread),
+            CornerRadius::same(radius.saturating_add(spread as u8)),
+            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha),
+        );
+    }
     painter.rect_filled(
         rect,
-        CornerRadius::same(36),
-        Color32::from_rgb(5, 7, 11),
+        CornerRadius::same(radius),
+        Color32::from_rgba_unmultiplied(5, 8, 14, (design.opacity * 250.0) as u8),
+    );
+    painter.rect_filled(
+        rect.shrink(2.0),
+        CornerRadius::same(radius.saturating_sub(2)),
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16),
     );
     painter.rect_stroke(
         rect,
-        CornerRadius::same(36),
-        Stroke::new(1.0, Color32::from_rgb(61, 77, 101)),
+        CornerRadius::same(radius),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 155)),
         StrokeKind::Inside,
     );
-
+    painter.line_segment(
+        [Pos2::new(rect.left() + 38.0, rect.top() + 1.0), Pos2::new(rect.right() - 38.0, rect.top() + 1.0)],
+        Stroke::new(1.0, Color32::from_white_alpha(95)),
+    );
     painter.circle_filled(
         Pos2::new(rect.left() + 30.0, rect.center().y),
         5.0,
