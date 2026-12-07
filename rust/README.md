@@ -2,7 +2,7 @@
 
 **Branch:** `rust/wgpu-prototype`  
 **Prototype version:** `0.1.0-alpha.1`  
-**Status:** initial UI scaffold; not a replacement for Python 0.2.0.
+**Status:** early interactive prototype; not a replacement for Python 0.2.0.
 
 ## Technology
 
@@ -22,10 +22,13 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - Separate floating island viewport with always-on-top and transparent-window hints.
 - Return-to-application control; the main window is hidden while the island is active.
 - System clock in the app and floating island.
+- Working task list: add tasks, mark them complete and remove them.
+- Notes editor with explicit save action.
+- Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
 This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
 
-Media controls, Windows media sessions, tray integration, global hotkeys, monitor selection, persisted design controls and the updater UI are still under development.
+Media controls, Windows media sessions, tray integration, global hotkeys and monitor selection are still under development. The design editor already persists accent color, opacity, glow and corner radius.
 
 ## Build on Windows
 
@@ -37,28 +40,28 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 ## Data safety
 
-The Rust prototype must not overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its own settings path will be introduced separately (planned: `%APPDATA%\\DynamicIslandRU-Rust\\data.json`). Import from the Python app will be an explicit, one-way migration step after the Rust settings schema is defined.
+The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Import from the Python app will be an explicit, one-way migration step.
 
 ## Next milestones
 
-1. Confirm the WGPU window and floating viewport run correctly on Windows 10/11.
-2. Build the island's own WGPU shader layer (rounded glass, soft glow, subtle gradients and transitions).
+1. Confirm the current WGPU window, floating viewport, task list and notes persistence on Windows 10/11.
+2. Connect the existing WGSL Liquid Glass shader to a dedicated WGPU render pipeline.
 3. Add monitor enumeration and refresh-rate-aware animation scheduling.
 4. Add Windows media-session support and track elapsed/remaining time.
-5. Add tray, app/island visibility state machine, settings and data migration.
-6. Port the remaining application pages and prepare a standalone Windows release.
+5. Add tray integration, global hotkeys and the remaining application pages.
+6. Define and test an explicit one-way migration path from the Python app, then prepare a standalone Windows release.
 
 ## Verification
 
-No Windows build or GUI runtime test has been performed by this initial commit. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
+No successful Windows build or GUI runtime test has yet been confirmed for the current branch head. The task/notes JSON model has unit tests in the workflow, but their execution result must be checked against the latest commit. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
 
 ## Design editor
 
-Planned controls: theme, accent color, glass opacity, glow strength, corner radius and animation intensity. Changes will be previewed live and saved separately to `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`; the Python app's data file is never reused.
+Implemented controls: accent color, glass opacity, glow strength and corner radius. Changes are previewed live and saved separately to `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`; the Python app's data file is never reused. Theme presets and animation intensity remain planned.
 
 ## In-app updater
 
-The source repository is private, so a distributed client must not embed a GitHub personal-access token or any shared secret. The release channel must be selected before automatic downloads are enabled. The intended flow is: check a version manifest; show release notes and file size; download to staging; verify SHA-256 and publisher signature; ask a small external updater helper to replace the executable after the app exits; keep the previous binary for rollback; relaunch and confirm the new version. A versioned archive and manifest will support future sidecar assets.
+The source repository is public. A distributed client must never embed a GitHub personal-access token or any shared secret. The release channel must be selected before automatic downloads are enabled. The intended flow is: check a version manifest; show release notes and file size; download to staging; verify SHA-256 and publisher signature; ask a small external updater helper to replace the executable after the app exits; keep the previous binary for rollback; relaunch and confirm the new version. A versioned archive and manifest will support future sidecar assets.
 
 
 ## Windows startup and GitHub release checks
