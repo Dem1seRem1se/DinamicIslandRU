@@ -73,11 +73,12 @@ fn save_github_token(token: &str) -> Result<(), String> {
     } else { entry.set_password(token.trim()).map_err(|e| e.to_string()) }
 }
 fn check_github_release(status: Arc<Mutex<String>>) {
+    let token = github_token();
     thread::spawn(move || {
         let result = (|| -> Result<String, String> {
             let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
             let mut req = client.get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10"));
-            if let Some(token) = github_token() { req = req.bearer_auth(token); }
+            if let Some(token) = token { req = req.bearer_auth(token); }
             let response = req.send().map_err(|e| format!("Ошибка соединения: {e}"))?;
             if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный стабильный релиз. Проверьте репозиторий и права токена.".to_owned()); }
             if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Требуется доступ Contents: Read.".to_owned()); }
