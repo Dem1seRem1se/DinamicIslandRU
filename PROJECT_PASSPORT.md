@@ -276,7 +276,7 @@ Rust-прототип не должен напрямую перезаписыв�
 - По журналу Windows CI обнаружено, что метод Title() возвращает Result<HSTRING, Error>, а цепочка обработки пыталась вызвать filter до преобразования результата в Option.
 - Исправлено преобразованием через .ok() перед фильтрацией пустой строки; при ошибке или пустом названии используется «Без названия».
 - Кодовое изменение: commit 05a8b1079570bc994378a657ff67aa20c976e678 в ветке rust/wgpu-prototype.
-- Исправление записано в changelog. Требуется повторный запуск Windows CI на актуальном HEAD; до успешного результата компиляция и тесты не считаются подтверждёнными.
+- Исправление записано в changelog. Windows CI run #30 (`05a8b1079570bc994378a657ff67aa20c976e678`) успешно выполнил `cargo check`, `cargo test` и `cargo build --release`.
 - Версия Rust остаётся 0.1.0-alpha.1; Python main и пользовательские данные Python-приложения не затрагиваются.
 
 
@@ -285,4 +285,4 @@ Rust-прототип не должен напрямую перезаписыв�
 - В workflow rust-wgpu-prototype.yml actions/checkout обновлён с v4 до v6, actions/upload-artifact — с v4 до v6.
 - Цель — использовать версии actions с нативным runtime Node.js 24 и устранить предупреждение о принудительном запуске Node.js 20 actions на Node.js 24.
 - Шаги cargo check, cargo test, cargo build --release и загрузка EXE сохранены без изменения.
-- Коммит workflow: 9a808aa1936ade11aa0570304beae9c1b42cd805. Проверка нового workflow выполняется GitHub Actions; успешный результат пока не заявляется.
+- Коммит workflow: 9a808aa1936ade11aa0570304beae9c1b42cd805. Windows CI run #31 (`9a808aa1936ade11aa0570304beae9c1b42cd805`) успешно выполнил `cargo check`, `cargo test`, `cargo build --release` и загрузку EXE-артефакта. Предупреждение Node.js 20 устранено.
