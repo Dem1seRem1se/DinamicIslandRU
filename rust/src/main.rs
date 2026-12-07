@@ -220,13 +220,13 @@ impl Default for DesignSettings {
     fn default() -> Self { Self { accent: [77, 156, 255], opacity: 0.94, glow: 0.55, radius: 0.34 } }
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 struct TaskItem {
     title: String,
     completed: bool,
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 struct AppData {
     tasks: Vec<TaskItem>,
@@ -728,7 +728,7 @@ impl DynamicIslandApp {
                         }),
                 );
                 let progress = if self.focus_total_secs > 0.0 {
-                    (1.0 - self.focus_remaining_secs / self.focus_total_secs).clamp(0.0, 1.0)
+                    (1.0 - self.focus_remaining_secs / self.focus_total_secs).clamp(0.0, 1.0) as f32
                 } else {
                     0.0
                 };
