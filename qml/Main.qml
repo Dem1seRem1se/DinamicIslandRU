@@ -6,7 +6,7 @@ import QtQuick.Window
 ApplicationWindow {
     id: win
     width: 1220; height: 760; minimumWidth: 980; minimumHeight: 640
-    visible: true; title: "Dynamic Island RU 0.1.1 Beta · Qt Quick"
+    visible: true; title: "Dynamic Island RU 0.1.0 Beta Fixed 2 · Qt Quick"
     color: "#0b0e14"
     onClosing: function(close) { close.accepted = true; backend.exitApplication() }
     onVisibilityChanged: {
@@ -47,7 +47,7 @@ ApplicationWindow {
                         }
                     }
                     Item { Layout.fillHeight: true }
-                    Label { text: "Версия 0.1.1 Beta · Qt"; color: "#627087"; font.pixelSize: 11 }
+                    Label { text: "Версия 0.1.0 Beta Fixed 2 · Qt"; color: "#627087"; font.pixelSize: 11 }
                 }
             }
             Item {
@@ -115,7 +115,13 @@ ApplicationWindow {
                             } }
                             Item { ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Заметки"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
-                                TextArea { id: notesArea; Layout.fillWidth: true; Layout.fillHeight: true; text: backend.notes; placeholderText: "Ваши заметки…"; color: "#e8edf5"; background: Rectangle { color: "#1c2532"; radius: 12 }; onTextChanged: notesSave.restart() }
+                                TextArea {
+                                    id: notesArea
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    text: backend.notes; placeholderText: "Ваши заметки…"; color: "#e8edf5"
+                                    background: Rectangle { color: "#1c2532"; radius: 12 }
+                                    onTextChanged: notesSave.restart()
+                                }
                                 Timer { id: notesSave; interval: 500; onTriggered: backend.saveNotes(notesArea.text) }
                             } }
                             Item { ColumnLayout { anchors.fill: parent; spacing: 12
@@ -133,7 +139,11 @@ ApplicationWindow {
                                         Label { text: backend.trackPlaying ? "Сейчас воспроизводится" : "На паузе / ожидание"; color: backend.trackPlaying ? "#56d69e" : "#71829a"; font.pixelSize: 11 }
                                     }
                                 }
-                                RowLayout { Button { text: "⏮ Предыдущий"; onClicked: backend.previousTrack() }; Button { text: backend.trackPlaying ? "⏸ Пауза" : "▶ Воспроизвести"; onClicked: backend.togglePlayback() }; Button { text: "Следующий ⏭"; onClicked: backend.nextTrack() } }
+                                RowLayout {
+                                    Button { text: "⏮ Предыдущий"; onClicked: backend.previousTrack() }
+                                    Button { text: backend.trackPlaying ? "⏸ Пауза" : "▶ Воспроизвести"; onClicked: backend.togglePlayback() }
+                                    Button { text: "Следующий ⏭"; onClicked: backend.nextTrack() }
+                                }
                                 Label { text: "Доступные медиасеансы Windows"; color: "#dce5f2"; font.bold: true }
                                 ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 5; model: backend.mediaSessions
                                     delegate: Rectangle { width: ListView.view.width; height: 44; radius: 9; color: modelData.id === backend.trackApp ? "#263b58" : "#1c2532"
@@ -185,7 +195,10 @@ ApplicationWindow {
                             Item { ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Персональное оформление"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 Label { text: "Выберите отдельный фон главного окна и будущего динамического острова. Поддерживаются изображения и GIF."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
-                                RowLayout { Button { text: "Фон приложения"; onClicked: backend.setBackground("main") }; Button { text: "Фон острова"; onClicked: backend.setBackground("island") } }
+                                RowLayout {
+                                    Button { text: "Фон приложения"; onClicked: backend.setBackground("main") }
+                                    Button { text: "Фон острова"; onClicked: backend.setBackground("island") }
+                                }
                                 Label { text: "Фоны записываются в %APPDATA%/DynamicIslandRU/data.json"; color: "#71829a" }
                                 RowLayout {
                                     Button { text: "Убрать фон приложения"; onClicked: backend.clearBackground("main") }
