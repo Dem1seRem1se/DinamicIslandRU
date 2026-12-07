@@ -404,7 +404,7 @@ ApplicationWindow {
                 Item { visible: !island.expanded || island.opts.show_title !== true; Layout.fillWidth: true }
                 Label { text: Qt.formatTime(win.now, "HH:mm"); color: "#ffffff"; font.pixelSize: 15; font.bold: true }
                 IslandButton { visible: island.expanded; tint: island.tint; text: backend.trackPlaying ? "⏸\uFE0E" : "▶\uFE0E"; onClicked: backend.togglePlayback() }
-                IslandButton { tint: island.tint; text: "↗"; onClicked: backend.showApplication() }
+                IslandButton { tint: island.tint; text: "↩"; onClicked: backend.showApplication() }
                 IslandButton { tint: island.tint; text: backend.islandPinned ? "−" : "+"; onClicked: backend.toggleIslandExpanded() }
             }
 
