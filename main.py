@@ -12,7 +12,7 @@ try:
 except Exception:
     psutil = None
 
-APP_VERSION = "0.1.0 Beta Fixed 4"
+APP_VERSION = "0.1.0 Beta Fixed 5"
 APP_DIR = Path(os.getenv("APPDATA", str(Path.home()))) / "DynamicIslandRU"
 DATA_FILE = APP_DIR / "data.json"
 
