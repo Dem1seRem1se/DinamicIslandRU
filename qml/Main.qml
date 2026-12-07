@@ -326,6 +326,7 @@ ApplicationWindow {
                                 Button { text: "Сбросить персональное оформление"; onClicked: backend.resetDesign() }
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283344" }
                                 Label { text: "Поведение приложения"; color: "#f3f6fc"; font.pixelSize: 17; font.bold: true }
+                                CheckBox { text: "Запускать Dynamic Island RU вместе с Windows"; checked: backend.autoStart; onToggled: backend.setAutoStart(checked) }
                                 CheckBox { text: "Сворачивать в системный трей при сворачивании окна"; checked: backend.trayEnabled; onToggled: backend.setTrayEnabled(checked) }
                                 CheckBox { text: "Глобальные клавиши управления музыкой"; checked: backend.hotkeysEnabled; onToggled: backend.setHotkeysEnabled(checked) }
                                 CheckBox { text: "Скрывать остров поверх полноэкранных игр и приложений"; checked: backend.hideFullscreen; onToggled: backend.setHideFullscreen(checked) }
