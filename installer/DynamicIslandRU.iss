@@ -1,5 +1,5 @@
 #define MyAppName "Dynamic Island RU"
-#define MyAppVersion "0.1.0 Beta Fixed 11"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "Dynamic Island RU"
 #define MyAppExeName "DynamicIslandRU.exe"
 
@@ -17,18 +17,18 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 MinVersion=10.0
 OutputDir=..\dist-installer
-OutputBaseFilename=DynamicIslandRU-0.1.0-Beta-Fixed-11-Setup
+OutputBaseFilename=DynamicIslandRU-0.2.0-Setup
 SetupIconFile=..\assets\Dynamic_Island_RU.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 Uninstallable=yes
-VersionInfoVersion=0.1.0.11
+VersionInfoVersion=0.2.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=Установщик Dynamic Island RU
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=0.1.0.11
+VersionInfoProductVersion=0.2.0.0
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
