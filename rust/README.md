@@ -68,3 +68,9 @@ The Settings page can register/unregister the current executable in the current 
 GitHub release checks query the latest published release (including prereleases) for the configured repository. For a private repository, enter a fine-grained personal access token with read-only Contents access. The token is stored in Windows Credential Manager and is never written to the app's JSON settings. For a public repository no token is required.
 
 The app checks for releases at startup and every six hours while running, and also offers a manual check. This milestone displays release metadata only. It does not yet download, verify, replace or install an update. Alpha/prerelease tags are not returned by the GitHub `releases/latest` endpoint.
+
+
+## GitHub Releases и доступ
+
+Репозиторий проекта публичный. Проверка опубликованных релизов и получение release assets не требуют токена. Поле PAT в настройках оставлено как резерв на случай приватного режима; секрет хранится только в Windows Credential Manager.
+
