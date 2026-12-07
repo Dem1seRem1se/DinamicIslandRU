@@ -55,6 +55,7 @@ class AppBackend(QObject):
         self._island_window = None
         self._island_screen_name = str(self.data.get("island_screen_name", "") or "")
         self._screen_objects = []
+        self._connected_screen_ids = set()
         self._media_session_id = None
         self._media_busy = False
         self._media_user_choice = False
@@ -220,12 +221,19 @@ class AppBackend(QObject):
     def _refresh_screens(self):
         self._screen_objects = list(QGuiApplication.screens())
         for screen in self._screen_objects:
-            try:
-                screen.refreshRateChanged.connect(lambda *_: self.changed.emit())
-            except Exception:
-                pass
+            key = id(screen)
+            if key not in self._connected_screen_ids:
+                try:
+                    screen.refreshRateChanged.connect(self._on_screen_refresh_changed)
+                    self._connected_screen_ids.add(key)
+                except Exception:
+                    pass
         if self._island_window is not None and self._screen_objects:
             self._apply_island_screen()
+        self.changed.emit()
+
+    @Slot(float)
+    def _on_screen_refresh_changed(self, _rate):
         self.changed.emit()
 
     @Slot(QObject)
@@ -736,9 +744,10 @@ if __name__ == "__main__":
     root=engine.rootObjects()[0]
     def _on_visibility_requested(visible):
         if visible:
-            root.showNormal(); root.raise_(); root.requestActivate()
+            backend.showApplication()
+            QTimer.singleShot(0, lambda: (root.raise_(), root.requestActivate()))
         else:
-            root.hide()
+            backend.hideApplication()
     backend.visibilityRequested.connect(_on_visibility_requested)
     app.aboutToQuit.connect(backend.stopGlobalHotkeys)
     sys.exit(app.exec())
