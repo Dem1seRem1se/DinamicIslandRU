@@ -1,0 +1,989 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread;
+use serde::{Deserialize, Serialize};
+
+use chrono::Local;
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Sense, Stroke,
+    StrokeKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+};
+
+const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
+const APP_VERSION: &str = "0.1.0-alpha.1";
+const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
+impl Default for DesignSettings {
+    fn default() -> Self { Self { accent: [77, 156, 255], opacity: 0.94, glow: 0.55, radius: 0.34 } }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct TaskItem {
+    title: String,
+    completed: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+struct AppData {
+    tasks: Vec<TaskItem>,
+    notes: String,
+    focus_duration_minutes: u32,
+}
+
+impl Default for AppData {
+    fn default() -> Self {
+        Self {
+            tasks: Vec::new(),
+            notes: String::new(),
+            focus_duration_minutes: 25,
+        }
+    }
+}
+
+fn format_duration(seconds: u64) -> String {
+    let minutes = seconds / 60;
+    let remaining_seconds = seconds % 60;
+    format!("{minutes:02}:{remaining_seconds:02}")
+}
+
+fn app_data_path() -> PathBuf {
+    let root = std::env::var_os("APPDATA").map(PathBuf::from)
+        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
+    root.join("DynamicIslandRU-Rust").join("data.json")
+}
+
+fn load_app_data() -> AppData {
+    std::fs::read(app_data_path()).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_app_data(data: &AppData) -> Result<(), String> {
+    let path = app_data_path();
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога пользовательских данных")?)
+        .map_err(|error| error.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(data).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    std::fs::rename(temp, path).map_err(|error| error.to_string())
+}
+
+fn settings_path() -> PathBuf {
+    let root = std::env::var_os("APPDATA").map(PathBuf::from)
+        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
+    root.join("DynamicIslandRU-Rust").join("settings.json")
+}
+fn load_design() -> DesignSettings {
+    std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+fn save_design(s: &DesignSettings) -> Result<(), String> {
+    let path = settings_path();
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога настроек")?).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(temp, path).map_err(|e| e.to_string())
+}
+#[cfg(windows)]
+fn set_autostart(enabled: bool) -> Result<(), String> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run").map_err(|e| e.to_string())?;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        key.set_value("DynamicIslandRU-Rust", &format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
+    } else {
+        match key.delete_value("DynamicIslandRU-Rust") { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
+    }
+}
+#[cfg(not(windows))]
+fn set_autostart(_: bool) -> Result<(), String> { Err("Доступно только в Windows".to_owned()) }
+#[cfg(windows)]
+fn get_autostart() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
+        .and_then(|k| k.get_value::<String, _>("DynamicIslandRU-Rust")).is_ok()
+}
+#[cfg(not(windows))]
+fn get_autostart() -> bool { false }
+
+fn github_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new("DynamicIslandRU-Rust", "github-pat").map_err(|e| e.to_string())
+}
+fn github_token() -> Option<String> { github_entry().ok()?.get_password().ok() }
+fn save_github_token(token: &str) -> Result<(), String> {
+    let entry = github_entry()?;
+    if token.trim().is_empty() {
+        match entry.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => Ok(()), Err(e) => Err(e.to_string()) }
+    } else { entry.set_password(token.trim()).map_err(|e| e.to_string()) }
+}
+fn check_github_release(status: Arc<Mutex<String>>) {
+    let token = github_token();
+    thread::spawn(move || {
+        let result = (|| -> Result<String, String> {
+            let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+            let mut req = client.get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10"));
+            if let Some(token) = token { req = req.bearer_auth(token); }
+            let response = req.send().map_err(|e| format!("Ошибка соединения: {e}"))?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный стабильный релиз. Проверьте репозиторий и права токена.".to_owned()); }
+            if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Требуется доступ Contents: Read.".to_owned()); }
+            let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
+            let release = data.as_array().and_then(|items| items.first())
+                .ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
+            let tag = release["tag_name"].as_str().unwrap_or("версия неизвестна");
+            let name = release["name"].as_str().unwrap_or(tag);
+            let url = release["html_url"].as_str().unwrap_or("https://github.com");
+            let prerelease = release["prerelease"].as_bool().unwrap_or(false);
+            let comparison = match (
+                semver::Version::parse(APP_VERSION),
+                semver::Version::parse(tag.trim_start_matches('v')),
+            ) {
+                (Ok(current), Ok(latest)) if latest > current => format!("ДОСТУПНО ОБНОВЛЕНИЕ: {tag}"),
+                (Ok(current), Ok(latest)) if latest == current => format!("Установлена последняя версия ({APP_VERSION})"),
+                (Ok(_), Ok(_)) => format!("Текущая версия новее опубликованной ({tag})"),
+                _ => format!("Найден релиз {tag}; сравнение версий недоступно"),
+            };
+            Ok(format!("{comparison} · {} · {name} · {url}", if prerelease { "предварительная сборка" } else { "релиз" }))
+        })();
+        if let Ok(mut state) = status.lock() { *state = result.unwrap_or_else(|e| e); }
+    });
+}
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        viewport: ViewportBuilder::default()
+            .with_title(APP_TITLE)
+            .with_inner_size([1180.0, 760.0])
+            .with_min_inner_size([900.0, 620.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        APP_TITLE,
+        options,
+        Box::new(|cc| Ok(Box::new(DynamicIslandApp::new(cc)))),
+    )
+}
+
+struct DynamicIslandApp {
+    active_page: String,
+    island_open: Arc<AtomicBool>,
+    design: DesignSettings,
+    data: AppData,
+    task_input: String,
+    data_status: String,
+    focus_total_secs: f64,
+    focus_remaining_secs: f64,
+    focus_running: bool,
+    focus_last_tick: Instant,
+    focus_status: String,
+    autostart: bool,
+    github_token_input: String,
+    update_status: Arc<Mutex<String>>,
+    settings_status: String,
+    last_update_check: Instant,
+}
+
+impl DynamicIslandApp {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = Color32::from_rgb(11, 14, 20);
+        visuals.window_fill = Color32::from_rgb(18, 24, 34);
+        visuals.override_text_color = Some(Color32::from_rgb(232, 238, 248));
+        cc.egui_ctx.set_visuals(visuals);
+
+        let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
+        check_github_release(Arc::clone(&update_status));
+        let data = load_app_data();
+        let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
+        Self {
+            active_page: "Главная".to_owned(),
+            island_open: Arc::new(AtomicBool::new(false)),
+            design: load_design(),
+            data,
+            task_input: String::new(),
+            data_status: String::new(),
+            focus_total_secs,
+            focus_remaining_secs: focus_total_secs,
+            focus_running: false,
+            focus_last_tick: Instant::now(),
+            focus_status: "Настройте длительность и начните рабочую сессию".to_owned(),
+            autostart: get_autostart(),
+            github_token_input: String::new(),
+            update_status,
+            settings_status: String::new(),
+            last_update_check: Instant::now(),
+        }
+    }
+
+    fn show_sidebar(&mut self, ui: &mut egui::Ui) {
+        let pages = [
+            "Главная",
+            "Задачи",
+            "Заметки",
+            "Фокус",
+            "Музыка",
+            "Календарь",
+            "Система",
+            "Настройки",
+        ];
+
+        ui.vertical(|ui| {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new("DYNAMIC ISLAND")
+                    .size(12.0)
+                    .strong()
+                    .color(Color32::from_rgb(126, 145, 171)),
+            );
+            ui.add_space(18.0);
+
+            for page in pages {
+                let selected = self.active_page == page;
+                let response = ui.add_sized(
+                    [190.0, 42.0],
+                    egui::Button::new(
+                        egui::RichText::new(page)
+                            .size(14.0)
+                            .color(if selected {
+                                Color32::WHITE
+                            } else {
+                                Color32::from_rgb(164, 178, 199)
+                            }),
+                    )
+                    .fill(if selected {
+                        Color32::from_rgb(35, 67, 105)
+                    } else {
+                        Color32::TRANSPARENT
+                    })
+                    .stroke(if selected {
+                        Stroke::new(1.0, Color32::from_rgb(77, 156, 255))
+                    } else {
+                        Stroke::NONE
+                    })
+                    .corner_radius(CornerRadius::same(12)),
+                );
+
+                if response.clicked() {
+                    self.active_page = page.to_owned();
+                }
+            }
+        });
+    }
+
+    fn show_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading(
+            egui::RichText::new("Рабочее пространство")
+                .size(27.0)
+                .strong(),
+        );
+        ui.label(
+            egui::RichText::new("Экспериментальная Rust-версия · графический backend WGPU")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(24.0);
+
+        egui::Frame::default()
+            .fill(Color32::from_rgb(20, 27, 39))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(42, 55, 74)))
+            .corner_radius(CornerRadius::same(18))
+            .inner_margin(22.0)
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("Предварительный вид острова")
+                        .size(16.0)
+                        .strong(),
+                );
+                ui.add_space(16.0);
+                island_preview(ui, &self.design, "12:45", "Dynamic Island RU", "Liquid Glass · WGPU");
+                ui.add_space(18.0);
+
+                if ui
+                    .add_sized(
+                        [220.0, 42.0],
+                        egui::Button::new("Открыть отдельный остров")
+                            .fill(Color32::from_rgb(42, 112, 190))
+                            .corner_radius(12.0),
+                    )
+                    .clicked()
+                {
+                    self.island_open.store(true, Ordering::SeqCst);
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                }
+            });
+
+        ui.add_space(20.0);
+        ui.horizontal_wrapped(|ui| {
+            info_card(ui, "Рендерер", "wgpu / DirectX 12*");
+            info_card(ui, "Интерфейс", "egui");
+            info_card(ui, "Оконная система", "winit");
+        });
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new("* Фактический GPU-backend определяется WGPU при запуске.")
+                .size(11.0)
+                .color(Color32::from_rgb(112, 130, 154)),
+        );
+    }
+
+    fn show_settings(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Настройки Dynamic Island RU");
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Внешний вид острова");
+            let mut accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+            if egui::color_picker::color_edit_button_srgba(ui, &mut accent, egui::color_picker::Alpha::Opaque).changed() {
+                self.design.accent = [accent.r(), accent.g(), accent.b()];
+            }
+            ui.add(egui::Slider::new(&mut self.design.opacity, 0.35..=1.0).text("Прозрачность"));
+            ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.5).text("Свечение"));
+            ui.add(egui::Slider::new(&mut self.design.radius, 0.08..=0.48).text("Скругление"));
+            if ui.button("Сохранить дизайн").clicked() {
+                self.settings_status = match save_design(&self.design) {
+                    Ok(()) => "Дизайн сохранён".to_owned(),
+                    Err(e) => format!("Ошибка сохранения: {e}"),
+                };
+            }
+        });
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Автозапуск Windows");
+            if ui.checkbox(&mut self.autostart, "Запускать вместе с Windows").changed() {
+                self.settings_status = set_autostart(self.autostart)
+                    .map(|_| if self.autostart { "Автозапуск включён".to_owned() } else { "Автозапуск отключён".to_owned() })
+                    .unwrap_or_else(|e| { self.autostart = get_autostart(); format!("Ошибка автозапуска: {e}") });
+            }
+        });
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("GitHub — проверка обновлений");
+            ui.label(format!("Репозиторий: {GITHUB_REPO}"));
+            ui.label("Репозиторий открыт: проверка обновлений и загрузка публичных релизов не требуют токена. Поле ниже нужно только если репозиторий снова станет приватным; токен хранится в Диспетчере учётных данных Windows.");
+            ui.add(egui::TextEdit::singleline(&mut self.github_token_input).password(true).hint_text("GitHub token для приватного репозитория").desired_width(520.0));
+            ui.horizontal(|ui| {
+                if ui.button("Сохранить подключение").clicked() {
+                    self.settings_status = save_github_token(&self.github_token_input).map(|_| { self.github_token_input.clear(); "Подключение сохранено в хранилище Windows".to_owned() }).unwrap_or_else(|e| format!("Ошибка сохранения: {e}"));
+                }
+                if ui.button("Отключить GitHub").clicked() {
+                    self.settings_status = save_github_token("").map(|_| "Токен удалён из хранилища Windows".to_owned()).unwrap_or_else(|e| format!("Ошибка удаления: {e}"));
+                }
+                if ui.button("Проверить обновления").clicked() {
+                    if let Ok(mut state) = self.update_status.lock() { *state = "Проверяю GitHub Releases…".to_owned(); }
+                    check_github_release(Arc::clone(&self.update_status));
+                }
+            });
+            let status = self.update_status.lock().map(|s| s.clone()).unwrap_or_else(|_| "Статус недоступен".to_owned());
+            ui.label(status);
+        });
+        if !self.settings_status.is_empty() { ui.label(&self.settings_status); }
+        ui.add_space(10.0);
+        ui.heading("Предпросмотр острова");
+        island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "Предварительный вид");
+        ui.label("Проверка запускается при старте приложения и повторяется каждые 6 часов. Пока отображаются сведения о релизе; скачивание и установка обновлений будут добавлены следующим этапом.");
+    }
+
+    fn show_tasks(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Задачи");
+        ui.label(
+            egui::RichText::new("Личный список дел · данные сохраняются на этом компьютере")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(14.0);
+
+        let mut add_requested = false;
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.task_input)
+                    .hint_text("Новая задача…")
+                    .desired_width(440.0),
+            );
+            add_requested = ui.button("Добавить").clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+        });
+
+        if add_requested {
+            let title = self.task_input.trim().to_owned();
+            if !title.is_empty() {
+                self.data.tasks.push(TaskItem { title, completed: false });
+                self.task_input.clear();
+                self.data_status = match save_app_data(&self.data) {
+                    Ok(()) => "Задача добавлена и сохранена".to_owned(),
+                    Err(error) => format!("Задача добавлена, но сохранить её не удалось: {error}"),
+                };
+            }
+        }
+
+        ui.add_space(12.0);
+        let completed = self.data.tasks.iter().filter(|task| task.completed).count();
+        ui.label(format!("Выполнено: {completed} из {}", self.data.tasks.len()));
+        ui.separator();
+
+        let mut changed = false;
+        let mut remove_index = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            if self.data.tasks.is_empty() {
+                ui.add_space(18.0);
+                ui.label("Пока задач нет. Добавьте первую задачу выше.");
+            }
+            for (index, task) in self.data.tasks.iter_mut().enumerate() {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut task.completed, "").changed() {
+                            changed = true;
+                        }
+                        let task_text = egui::RichText::new(&task.title).color(if task.completed {
+                            Color32::from_rgb(126, 145, 171)
+                        } else {
+                            Color32::from_rgb(232, 238, 248)
+                        });
+                        ui.label(task_text);
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Удалить").clicked() {
+                                remove_index = Some(index);
+                            }
+                        });
+                    });
+                });
+            }
+        });
+
+        if let Some(index) = remove_index {
+            self.data.tasks.remove(index);
+            changed = true;
+        }
+        if changed {
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Изменения списка задач сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить список задач: {error}"),
+            };
+        }
+        if !self.data_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(&self.data_status)
+                    .size(11.0)
+                    .color(Color32::from_rgb(126, 190, 156)),
+            );
+        }
+    }
+
+    fn show_notes(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Заметки");
+        ui.label(
+            egui::RichText::new("Блокнот приложения · сохранение выполняется по кнопке")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(14.0);
+        ui.add(
+            egui::TextEdit::multiline(&mut self.data.notes)
+                .desired_width(f32::INFINITY)
+                .desired_rows(20)
+                .hint_text("Запишите здесь важную информацию…"),
+        );
+        ui.add_space(10.0);
+        if ui.button("Сохранить заметки").clicked() {
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Заметки сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить заметки: {error}"),
+            };
+        }
+        if !self.data_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(&self.data_status)
+                    .size(11.0)
+                    .color(Color32::from_rgb(126, 190, 156)),
+            );
+        }
+    }
+
+    fn show_focus(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Фокус");
+        ui.label(
+            egui::RichText::new("Таймер концентрации · время отсчитывается независимо от открытого раздела")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(18.0);
+
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_width(480.0);
+            ui.vertical_centered(|ui| {
+                ui.add_space(12.0);
+                ui.label(
+                    egui::RichText::new(format_duration(self.focus_remaining_secs.ceil() as u64))
+                        .size(64.0)
+                        .strong()
+                        .color(if self.focus_remaining_secs <= 0.0 {
+                            Color32::from_rgb(126, 190, 156)
+                        } else {
+                            Color32::WHITE
+                        }),
+                );
+                let progress = if self.focus_total_secs > 0.0 {
+                    (1.0 - self.focus_remaining_secs / self.focus_total_secs).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                ui.add(
+                    egui::ProgressBar::new(progress)
+                        .desired_width(420.0)
+                        .show_percentage()
+                        .text("Прогресс сессии"),
+                );
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new(if self.focus_running {
+                        "Сессия выполняется"
+                    } else if self.focus_remaining_secs <= 0.0 {
+                        "Время сессии истекло"
+                    } else if self.focus_remaining_secs < self.focus_total_secs {
+                        "Сессия приостановлена"
+                    } else {
+                        "Готов к началу"
+                    })
+                    .color(Color32::from_rgb(145, 162, 186)),
+                );
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(!self.focus_running, |ui| {
+                        let mut minutes = (self.focus_total_secs / 60.0).round() as u32;
+                        if ui.add(egui::Slider::new(&mut minutes, 1..=180).suffix(" мин").text("Длительность")).changed() {
+                            self.focus_total_secs = minutes as f64 * 60.0;
+                            self.focus_remaining_secs = self.focus_total_secs;
+                            self.data.focus_duration_minutes = minutes;
+                            self.focus_status = match save_app_data(&self.data) {
+                                Ok(()) => "Длительность сохранена".to_owned(),
+                                Err(error) => format!("Не удалось сохранить длительность: {error}"),
+                            };
+                        }
+                    });
+                });
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if self.focus_running {
+                        if ui.button("Пауза").clicked() {
+                            self.focus_running = false;
+                            self.focus_status = "Сессия приостановлена".to_owned();
+                        }
+                    } else {
+                        let label = if self.focus_remaining_secs < self.focus_total_secs && self.focus_remaining_secs > 0.0 {
+                            "Продолжить"
+                        } else {
+                            "Начать фокус"
+                        };
+                        if ui.button(label).clicked() {
+                            if self.focus_remaining_secs <= 0.0 {
+                                self.focus_remaining_secs = self.focus_total_secs;
+                            }
+                            self.focus_running = true;
+                            self.focus_last_tick = Instant::now();
+                            self.focus_status = "Сосредоточьтесь на текущей задаче".to_owned();
+                        }
+                    }
+                    if ui.button("Сбросить").clicked() {
+                        self.focus_running = false;
+                        self.focus_remaining_secs = self.focus_total_secs;
+                        self.focus_last_tick = Instant::now();
+                        self.focus_status = "Таймер сброшен".to_owned();
+                    }
+                });
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(&self.focus_status)
+                        .size(11.0)
+                        .color(Color32::from_rgb(126, 190, 156)),
+                );
+                ui.add_space(12.0);
+            });
+        });
+
+        ui.add_space(14.0);
+        ui.label("Подсказка: таймер продолжает отсчёт при переходе в другие разделы. При закрытии приложения текущая сессия завершается.");
+    }
+
+    fn show_placeholder(&self, ui: &mut egui::Ui) {
+        ui.heading(self.active_page.as_str());
+        ui.add_space(12.0);
+        ui.label(
+            egui::RichText::new(
+                "Раздел подготовлен в каркасе Rust-версии. Перенос функциональности будет выполняться поэтапно.",
+            )
+            .color(Color32::from_rgb(160, 176, 198)),
+        );
+    }
+
+    fn show_island_viewport(&self, ctx: &egui::Context) {
+        if !self.island_open.load(Ordering::SeqCst) {
+            return;
+        }
+
+        let is_open = Arc::clone(&self.island_open);
+        let root_ctx = ctx.clone();
+        let design = self.design.clone();
+        let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
+        let builder = ViewportBuilder::default()
+            .with_title("Dynamic Island RU · Остров")
+            .with_inner_size([440.0, 104.0])
+            .with_min_inner_size([360.0, 88.0])
+            .with_resizable(false)
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top();
+
+        ctx.show_viewport_deferred(viewport_id, builder, move |island_ctx, _class| {
+            let close_requested =
+                island_ctx.input(|input| input.viewport().close_requested());
+
+            if close_requested {
+                is_open.store(false, Ordering::SeqCst);
+                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            }
+
+            let mut return_to_app = false;
+            egui::CentralPanel::default()
+                .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
+                .show(island_ctx, |ui| {
+                    let glass_rect = ui.available_rect_before_wrap().shrink2(Vec2::new(8.0, 5.0));
+                    let painter = ui.painter();
+                    let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
+                    let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
+                    for layer in (1..=5).rev() {
+                        let spread = layer as f32 * 2.0;
+                        let alpha = (design.glow * 18.0 / layer as f32).clamp(0.0, 30.0) as u8;
+                        painter.rect_filled(
+                            glass_rect.expand(spread),
+                            CornerRadius::same(radius.saturating_add(spread as u8)),
+                            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha),
+                        );
+                    }
+                    painter.rect_filled(
+                        glass_rect,
+                        CornerRadius::same(radius),
+                        Color32::from_rgba_unmultiplied(7, 10, 17, (design.opacity * 248.0) as u8),
+                    );
+                    painter.rect_filled(
+                        glass_rect.shrink(2.0),
+                        CornerRadius::same(radius.saturating_sub(2)),
+                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16),
+                    );
+                    painter.rect_stroke(
+                        glass_rect,
+                        CornerRadius::same(radius),
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 145)),
+                        StrokeKind::Inside,
+                    );
+                    painter.line_segment(
+                        [Pos2::new(glass_rect.left() + 34.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 34.0, glass_rect.top() + 1.0)],
+                        Stroke::new(1.0, Color32::from_white_alpha(90)),
+                    );
+                    ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        egui::Frame::default()
+                             .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(CornerRadius::same((design.radius * 100.0).clamp(8.0, 48.0) as u8))
+                            .inner_margin(egui::Margin::symmetric(18, 10))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("●")
+                                            .color(Color32::from_rgb(83, 218, 164))
+                                            .size(12.0),
+                                    );
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("Dynamic Island RU")
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new("Rust · WGPU prototype")
+                                                .size(10.0)
+                                                .color(Color32::from_rgb(145, 160, 182)),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .button(
+                                                    egui::RichText::new("↩")
+                                                        .size(18.0)
+                                                        .color(Color32::WHITE),
+                                                )
+                                                .on_hover_text("Вернуться в приложение")
+                                                .clicked()
+                                            {
+                                                is_open.store(false, Ordering::SeqCst);
+                                                return_to_app = true;
+                                            }
+                                            ui.label(
+                                                egui::RichText::new(Local::now().format("%H:%M").to_string())
+                                                    .size(17.0)
+                                                    .strong()
+                                                    .color(Color32::WHITE),
+                                            );
+                                        },
+                                    );
+                                });
+                            });
+                    });
+                });
+
+            if return_to_app {
+                island_ctx.send_viewport_cmd(ViewportCommand::Close);
+                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            }
+
+            island_ctx.request_repaint_after(Duration::from_secs(1));
+        });
+    }
+}
+
+impl eframe::App for DynamicIslandApp {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let now = Instant::now();
+        if self.focus_running {
+            let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
+            self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
+            self.focus_last_tick = now;
+            if self.focus_remaining_secs <= 0.0 {
+                self.focus_running = false;
+                self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
+            }
+        } else {
+            self.focus_last_tick = now;
+        }
+        if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
+            if let Ok(mut status) = self.update_status.lock() { *status = "Автоматически проверяю GitHub…".to_owned(); }
+            check_github_release(Arc::clone(&self.update_status));
+            self.last_update_check = Instant::now();
+        }
+
+        egui::Panel::top("top_bar")
+            .frame(
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(11, 14, 20))
+                    .inner_margin(egui::Margin::symmetric(24, 18)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("DYNAMIC ISLAND RU")
+                                .size(11.0)
+                                .strong()
+                                .color(Color32::from_rgb(126, 145, 171)),
+                        );
+                        ui.label(
+                            egui::RichText::new(&self.active_page)
+                                .size(24.0)
+                                .strong()
+                                .color(Color32::WHITE),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(Local::now().format("%d.%m.%Y · %H:%M").to_string())
+                                .color(Color32::from_rgb(154, 170, 192)),
+                        );
+                        ui.add_space(12.0);
+                        ui.label(
+                            egui::RichText::new(APP_VERSION)
+                                .size(11.0)
+                                .color(Color32::from_rgb(112, 130, 154)),
+                        );
+                    });
+                });
+            });
+
+        egui::Panel::left("navigation")
+            .exact_size(220.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(15, 20, 29))
+                    .inner_margin(egui::Margin::same(14)),
+            )
+            .show(ui, |ui| self.show_sidebar(ui));
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(11, 14, 20))
+                    .inner_margin(egui::Margin::same(24)),
+            )
+            .show(ui, |ui| {
+                if self.active_page == "Главная" {
+                    self.show_home(ui, &ctx);
+                } else if self.active_page == "Задачи" {
+                    self.show_tasks(ui);
+                } else if self.active_page == "Заметки" {
+                    self.show_notes(ui);
+                } else if self.active_page == "Фокус" {
+                    self.show_focus(ui);
+                } else if self.active_page == "Настройки" {
+                    self.show_settings(ui);
+                } else {
+                    self.show_placeholder(ui);
+                }
+            });
+
+        self.show_island_viewport(&ctx);
+        ctx.request_repaint_after(if self.focus_running {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_secs(1)
+        });
+        let _ = frame;
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+fn island_preview(ui: &mut egui::Ui, design: &DesignSettings, clock: &str, title: &str, subtitle: &str) {
+    let desired_size = Vec2::new(ui.available_width().min(560.0), 74.0);
+    let (rect, _) = ui.allocate_exact_size(desired_size, Sense::hover());
+    let painter = ui.painter();
+    let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
+    let radius = (design.radius * 100.0).clamp(12.0, 36.0) as u8;
+
+    for layer in (1..=4).rev() {
+        let spread = layer as f32 * 2.0;
+        let alpha = (design.glow * 17.0 / layer as f32).clamp(0.0, 26.0) as u8;
+        painter.rect_filled(
+            rect.expand(spread),
+            CornerRadius::same(radius.saturating_add(spread as u8)),
+            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha),
+        );
+    }
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(radius),
+        Color32::from_rgba_unmultiplied(5, 8, 14, (design.opacity * 250.0) as u8),
+    );
+    painter.rect_filled(
+        rect.shrink(2.0),
+        CornerRadius::same(radius.saturating_sub(2)),
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(radius),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 155)),
+        StrokeKind::Inside,
+    );
+    painter.line_segment(
+        [Pos2::new(rect.left() + 38.0, rect.top() + 1.0), Pos2::new(rect.right() - 38.0, rect.top() + 1.0)],
+        Stroke::new(1.0, Color32::from_white_alpha(95)),
+    );
+    painter.circle_filled(
+        Pos2::new(rect.left() + 30.0, rect.center().y),
+        5.0,
+        Color32::from_rgb(83, 218, 164),
+    );
+    painter.text(
+        Pos2::new(rect.left() + 48.0, rect.center().y - 8.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(14.0),
+        Color32::WHITE,
+    );
+    painter.text(
+        Pos2::new(rect.left() + 48.0, rect.center().y + 12.0),
+        Align2::LEFT_CENTER,
+        subtitle,
+        FontId::proportional(10.0),
+        Color32::from_rgb(145, 160, 182),
+    );
+    painter.text(
+        Pos2::new(rect.right() - 28.0, rect.center().y),
+        Align2::RIGHT_CENTER,
+        clock,
+        FontId::proportional(17.0),
+        Color32::WHITE,
+    );
+}
+
+fn info_card(ui: &mut egui::Ui, title: &str, value: &str) {
+    egui::Frame::default()
+        .fill(Color32::from_rgb(20, 27, 39))
+        .stroke(Stroke::new(1.0, Color32::from_rgb(42, 55, 74)))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(16.0)
+        .show(ui, |ui| {
+            ui.set_min_width(170.0);
+            ui.label(
+                egui::RichText::new(title)
+                    .size(11.0)
+                    .color(Color32::from_rgb(126, 145, 171)),
+            );
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(value).strong().color(Color32::WHITE));
+        });
+}
+
+
+#[cfg(test)]
+mod app_data_tests {
+    use super::*;
+
+    #[test]
+    fn app_data_round_trips_through_json() {
+        let data = AppData {
+            tasks: vec![
+                TaskItem { title: "Первая задача".to_owned(), completed: false },
+                TaskItem { title: "Вторая задача".to_owned(), completed: true },
+            ],
+            notes: "Текст заметки".to_owned(),
+            focus_duration_minutes: 40,
+        };
+        let json = serde_json::to_string(&data).expect("AppData should serialize");
+        let restored: AppData = serde_json::from_str(&json).expect("AppData should deserialize");
+        assert_eq!(restored, data);
+    }
+
+    #[test]
+    fn missing_app_data_fields_use_defaults() {
+        let restored: AppData = serde_json::from_str("{}").expect("empty object should use defaults");
+        assert!(restored.tasks.is_empty());
+        assert!(restored.notes.is_empty());
+        assert_eq!(restored.focus_duration_minutes, 25);
+    }
+
+    #[test]
+    fn timer_formats_minutes_and_seconds() {
+        assert_eq!(format_duration(0), "00:00");
+        assert_eq!(format_duration(65), "01:05");
+        assert_eq!(format_duration(3600), "60:00");
+    }
+}
+
+#[cfg(test)]
+mod shader_tests {
+    #[test]
+    fn liquid_glass_wgsl_parses_and_validates() {
+        let source = include_str!("shaders/island_glass.wgsl");
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|error| panic!("WGSL parse error: {error:?}"));
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        validator.validate(&module).expect("Liquid Glass shader validation failed");
+    }
+}
