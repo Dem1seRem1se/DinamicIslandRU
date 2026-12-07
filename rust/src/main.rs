@@ -59,8 +59,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
 
     thread::spawn(move || {
         use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
-        let init_result = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-        if let Err(error) = init_result.ok() {
+        if let Err(error) = unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
             if let Ok(mut state) = shared.lock() {
                 state.status = format!("Не удалось инициализировать Windows Runtime: {error}");
             }
@@ -87,9 +86,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     if let Some(current_manager) = manager.as_ref() {
                         if let Ok(session) = current_manager.GetCurrentSession() {
                             let command_result = match command {
-                                MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync().and_then(|op| Ok(op)),
-                                MediaCommand::Previous => session.TrySkipPreviousAsync().and_then(|op| Ok(op)),
-                                MediaCommand::Next => session.TrySkipNextAsync().and_then(|op| Ok(op)),
+                                MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
+                                MediaCommand::Previous => session.TrySkipPreviousAsync(),
+                                MediaCommand::Next => session.TrySkipNextAsync(),
                             };
                             match command_result {
                                 Ok(operation) => {
@@ -815,7 +814,7 @@ impl DynamicIslandApp {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("♫").size(42.0).color(Color32::from_rgb(77, 156, 255)));
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(if media.has_session { &media.title } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
+                    ui.label(egui::RichText::new(if media.has_session { media.title.as_str() } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
                     ui.label(
                         egui::RichText::new(if media.has_session && !media.artist.is_empty() {
                             media.artist.as_str()
@@ -954,7 +953,7 @@ impl DynamicIslandApp {
                                     ui.label(egui::RichText::new("♫").size(20.0).color(accent));
                                     ui.vertical(|ui| {
                                         ui.label(
-                                            egui::RichText::new(if media.has_session { &media.title } else { "Dynamic Island RU" })
+                                            egui::RichText::new(if media.has_session { media.title.as_str() } else { "Dynamic Island RU" })
                                                 .strong()
                                                 .color(Color32::WHITE)
                                                 .size(13.0),
