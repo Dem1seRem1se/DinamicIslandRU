@@ -26,11 +26,13 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - Notes editor with explicit save action.
 - Focus countdown timer: configurable 1–180 minutes, start, pause, resume and reset.
 - Focus duration is stored in the Rust app data file; the active countdown continues when switching between app sections and resets when the app is closed.
+- Windows system media integration through Global System Media Transport Controls: current track title/artist, playback state, timeline and previous/play-pause/next commands.
+- Media controls are available on the Music page and directly on the floating island; a background worker polls Windows media sessions without blocking the UI.
 - Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
 This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
 
-Media controls, Windows media sessions, tray integration, global hotkeys and monitor selection are still under development. The design editor already persists accent color, opacity, glow and corner radius.
+Tray integration, global hotkeys and monitor selection are still under development. The design editor already persists accent color, opacity, glow and corner radius.
 
 ## Build on Windows
 
@@ -49,13 +51,13 @@ The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\Dyn
 1. Confirm the current WGPU window, floating viewport, task list, notes persistence and focus timer on Windows 10/11.
 2. Connect the existing WGSL Liquid Glass shader to a dedicated WGPU render pipeline.
 3. Add monitor enumeration and refresh-rate-aware animation scheduling.
-4. Add Windows media-session support and track elapsed/remaining time.
-5. Add tray integration, global hotkeys and the remaining application pages.
+4. Add media-session artwork, session selection and seek controls where supported by the active player.
+5. Add tray integration, global hotkeys, monitor selection and the remaining application pages.
 6. Define and test an explicit one-way migration path from the Python app, then prepare a standalone Windows release.
 
 ## Verification
 
-No successful Windows build or GUI runtime test has yet been confirmed for the current branch head. The task/notes JSON model has unit tests in the workflow, but their execution result must be checked against the latest commit. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
+No successful Windows build or GUI runtime test has yet been confirmed for the current branch head. Task/notes, focus timer and media formatting/state models have unit tests in the workflow, but their execution result must be checked against the latest commit. The live GSMTC integration still requires testing with actual Windows media players. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
 
 ## Design editor
 
@@ -84,3 +86,8 @@ The app checks for releases at startup and every six hours while running, and al
 ## Проверка сборки
 
 Для проверки актуального состояния ветки используется GitHub Actions: `cargo check`, `cargo test` (включая проверку WGSL через Naga) и `cargo build --release` на Windows x64. Результат следует сверять с SHA текущего коммита ветки, а не только с последним завершившимся запуском.
+
+
+## Windows media integration
+
+The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork, choosing between multiple sessions and seeking are not implemented yet.
