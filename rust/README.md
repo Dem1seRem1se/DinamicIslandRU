@@ -24,6 +24,8 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - System clock in the app and floating island.
 - Working task list: add tasks, mark them complete and remove them.
 - Notes editor with explicit save action.
+- Focus countdown timer: configurable 1–180 minutes, start, pause, resume and reset.
+- Focus duration is stored in the Rust app data file; the active countdown continues when switching between app sections and resets when the app is closed.
 - Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
 This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
@@ -44,7 +46,7 @@ The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\Dyn
 
 ## Next milestones
 
-1. Confirm the current WGPU window, floating viewport, task list and notes persistence on Windows 10/11.
+1. Confirm the current WGPU window, floating viewport, task list, notes persistence and focus timer on Windows 10/11.
 2. Connect the existing WGSL Liquid Glass shader to a dedicated WGPU render pipeline.
 3. Add monitor enumeration and refresh-rate-aware animation scheduling.
 4. Add Windows media-session support and track elapsed/remaining time.
