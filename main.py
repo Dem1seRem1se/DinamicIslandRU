@@ -2,8 +2,8 @@ from __future__ import annotations
 import json, os, sys, time, asyncio, threading, ctypes, subprocess, re, shutil
 from pathlib import Path
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtCore import QObject, Signal, Slot, Property, QTimer, QUrl
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QObject, Signal, Slot, Property, QTimer, QUrl, QPoint
+from PySide6.QtGui import QIcon, QGuiApplication
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QColorDialog
 from PySide6.QtGui import QAction
 from PySide6.QtQml import QQmlApplicationEngine
@@ -13,7 +13,7 @@ try:
 except Exception:
     psutil = None
 
-APP_VERSION = "0.1.0 Beta Fixed 11"
+APP_VERSION = "0.2.0"
 APP_DIR = Path(os.getenv("APPDATA", str(Path.home()))) / "DynamicIslandRU"
 DATA_FILE = APP_DIR / "data.json"
 
@@ -48,6 +48,13 @@ class AppBackend(QObject):
         self._page = "Главная"
         self._media_sessions = []
         self._media_info = {"title":"Нет активного трека", "artist":"", "app":"", "playing":False}
+        self._track_position_seconds = 0.0
+        self._track_duration_seconds = 0.0
+        self._track_position_timestamp = time.monotonic()
+        self._display_mode = "app"
+        self._island_window = None
+        self._island_screen_name = str(self.data.get("island_screen_name", "") or "")
+        self._screen_objects = []
         self._media_session_id = None
         self._media_busy = False
         self._media_user_choice = False
@@ -80,6 +87,11 @@ class AppBackend(QObject):
         self._gpu_busy = False
         self._nvidia_smi = shutil.which("nvidia-smi")
         self.gpuResult.connect(self._apply_gpu_stats)
+        self._refresh_screens()
+        gui_app = QGuiApplication.instance()
+        if gui_app is not None:
+            gui_app.screenAdded.connect(lambda *_: self._refresh_screens())
+            gui_app.screenRemoved.connect(lambda *_: self._refresh_screens())
         # Результаты фоновых потоков возвращаются в основной поток только через сигналы:
         # QTimer.singleShot из обычного Python-потока не срабатывает (там нет цикла событий Qt).
         self.mediaResultReady.connect(self._applyMedia)
@@ -119,6 +131,22 @@ class AppBackend(QObject):
     def focusTime(self): return f"{self._focus_left//60:02d}:{self._focus_left%60:02d}"
     @Property(str, notify=changed)
     def workTime(self): return self._fmt(self._work_seconds)
+    @staticmethod
+    def _format_media_time(seconds):
+        seconds = max(0, int(seconds))
+        hours, remainder = divmod(seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+    @Property(str, notify=changed)
+    def trackTime(self):
+        if self._track_duration_seconds <= 0:
+            return "--:-- / --:--"
+        elapsed = self._track_position_seconds
+        if self.trackPlaying:
+            elapsed += max(0.0, time.monotonic() - self._track_position_timestamp)
+        elapsed = min(elapsed, self._track_duration_seconds)
+        remaining = max(0.0, self._track_duration_seconds - elapsed)
+        return f"{self._format_media_time(elapsed)} / {self._format_media_time(remaining)}"
     @Property(bool, notify=changed)
     def focusRunning(self): return self._focus_running
     @Property(bool, notify=changed)
@@ -152,6 +180,22 @@ class AppBackend(QObject):
     @Property(bool, notify=changed)
     def islandVisible(self): return not (self._hide_fullscreen and self._fullscreen_active)
     @Property(str, notify=changed)
+    def displayMode(self): return self._display_mode
+    @Property(list, notify=changed)
+    def screenNames(self):
+        return [f"{s.name() or 'Монитор'} · {s.geometry().width()}×{s.geometry().height()} · {s.refreshRate():.0f} Гц" for s in self._screen_objects]
+    @Property(int, notify=changed)
+    def islandScreenIndex(self):
+        for i, screen in enumerate(self._screen_objects):
+            if screen.name() == self._island_screen_name:
+                return i
+        return 0
+    @Property(float, notify=changed)
+    def monitorRefreshRate(self):
+        if not self._screen_objects:
+            return 60.0
+        return float(self._screen_objects[self.islandScreenIndex].refreshRate() or 60.0)
+    @Property(str, notify=changed)
     def accentColor(self): return str(self._design.get("accent", "#4d9cff"))
     @Property(bool, notify=changed)
     def autoAccent(self): return bool(self._design.get("auto_accent", True))
@@ -173,6 +217,75 @@ class AppBackend(QObject):
     def islandAccent(self): return self._island_color
     @Property("QVariantMap", notify=islandOptionsChanged)
     def islandOptions(self): return dict(self._island_opts)
+    def _refresh_screens(self):
+        self._screen_objects = list(QGuiApplication.screens())
+        for screen in self._screen_objects:
+            try:
+                screen.refreshRateChanged.connect(lambda *_: self.changed.emit())
+            except Exception:
+                pass
+        if self._island_window is not None and self._screen_objects:
+            self._apply_island_screen()
+        self.changed.emit()
+
+    @Slot(QObject)
+    def attachIslandWindow(self, window):
+        self._island_window = window
+        try:
+            window.screenChanged.connect(self._on_island_screen_changed)
+        except Exception:
+            pass
+        self._apply_island_screen()
+
+    def _apply_island_screen(self):
+        if self._island_window is None or not self._screen_objects:
+            return
+        screen = self._screen_objects[self.islandScreenIndex]
+        try:
+            if self._island_window.screen() != screen:
+                self._island_window.setScreen(screen)
+            geometry = screen.availableGeometry()
+            x = geometry.x() + max(0, (geometry.width() - self._island_window.width()) // 2)
+            y = geometry.y() + self.islandTop
+            self._island_window.setPosition(QPoint(x, y))
+        except Exception as exc:
+            self.statusChanged.emit(f"Не удалось переместить остров на монитор: {exc}")
+
+    def _on_island_screen_changed(self, screen):
+        if screen is None:
+            return
+        self._island_screen_name = screen.name()
+        self.data["island_screen_name"] = self._island_screen_name
+        self._save()
+        self.changed.emit()
+
+    @Slot(int)
+    def setIslandScreen(self, index):
+        if not 0 <= int(index) < len(self._screen_objects):
+            return
+        self._island_screen_name = self._screen_objects[int(index)].name()
+        self.data["island_screen_name"] = self._island_screen_name
+        self._save()
+        self._apply_island_screen()
+        self.changed.emit()
+
+    @Slot()
+    def showIsland(self):
+        self._display_mode = "island"
+        self._island_pinned = False
+        self._island_hover = False
+        self.changed.emit()
+
+    @Slot()
+    def showApplication(self):
+        self._display_mode = "app"
+        self.changed.emit()
+
+    @Slot()
+    def hideApplication(self):
+        self._display_mode = "hidden"
+        self.changed.emit()
+
     @Slot()
     def toggleIslandExpanded(self):
         # «+» закрепляет раскрытый остров, «−» снимает закрепление и сворачивает его.
@@ -450,11 +563,23 @@ class AppBackend(QObject):
             try: appid=session.source_app_user_model_id or appid
             except Exception: pass
             title=""; artist=""; playing=False; stn="UNKNOWN"
+            position_seconds=0.0; duration_seconds=0.0
             try:
                 props=await session.try_get_media_properties_async()
                 title=getattr(props,"title","") or ""
                 artist=getattr(props,"artist","") or getattr(props,"album_artist","") or ""
             except Exception as e: problems.append(f"{appid}: {type(e).__name__}: {e}")
+            try:
+                timeline=session.get_timeline_properties()
+                start_time=getattr(timeline,"start_time",None)
+                end_time=getattr(timeline,"end_time",None)
+                position=getattr(timeline,"position",None)
+                start_seconds=start_time.total_seconds() if start_time is not None else 0.0
+                end_seconds=end_time.total_seconds() if end_time is not None else 0.0
+                position_seconds=max(0.0, position.total_seconds()-start_seconds) if position is not None else 0.0
+                duration_seconds=max(0.0, end_seconds-start_seconds)
+            except Exception:
+                pass
             try:
                 st=session.get_playback_info().playback_status
                 stn=str(getattr(st,"name",st)).upper()
@@ -462,7 +587,7 @@ class AppBackend(QObject):
                 except Exception: playing="PLAYING" in stn
             except Exception as e: problems.append(f"{appid}: {type(e).__name__}: {e}")
             # Сеанс попадает в список, даже если метаданные недоступны: Яндекс Музыку можно выбрать вручную.
-            rows.append({"id":appid,"app":self._friendly_app(appid),"title":title or "Без названия","artist":artist,"playing":playing,"status":stn})
+            rows.append({"id":appid,"app":self._friendly_app(appid),"title":title or "Без названия","artist":artist,"playing":playing,"status":stn,"position_seconds":position_seconds,"duration_seconds":duration_seconds})
         return {"sessions":rows,"current":self._choose_session(rows,current_id),"problems":problems}
 
     @Slot()
@@ -472,7 +597,13 @@ class AppBackend(QObject):
         self._media_sessions=result.get("sessions",[]); cur=result.get("current")
         if cur:
             self._media_session_id=cur["id"]; self._media_info={**cur,"app":self._friendly_app(cur["id"])}
-        else: self._media_info={"title":"Нет активного трека","artist":"","app":"","playing":False}
+            self._track_position_seconds=float(cur.get("position_seconds",0.0) or 0.0)
+            self._track_duration_seconds=float(cur.get("duration_seconds",0.0) or 0.0)
+            self._track_position_timestamp=time.monotonic()
+        else:
+            self._media_info={"title":"Нет активного трека","artist":"","app":"","playing":False}
+            self._track_position_seconds=0.0; self._track_duration_seconds=0.0
+            self._track_position_timestamp=time.monotonic()
         snapshot=(json.dumps(self._media_sessions,sort_keys=True,default=str),json.dumps(self._media_info,sort_keys=True,default=str),self._media_error,json.dumps(self._media_problems))
         if snapshot != getattr(self,"_media_snapshot",None):
             self._media_snapshot=snapshot; self.mediaChanged.emit()
