@@ -32,7 +32,7 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 
 This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
 
-Tray integration, global hotkeys and monitor selection are still under development. The design editor already persists accent color, opacity, glow and corner radius.
+Windows system tray is connected: closing the main window hides it instead of terminating the process; the tray menu opens the main app, opens the floating island, or exits completely. The three existing brand assets are used by purpose: `.ico` is embedded into the Windows executable, the full PNG supplies the app/window icon, and the 256px PNG is used by the system tray. The design editor already persists accent color, opacity, glow and corner radius.
 
 ## Build on Windows
 
@@ -52,12 +52,12 @@ The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\Dyn
 2. Connect the existing WGSL Liquid Glass shader to a dedicated WGPU render pipeline.
 3. Add monitor enumeration and refresh-rate-aware animation scheduling.
 4. Improve media artwork caching and metadata presentation across supported players.
-5. Add tray integration, global hotkeys, monitor selection and the remaining application pages.
+5. Add global hotkeys, monitor selection and the remaining application pages.
 6. Define and test an explicit one-way migration path from the Python app, then prepare a standalone Windows release.
 
 ## Verification
 
-No successful Windows build or GUI runtime test has yet been confirmed for the current branch head. Task/notes, focus timer and media formatting/state models have unit tests in the workflow, but their execution result must be checked against the latest commit. The live GSMTC integration still requires testing with actual Windows media players. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
+The previous artwork commit was confirmed by Windows CI run #36: `cargo check`, `cargo test`, `cargo build --release` and EXE artifact upload succeeded. The tray/icon changes are a newer commit and require a fresh CI run. A real Windows GUI/tray interaction test is still required. Task/notes, focus timer and media formatting/state models have unit tests in the workflow, but their execution result must be checked against the latest commit. The live GSMTC integration still requires testing with actual Windows media players. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
 
 ## Design editor
 
