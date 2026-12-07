@@ -890,7 +890,7 @@ impl DynamicIslandApp {
         let is_open = Arc::clone(&self.island_open);
         let root_ctx = ctx.clone();
         let design = self.design.clone();
-        let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let builder = ViewportBuilder::default()
@@ -903,6 +903,7 @@ impl DynamicIslandApp {
             .with_always_on_top();
 
         ctx.show_viewport_deferred(viewport_id, builder, move |island_ctx, _class| {
+            let media = media_state.lock().map(|state| state.clone()).unwrap_or_default();
             let close_requested =
                 island_ctx.input(|input| input.viewport().close_requested());
 
@@ -1027,7 +1028,11 @@ impl DynamicIslandApp {
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
             }
 
-            island_ctx.request_repaint_after(Duration::from_secs(1));
+            island_ctx.request_repaint_after(if media.has_session {
+                Duration::from_millis(500)
+            } else {
+                Duration::from_secs(1)
+            });
         });
     }
 }
