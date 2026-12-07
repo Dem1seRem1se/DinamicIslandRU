@@ -9,4 +9,3 @@ DynamicIslandRU.spec
 
 # Rust prototype
 /rust/target/
-/rust/Cargo.lock
