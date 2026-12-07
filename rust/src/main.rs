@@ -25,6 +25,42 @@ struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
 impl Default for DesignSettings {
     fn default() -> Self { Self { accent: [77, 156, 255], opacity: 0.94, glow: 0.55, radius: 0.34 } }
 }
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct TaskItem {
+    title: String,
+    completed: bool,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+struct AppData {
+    tasks: Vec<TaskItem>,
+    notes: String,
+}
+
+fn app_data_path() -> PathBuf {
+    let root = std::env::var_os("APPDATA").map(PathBuf::from)
+        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
+    root.join("DynamicIslandRU-Rust").join("data.json")
+}
+
+fn load_app_data() -> AppData {
+    std::fs::read(app_data_path()).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_app_data(data: &AppData) -> Result<(), String> {
+    let path = app_data_path();
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога пользовательских данных")?)
+        .map_err(|error| error.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(data).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    std::fs::rename(temp, path).map_err(|error| error.to_string())
+}
+
 fn settings_path() -> PathBuf {
     let root = std::env::var_os("APPDATA").map(PathBuf::from)
         .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
@@ -125,6 +161,9 @@ struct DynamicIslandApp {
     active_page: String,
     island_open: Arc<AtomicBool>,
     design: DesignSettings,
+    data: AppData,
+    task_input: String,
+    data_status: String,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -146,6 +185,9 @@ impl DynamicIslandApp {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
             design: load_design(),
+            data: load_app_data(),
+            task_input: String::new(),
+            data_status: String::new(),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -318,6 +360,124 @@ impl DynamicIslandApp {
         ui.heading("Предпросмотр острова");
         island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "Предварительный вид");
         ui.label("Проверка запускается при старте приложения и повторяется каждые 6 часов. Пока отображаются сведения о релизе; скачивание и установка обновлений будут добавлены следующим этапом.");
+    }
+
+    fn show_tasks(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Задачи");
+        ui.label(
+            egui::RichText::new("Личный список дел · данные сохраняются на этом компьютере")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(14.0);
+
+        let mut add_requested = false;
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.task_input)
+                    .hint_text("Новая задача…")
+                    .desired_width(440.0),
+            );
+            add_requested = ui.button("Добавить").clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+        });
+
+        if add_requested {
+            let title = self.task_input.trim().to_owned();
+            if !title.is_empty() {
+                self.data.tasks.push(TaskItem { title, completed: false });
+                self.task_input.clear();
+                self.data_status = match save_app_data(&self.data) {
+                    Ok(()) => "Задача добавлена и сохранена".to_owned(),
+                    Err(error) => format!("Задача добавлена, но сохранить её не удалось: {error}"),
+                };
+            }
+        }
+
+        ui.add_space(12.0);
+        let completed = self.data.tasks.iter().filter(|task| task.completed).count();
+        ui.label(format!("Выполнено: {completed} из {}", self.data.tasks.len()));
+        ui.separator();
+
+        let mut changed = false;
+        let mut remove_index = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            if self.data.tasks.is_empty() {
+                ui.add_space(18.0);
+                ui.label("Пока задач нет. Добавьте первую задачу выше.");
+            }
+            for (index, task) in self.data.tasks.iter_mut().enumerate() {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut task.completed, "").changed() {
+                            changed = true;
+                        }
+                        ui.label(
+                            egui::RichText::new(&task.title)
+                                .color(if task.completed {
+                                    Color32::from_rgb(126, 145, 171)
+                                } else {
+                                    Color32::from_rgb(232, 238, 248)
+                                })
+                                .strikethrough(task.completed),
+                        );
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Удалить").clicked() {
+                                remove_index = Some(index);
+                            }
+                        });
+                    });
+                });
+            }
+        });
+
+        if let Some(index) = remove_index {
+            self.data.tasks.remove(index);
+            changed = true;
+        }
+        if changed {
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Изменения списка задач сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить список задач: {error}"),
+            };
+        }
+        if !self.data_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(&self.data_status)
+                    .size(11.0)
+                    .color(Color32::from_rgb(126, 190, 156)),
+            );
+        }
+    }
+
+    fn show_notes(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Заметки");
+        ui.label(
+            egui::RichText::new("Блокнот приложения · сохранение выполняется по кнопке")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(14.0);
+        ui.add(
+            egui::TextEdit::multiline(&mut self.data.notes)
+                .desired_width(f32::INFINITY)
+                .desired_rows(20)
+                .hint_text("Запишите здесь важную информацию…"),
+        );
+        ui.add_space(10.0);
+        if ui.button("Сохранить заметки").clicked() {
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Заметки сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить заметки: {error}"),
+            };
+        }
+        if !self.data_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(&self.data_status)
+                    .size(11.0)
+                    .color(Color32::from_rgb(126, 190, 156)),
+            );
+        }
     }
 
     fn show_placeholder(&self, ui: &mut egui::Ui) {
@@ -526,6 +686,10 @@ impl eframe::App for DynamicIslandApp {
             .show(ui, |ui| {
                 if self.active_page == "Главная" {
                     self.show_home(ui, &ctx);
+                } else if self.active_page == "Задачи" {
+                    self.show_tasks(ui);
+                } else if self.active_page == "Заметки" {
+                    self.show_notes(ui);
                 } else if self.active_page == "Настройки" {
                     self.show_settings(ui);
                 } else {
@@ -625,6 +789,32 @@ fn info_card(ui: &mut egui::Ui, title: &str, value: &str) {
         });
 }
 
+
+#[cfg(test)]
+mod app_data_tests {
+    use super::*;
+
+    #[test]
+    fn app_data_round_trips_through_json() {
+        let data = AppData {
+            tasks: vec![
+                TaskItem { title: "Первая задача".to_owned(), completed: false },
+                TaskItem { title: "Вторая задача".to_owned(), completed: true },
+            ],
+            notes: "Текст заметки".to_owned(),
+        };
+        let json = serde_json::to_string(&data).expect("AppData should serialize");
+        let restored: AppData = serde_json::from_str(&json).expect("AppData should deserialize");
+        assert_eq!(restored, data);
+    }
+
+    #[test]
+    fn missing_app_data_fields_use_defaults() {
+        let restored: AppData = serde_json::from_str("{}").expect("empty object should use defaults");
+        assert!(restored.tasks.is_empty());
+        assert!(restored.notes.is_empty());
+    }
+}
 
 #[cfg(test)]
 mod shader_tests {
