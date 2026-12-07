@@ -121,6 +121,51 @@ class AppBackend(QObject):
         temporary = DATA_FILE.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(DATA_FILE)
+    def _autostart_command(self):
+        if getattr(sys, "frozen", False):
+            return f'"{Path(sys.executable).resolve()}"'
+        python_exe = Path(sys.executable).resolve()
+        pythonw = python_exe.with_name("pythonw.exe")
+        if pythonw.exists():
+            python_exe = pythonw
+        return f'"{python_exe}" "{Path(sys.argv[0]).resolve()}"'
+
+    def _get_autostart_enabled(self):
+        if os.name != "nt":
+            return False
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, winreg.KEY_QUERY_VALUE) as key:
+                value, _ = winreg.QueryValueEx(key, "DynamicIslandRU")
+            return bool(value)
+        except (OSError, ImportError):
+            return False
+
+    @Property(bool, notify=changed)
+    def autoStart(self):
+        return self._get_autostart_enabled()
+
+    @Slot(bool)
+    def setAutoStart(self, enabled):
+        if os.name != "nt":
+            self.statusChanged.emit("Автозапуск доступен только в Windows")
+            return
+        try:
+            import winreg
+            run_key = r"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_SET_VALUE) as key:
+                if enabled:
+                    winreg.SetValueEx(key, "DynamicIslandRU", 0, winreg.REG_SZ, self._autostart_command())
+                else:
+                    try:
+                        winreg.DeleteValue(key, "DynamicIslandRU")
+                    except FileNotFoundError:
+                        pass
+            self.changed.emit()
+            self.statusChanged.emit("Автозапуск включён" if enabled else "Автозапуск отключён")
+        except Exception as exc:
+            self.statusChanged.emit(f"Не удалось изменить автозапуск: {exc}")
+
     def _on_tick(self):
         if self._focus_running:
             self._focus_left = max(0, self._focus_left-1)
