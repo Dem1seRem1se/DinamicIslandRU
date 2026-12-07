@@ -6,7 +6,7 @@ import QtQuick.Window
 ApplicationWindow {
     id: win
     width: 1220; height: 760; minimumWidth: 980; minimumHeight: 640
-    visible: true; title: "Dynamic Island RU 0.1.0 Beta Fixed 3 · Qt Quick"
+    visible: true; title: "Dynamic Island RU 0.1.0 Beta Fixed 4 · Qt Quick"
     color: "#0b0e14"
     onClosing: function(close) { close.accepted = true; backend.exitApplication() }
     onVisibilityChanged: {
@@ -16,6 +16,23 @@ ApplicationWindow {
     }
     property color accent: backend.accentColor
     readonly property var pageOrder: ["Главная", "Задачи", "Заметки", "Фокус", "Музыка", "Календарь", "Система", "Настройки"]
+    readonly property var pageSections: [pageHome, pageTasks, pageNotes, pageFocus, pageMusic, pageCalendar, pageSystem, pageSettings]
+    property bool syncingPageFromScroll: false
+
+    function updateActivePage() {
+        const marker = pageScroll.contentY + pageScroll.height * 0.35
+        for (let i = 0; i < pageSections.length; ++i) {
+            const section = pageSections[i]
+            if (marker >= section.y && marker < section.y + section.height) {
+                if (backend.page !== pageOrder[i]) {
+                    syncingPageFromScroll = true
+                    backend.navigate(pageOrder[i])
+                    syncingPageFromScroll = false
+                }
+                return
+            }
+        }
+    }
     Rectangle { anchors.fill: parent; color: "#0b0e14" }
     Image { anchors.fill: parent; source: backend.mainBackground; fillMode: Image.PreserveAspectCrop; opacity: backend.mainBackground !== "" ? 0.24 : 0; cache: false }
     ColumnLayout {
@@ -47,7 +64,7 @@ ApplicationWindow {
                         }
                     }
                     Item { Layout.fillHeight: true }
-                    Label { text: "Версия 0.1.0 Beta Fixed 3 · Qt"; color: "#627087"; font.pixelSize: 11 }
+                    Label { text: "Версия 0.1.0 Beta Fixed 4 · Qt"; color: "#627087"; font.pixelSize: 11 }
                 }
             }
             Item {
@@ -81,12 +98,22 @@ ApplicationWindow {
                     }
                     Rectangle {
                         Layout.fillWidth: true; Layout.fillHeight: true; radius: 20; color: "#141a24"; border.color: "#222c3b"
-                        StackLayout {
-                            id: pageStack
+                        Flickable {
+                            id: pageScroll
                             anchors.fill: parent; anchors.margins: 22
-                            currentIndex: Math.max(0, win.pageOrder.indexOf(backend.page))
                             clip: true
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 12
+                            contentWidth: width
+                            contentHeight: pageColumn.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            flickDeceleration: 2200
+                            onContentYChanged: win.updateActivePage()
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                            ColumnLayout {
+                                id: pageColumn
+                                width: pageScroll.width
+                                spacing: 22
+                            Item { id: pageHome; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Обзор"; color: "#f3f6fc"; font.pixelSize: 23; font.bold: true }
                                 Label { text: "Быстрый доступ к основным разделам и инструментам приложения."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283344" }
@@ -99,7 +126,7 @@ ApplicationWindow {
                                 Item { Layout.fillHeight: true }
                                 Label { text: "Медиасессии Windows, системный трей и глобальные горячие клавиши уже подключены в этом этапе."; color: "#71829a"; wrapMode: Text.WordWrap }
                             } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 12
+                            Item { id: pageTasks; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Задачи · " + backend.taskCount; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 RowLayout { Layout.fillWidth: true
                                     TextField { id: taskInput; Layout.fillWidth: true; placeholderText: "Новая задача…"; onAccepted: { backend.addTask(text); text = "" } }
@@ -115,7 +142,7 @@ ApplicationWindow {
                                     }
                                 }
                             } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 12
+                            Item { id: pageNotes; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Заметки"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 TextArea {
                                     id: notesArea
@@ -126,13 +153,13 @@ ApplicationWindow {
                                 }
                                 Timer { id: notesSave; interval: 500; onTriggered: backend.saveNotes(notesArea.text) }
                             } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 12
+                            Item { id: pageFocus; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Фокус"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 Label { text: "Длительность сессии (минуты)"; color: "#9aa8bb" }
                                 SpinBox { from: 1; to: 180; value: 25; onValueModified: backend.setFocusMinutes(value) }
                                 Label { text: "Таймер сохраняет выбранную длительность в общих настройках."; color: "#71829a" }
                             } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 12
+                            Item { id: pageMusic; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Музыка"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 Rectangle { Layout.fillWidth: true; radius: 14; color: "#1c2532"; border.color: "#2c3a4d"; implicitHeight: 112
                                     ColumnLayout { anchors.fill: parent; anchors.margins: 16; spacing: 5
@@ -158,8 +185,8 @@ ApplicationWindow {
                                 }
                                 Label { text: "Приоритет выбора: Яндекс Музыка, затем активный проигрыватель. При отсутствии WinRT используются системные медиаклавиши."; color: "#71829a"; wrapMode: Text.WordWrap; font.pixelSize: 11 }
                             } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; Label { anchors.centerIn: parent; text: "Календарь — переносируется следующим этапом"; color: "#9aa8bb" } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 16
+                            Item { id: pageCalendar; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; Label { anchors.centerIn: parent; text: "Календарь — переносируется следующим этапом"; color: "#9aa8bb" } }
+                            Item { id: pageSystem; Layout.fillWidth: true; Layout.preferredHeight: pageScroll.height; ColumnLayout { anchors.fill: parent; spacing: 16
                                 Label { text: "Состояние системы"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 GridLayout { columns: 2; columnSpacing: 14; rowSpacing: 14; Layout.fillWidth: true
                                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 116; radius: 14; color: "#1c2532"
@@ -194,7 +221,7 @@ ApplicationWindow {
                                 }
                                 Label { text: "CPU и RAM обновляются автоматически. GPU определяется через NVIDIA nvidia-smi; для AMD/Intel потребуется отдельный источник датчиков."; color: "#71829a"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             } }
-                            Item { Layout.fillWidth: true; Layout.fillHeight: true; ColumnLayout { anchors.fill: parent; spacing: 12
+                            Item { id: pageSettings; Layout.fillWidth: true; Layout.preferredHeight: 1400; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Персональное оформление"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 Label { text: "Выберите отдельный фон главного окна и будущего динамического острова. Поддерживаются изображения и GIF."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
                                 RowLayout {
@@ -240,6 +267,7 @@ ApplicationWindow {
                                 CheckBox { text: "Скрывать остров поверх полноэкранных игр и приложений"; checked: backend.hideFullscreen; onToggled: backend.setHideFullscreen(checked) }
                                 Label { text: "Горячие клавиши: Ctrl + Alt + ← / Space / →"; color: "#71829a" }
                             } }
+                            }
                         }
                     }
                 }
@@ -247,11 +275,27 @@ ApplicationWindow {
         }
         Label { Layout.fillWidth: true; text: "Данные: %APPDATA%/DynamicIslandRU/data.json     ·     " + backend.page; color: "#66758b"; font.pixelSize: 11 }
     }
+    NumberAnimation {
+        id: pageScrollAnimation
+        target: pageScroll
+        property: "contentY"
+        duration: 380
+        easing.type: Easing.OutCubic
+    }
+    Component.onCompleted: Qt.callLater(function() {
+        const initialIndex = win.pageOrder.indexOf(backend.page)
+        if (initialIndex >= 0)
+            pageScroll.contentY = win.pageSections[initialIndex].y
+    })
     Connections {
         target: backend
         function onPageChanged() {
             const nextIndex = win.pageOrder.indexOf(backend.page)
-            pageStack.currentIndex = Math.max(0, nextIndex)
+            if (!win.syncingPageFromScroll && nextIndex >= 0) {
+                pageScrollAnimation.stop()
+                pageScrollAnimation.to = win.pageSections[nextIndex].y
+                pageScrollAnimation.start()
+            }
         }
     }
     Window {
