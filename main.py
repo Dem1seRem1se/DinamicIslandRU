@@ -76,7 +76,7 @@ class AppBackend(QObject):
         self._island_hover = False
         self._island_color = "#4d9cff"
         self._island_opt_defaults = {"hover_expand": True, "show_title": True, "show_artist": False, "title_marquee": True,
-                                     "show_timer": True, "show_metrics": False, "show_gpu": False, "dynamic_colors": True}
+                                     "show_metrics": False, "show_gpu": False, "dynamic_colors": True}
         saved_opts = self.data.get("qt_island_options", {})
         self._island_opts = {**self._island_opt_defaults, **{k: bool(v) for k, v in (saved_opts.items() if isinstance(saved_opts, dict) else []) if k in self._island_opt_defaults}}
         self._design_defaults = {"accent":"#4d9cff", "auto_accent":True, "island_width":430, "island_height":66, "island_top":12, "island_opacity":1.0, "animations":True}
@@ -184,7 +184,7 @@ class AppBackend(QObject):
     def displayMode(self): return self._display_mode
     @Property(list, notify=changed)
     def screenNames(self):
-        return [f"{s.name() or 'Монитор'} · {s.geometry().width()}×{s.geometry().height()} · {s.refreshRate():.0f} Гц" for s in self._screen_objects]
+        return [f"{s.name() or 'Монитор'} · {s.geometry().width()}×{s.geometry().height()} · {(s.refreshRate() or 60.0):.0f} Гц" for s in self._screen_objects]
     @Property(int, notify=changed)
     def islandScreenIndex(self):
         for i, screen in enumerate(self._screen_objects):
