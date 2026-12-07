@@ -1,3 +1,5 @@
+# История изменений — Dynamic Island RU
+
 ## Rust prototype — 0.1.0-alpha.1 — 2026-12-07
 
 ### Создано в ветке `rust/wgpu-prototype`
