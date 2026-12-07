@@ -48,6 +48,18 @@ fn format_media_time(seconds: u64) -> String {
     format!("{minutes:02}:{remaining_seconds:02}")
 }
 
+fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
+    const TICKS_PER_SECOND: i64 = 10_000_000;
+    let duration_ticks = (end_ticks - start_ticks).max(0);
+    let position_ticks = (position_ticks - start_ticks).clamp(0, duration_ticks);
+    (
+        (position_ticks / TICKS_PER_SECOND) as u64,
+        (duration_ticks / TICKS_PER_SECOND) as u64,
+    )
+}
+
+const MEDIA_POLL_INTERVAL: Duration = Duration::from_millis(900);
+
 #[cfg(windows)]
 fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<MediaCommand>) {
     let snapshot = Arc::new(Mutex::new(MediaSnapshot {
@@ -166,12 +178,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 let start = timeline.StartTime().map(|value| value.Duration).unwrap_or(0);
                                 let end = timeline.EndTime().map(|value| value.Duration).unwrap_or(0);
                                 let position = timeline.Position().map(|value| value.Duration).unwrap_or(start);
-                                const TICKS_PER_SECOND: i64 = 10_000_000;
-                                next.duration_secs = ((end - start).max(0) / TICKS_PER_SECOND) as u64;
-                                next.position_secs = ((position - start).max(0) / TICKS_PER_SECOND) as u64;
-                                if next.duration_secs > 0 {
-                                    next.position_secs = next.position_secs.min(next.duration_secs);
-                                }
+                                (next.position_secs, next.duration_secs) = normalize_media_timeline(start, end, position);
                             }
                             if let Ok(mut state) = shared.lock() {
                                 *state = next;
@@ -188,7 +195,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     }
                 }
 
-                tokio::time::sleep(Duration::from_millis(900)).await;
+                tokio::time::sleep(MEDIA_POLL_INTERVAL).await;
             }
         });
 
@@ -1262,6 +1269,14 @@ mod app_data_tests {
         assert!(!snapshot.has_session);
         assert!(!snapshot.is_playing);
         assert_eq!(snapshot.duration_secs, 0);
+    }
+
+    #[test]
+    fn media_timeline_is_relative_to_track_start_and_clamped() {
+        assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 31_000_000), (2, 6));
+        assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 90_000_000), (6, 6));
+        assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 0), (0, 6));
+        assert_eq!(normalize_media_timeline(20_000_000, 10_000_000, 15_000_000), (0, 0));
     }
 }
 
