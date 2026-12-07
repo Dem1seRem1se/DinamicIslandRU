@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Dynamic Island RU 0.1.0 Beta Fixed 11 - Setup and Build
+title Dynamic Island RU 0.2.0 - Setup and Build
 
 echo ============================================================
-echo  Dynamic Island RU 0.1.0 Beta Fixed 11
+echo  Dynamic Island RU 0.2.0
 echo  Python environment, dependencies and EXE build
 echo ============================================================
 echo.
