@@ -10,8 +10,8 @@ echo ============================================================
 echo.
 
 set "ISCC="
-if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
-if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if exist "%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles%\Inno Setup 7\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 7\ISCC.exe"
 if not defined ISCC (
   where ISCC.exe >nul 2>nul
   if not errorlevel 1 for /f "delims=" %%I in ('where ISCC.exe') do if not defined ISCC set "ISCC=%%I"
@@ -65,8 +65,8 @@ pause
 exit /b 0
 
 :no_iscc
-echo ERROR: Inno Setup 6 compiler (ISCC.exe) was not found.
-echo Install Inno Setup 6 on this build computer:
+echo ERROR: Inno Setup 7 compiler (ISCC.exe) was not found.
+echo Install Inno Setup 7 on this build computer:
 echo https://jrsoftware.org/isinfo.php
 echo Then run build_installer.bat again.
 goto :fail
