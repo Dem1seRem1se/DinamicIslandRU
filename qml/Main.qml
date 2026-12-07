@@ -20,7 +20,6 @@ ApplicationWindow {
     property bool syncingPageFromScroll: false
 
     function updateActivePage() {
-        const marker = pageScroll.contentY + Math.min(120, pageScroll.height * 0.35)
         let activeIndex = 0
         for (let i = 0; i < pageSections.length; ++i) {
             if (pageScroll.contentY + 2 >= pageSections[i].y)
