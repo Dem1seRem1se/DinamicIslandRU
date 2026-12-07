@@ -5,6 +5,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread;
+use serde::{Deserialize, Serialize};
 
 use chrono::Local;
 use eframe::egui::{
@@ -14,6 +18,78 @@ use eframe::egui::{
 
 const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
 const APP_VERSION: &str = "0.1.0-alpha.1";
+const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
+impl Default for DesignSettings {
+    fn default() -> Self { Self { accent: [77, 156, 255], opacity: 0.94, glow: 0.55, radius: 0.34 } }
+}
+fn settings_path() -> PathBuf {
+    let root = std::env::var_os("APPDATA").map(PathBuf::from)
+        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
+    root.join("DynamicIslandRU-Rust").join("settings.json")
+}
+fn load_design() -> DesignSettings {
+    std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+fn save_design(s: &DesignSettings) -> Result<(), String> {
+    let path = settings_path();
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога настроек")?).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(temp, path).map_err(|e| e.to_string())
+}
+#[cfg(windows)]
+fn set_autostart(enabled: bool) -> Result<(), String> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\\Microsoft\\Windows\\CurrentVersion\\Run").map_err(|e| e.to_string())?;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        key.set_value("DynamicIslandRU-Rust", &format!("\\\"{}\\\"", exe.display())).map_err(|e| e.to_string())
+    } else {
+        match key.delete_value("DynamicIslandRU-Rust") { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
+    }
+}
+#[cfg(not(windows))]
+fn set_autostart(_: bool) -> Result<(), String> { Err("Доступно только в Windows".to_owned()) }
+#[cfg(windows)]
+fn get_autostart() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+        .and_then(|k| k.get_value::<String, _>("DynamicIslandRU-Rust")).is_ok()
+}
+#[cfg(not(windows))]
+fn get_autostart() -> bool { false }
+
+fn github_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new("DynamicIslandRU-Rust", "github-pat").map_err(|e| e.to_string())
+}
+fn github_token() -> Option<String> { github_entry().ok()?.get_password().ok() }
+fn save_github_token(token: &str) -> Result<(), String> {
+    let entry = github_entry()?;
+    if token.trim().is_empty() {
+        match entry.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => Ok(()), Err(e) => Err(e.to_string()) }
+    } else { entry.set_password(token.trim()).map_err(|e| e.to_string()) }
+}
+fn check_github_release(status: Arc<Mutex<String>>) {
+    thread::spawn(move || {
+        let result = (|| -> Result<String, String> {
+            let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+            let mut req = client.get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest"));
+            if let Some(token) = github_token() { req = req.bearer_auth(token); }
+            let response = req.send().map_err(|e| format!("Ошибка соединения: {e}"))?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный стабильный релиз. Проверьте репозиторий и права токена.".to_owned()); }
+            if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Требуется доступ Contents: Read.".to_owned()); }
+            let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
+            let tag = data["tag_name"].as_str().unwrap_or("версия неизвестна");
+            let name = data["name"].as_str().unwrap_or(tag);
+            let url = data["html_url"].as_str().unwrap_or("https://github.com");
+            Ok(format!("Последний стабильный релиз: {tag} · {name} · {url}"))
+        })();
+        if let Ok(mut state) = status.lock() { *state = result.unwrap_or_else(|e| e); }
+    });
+}
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -35,6 +111,11 @@ fn main() -> eframe::Result {
 struct DynamicIslandApp {
     active_page: String,
     island_open: Arc<AtomicBool>,
+    design: DesignSettings,
+    autostart: bool,
+    github_token_input: String,
+    update_status: Arc<Mutex<String>>,
+    settings_status: String,
 }
 
 impl DynamicIslandApp {
@@ -48,6 +129,11 @@ impl DynamicIslandApp {
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
+            design: load_design(),
+            autostart: get_autostart(),
+            github_token_input: String::new(),
+            update_status: Arc::new(Mutex::new("Проверка ещё не выполнялась".to_owned())),
+            settings_status: String::new(),
         }
     }
 
@@ -161,6 +247,57 @@ impl DynamicIslandApp {
         );
     }
 
+    fn show_settings(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Настройки Dynamic Island RU");
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Внешний вид острова");
+            let mut accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+            if egui::color_picker::color_edit_button_srgba(ui, &mut accent, egui::color_picker::Alpha::Opaque).changed() {
+                self.design.accent = [accent.r(), accent.g(), accent.b()];
+            }
+            ui.add(egui::Slider::new(&mut self.design.opacity, 0.35..=1.0).text("Прозрачность"));
+            ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.5).text("Свечение"));
+            ui.add(egui::Slider::new(&mut self.design.radius, 0.08..=0.48).text("Скругление"));
+            if ui.button("Сохранить дизайн").clicked() {
+                self.settings_status = save_design(&self.design).unwrap_or_else(|e| format!("Ошибка сохранения: {e}"));
+                if self.settings_status.is_empty() { self.settings_status = "Дизайн сохранён".to_owned(); }
+            }
+        });
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Автозапуск Windows");
+            if ui.checkbox(&mut self.autostart, "Запускать вместе с Windows").changed() {
+                self.settings_status = set_autostart(self.autostart)
+                    .map(|_| if self.autostart { "Автозапуск включён".to_owned() } else { "Автозапуск отключён".to_owned() })
+                    .unwrap_or_else(|e| { self.autostart = get_autostart(); format!("Ошибка автозапуска: {e}") });
+            }
+        });
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("GitHub — проверка обновлений");
+            ui.label(format!("Репозиторий: {GITHUB_REPO}"));
+            ui.label("Для приватного репозитория нужен Fine-grained token с Contents: Read. Он сохраняется в Диспетчере учётных данных Windows, а не в JSON.");
+            ui.add(egui::TextEdit::singleline(&mut self.github_token_input).password(true).hint_text("GitHub token для приватного репозитория").desired_width(520.0));
+            ui.horizontal(|ui| {
+                if ui.button("Сохранить подключение").clicked() {
+                    self.settings_status = save_github_token(&self.github_token_input).map(|_| { self.github_token_input.clear(); "Подключение сохранено в хранилище Windows".to_owned() }).unwrap_or_else(|e| format!("Ошибка сохранения: {e}"));
+                }
+                if ui.button("Отключить GitHub").clicked() {
+                    self.settings_status = save_github_token("").map(|_| "Токен удалён из хранилища Windows".to_owned()).unwrap_or_else(|e| format!("Ошибка удаления: {e}"));
+                }
+                if ui.button("Проверить обновления").clicked() {
+                    if let Ok(mut state) = self.update_status.lock() { *state = "Проверяю GitHub Releases…".to_owned(); }
+                    check_github_release(Arc::clone(&self.update_status));
+                }
+            });
+            let status = self.update_status.lock().map(|s| s.clone()).unwrap_or_else(|_| "Статус недоступен".to_owned());
+            ui.label(status);
+        });
+        if !self.settings_status.is_empty() { ui.label(&self.settings_status); }
+        ui.label("Проверка показывает опубликованный стабильный релиз. Загрузка и установка обновлений будут добавлены следующим этапом.");
+    }
+
     fn show_placeholder(&self, ui: &mut egui::Ui) {
         ui.heading(self.active_page.as_str());
         ui.add_space(12.0);
@@ -179,6 +316,7 @@ impl DynamicIslandApp {
 
         let is_open = Arc::clone(&self.island_open);
         let root_ctx = ctx.clone();
+        let design = self.design.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
@@ -206,12 +344,9 @@ impl DynamicIslandApp {
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
                         ui.add_space(8.0);
                         egui::Frame::default()
-                            .fill(Color32::from_rgb(5, 7, 11))
-                            .stroke(Stroke::new(
-                                1.0,
-                                Color32::from_rgba_unmultiplied(130, 160, 205, 100),
-                            ))
-                            .corner_radius(32.0)
+                             .fill(Color32::from_rgba_unmultiplied(5, 7, 11, (design.opacity * 255.0) as u8))
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(design.accent[0], design.accent[1], design.accent[2], (design.glow * 100.0) as u8)))
+                            .corner_radius(CornerRadius::same((design.radius * 100.0).clamp(8.0, 48.0) as u8))
                             .inner_margin(egui::Margin::symmetric(18, 10))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -281,7 +416,7 @@ impl eframe::App for DynamicIslandApp {
                     .fill(Color32::from_rgb(11, 14, 20))
                     .inner_margin(egui::Margin::symmetric(24, 18)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
@@ -313,14 +448,14 @@ impl eframe::App for DynamicIslandApp {
             });
 
         egui::Panel::left("navigation")
-            .exact_width(220.0)
+            .exact_size(220.0)
             .resizable(false)
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(15, 20, 29))
                     .inner_margin(egui::Margin::same(14)),
             )
-            .show_inside(ui, |ui| self.show_sidebar(ui));
+            .show(ui, |ui| self.show_sidebar(ui));
 
         egui::CentralPanel::default()
             .frame(
@@ -328,9 +463,11 @@ impl eframe::App for DynamicIslandApp {
                     .fill(Color32::from_rgb(11, 14, 20))
                     .inner_margin(egui::Margin::same(24)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 if self.active_page == "Главная" {
                     self.show_home(ui, &ctx);
+                } else if self.active_page == "Настройки" {
+                    self.show_settings(ui);
                 } else {
                     self.show_placeholder(ui);
                 }
