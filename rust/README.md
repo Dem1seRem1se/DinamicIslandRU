@@ -26,7 +26,7 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - Notes editor with explicit save action.
 - Focus countdown timer: configurable 1–180 minutes, start, pause, resume and reset.
 - Focus duration is stored in the Rust app data file; the active countdown continues when switching between app sections and resets when the app is closed.
-- Windows system media integration through Global System Media Transport Controls: enumerate and select available player sessions, current track title/artist, playback state, timeline, previous/play-pause/next commands and seek to a selected track position.
+- Windows system media integration through Global System Media Transport Controls: enumerate and select available player sessions, current track title/artist, playback state, timeline, previous/play-pause/next commands and seek to a selected track position. When a player exposes a thumbnail, the worker reads it from the WinRT stream (maximum 5 MiB); the UI decodes and caches it as a texture for the Music page and floating island. Missing or unsupported artwork falls back to the music-note placeholder.
 - Media controls are available on the Music page and directly on the floating island; a background worker polls Windows media sessions without blocking the UI. The Music page can switch between detected sessions and seek when the selected player reports a valid timeline. The seek slider initializes to the selected track position and resets when the track changes. The floating island reads the selected session's shared snapshot itself, so track metadata continues updating while the main window is hidden.
 - Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
@@ -51,7 +51,7 @@ The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\Dyn
 1. Confirm the current WGPU window, floating viewport, task list, notes persistence and focus timer on Windows 10/11.
 2. Connect the existing WGSL Liquid Glass shader to a dedicated WGPU render pipeline.
 3. Add monitor enumeration and refresh-rate-aware animation scheduling.
-4. Add media-session artwork and improve metadata presentation where supported by the active player.
+4. Improve media artwork caching and metadata presentation across supported players.
 5. Add tray integration, global hotkeys, monitor selection and the remaining application pages.
 6. Define and test an explicit one-way migration path from the Python app, then prepare a standalone Windows release.
 
@@ -90,4 +90,4 @@ The app checks for releases at startup and every six hours while running, and al
 
 ## Windows media integration
 
-The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork is the next planned media milestone. The session selector enumerates available GSMTC sessions and keeps commands targeted at the selected session. Seeking uses the selected session's reported timeline and clamps requests to its duration; live behavior still depends on player support.
+The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork is retrieved from the GSMTC thumbnail stream when the player provides it; providers without artwork retain the fallback music-note icon. The session selector enumerates available GSMTC sessions and keeps commands targeted at the selected session. Seeking uses the selected session's reported timeline and clamps requests to its duration; live behavior still depends on player support.
