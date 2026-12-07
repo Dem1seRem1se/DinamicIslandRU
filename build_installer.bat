@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Dynamic Island RU 0.1.0 Beta Fixed 11 - Installer build
+title Dynamic Island RU 0.2.0 - Installer build
 
 echo ============================================================
-echo  Dynamic Island RU 0.1.0 Beta Fixed 11
+echo  Dynamic Island RU 0.2.0
 echo  Build application and create one-file Windows installer
 echo ============================================================
 echo.
@@ -47,7 +47,7 @@ echo [2/2] Compiling the Windows installer...
 "%ISCC%" "installer\DynamicIslandRU.iss"
 if errorlevel 1 goto :fail
 
-if not exist "dist-installer\DynamicIslandRU-0.1.0-Beta-Fixed-11-Setup.exe" (
+if not exist "dist-installer\DynamicIslandRU-0.2.0-Setup.exe" (
   echo ERROR: Installer output file was not found.
   goto :fail
 )
@@ -55,7 +55,7 @@ if not exist "dist-installer\DynamicIslandRU-0.1.0-Beta-Fixed-11-Setup.exe" (
 echo.
 echo ============================================================
 echo INSTALLER CREATED:
-echo dist-installer\DynamicIslandRU-0.1.0-Beta-Fixed-11-Setup.exe
+echo dist-installer\DynamicIslandRU-0.2.0-Setup.exe
 echo ============================================================
 echo Send this single Setup.exe file to the tester.
 echo The tester does not need Python or the source project.
