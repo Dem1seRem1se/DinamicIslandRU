@@ -7,12 +7,12 @@ REQUIREMENTS
 
 INSTALL AND RUN
 1. Extract the complete folder to a writable location.
-2. Run install.bat and wait for dependency installation to finish.
-3. Run run.bat.
+2. For one-step setup and EXE compilation in a single console, run setup_and_build.bat.
+3. To install dependencies only, run install.bat; then use run.bat to start the application.
 
 BUILD EXE
-1. Run install.bat first.
-2. Run build_exe.bat.
+1. Recommended: run setup_and_build.bat to create the environment, install dependencies and compile in one console.
+2. Alternatively, run install.bat first and then build_exe.bat.
 3. The executable is created at dist\DynamicIslandRU\DynamicIslandRU.exe.
 4. Distribute the entire dist\DynamicIslandRU folder, not only the EXE.
 5. The EXE build must be performed on Windows.
