@@ -1,4 +1,4 @@
-DYNAMIC ISLAND RU 0.1.0 BETA FIXED 2 — WINDOWS / PYSide6 + QML
+DYNAMIC ISLAND RU 0.1.0 BETA FIXED 3 — WINDOWS / PYSide6 + QML
 
 REQUIREMENTS
 - Windows 10/11 x64
@@ -34,10 +34,11 @@ The project uses PySide6 and Qt Quick/QML. Some Windows-only features (WinRT med
 This is a Beta development build. A successful Python syntax check does not prove that the Qt GUI or Windows integrations run correctly.
 
 
-ИСПРАВЛЕНИЯ 0.1.0 Beta Fixed 2
-- Исправлены ошибки синтаксиса QML в заметках, музыкальном блоке и настройках фона, из-за которых Main.qml не загружался.
-- Проверена связка навигации: backend.navigate() обновляет StackLayout через backend.page.
-- Сохранено раскрытие острова кнопкой +/-; добавлена версия Fixed 2 в заголовок и интерфейс.
+ИСПРАВЛЕНИЯ 0.1.0 Beta Fixed 3
+- Добавлен отдельный сигнал pageChanged и явное обновление индекса StackLayout при переключении вкладок.
+- Всем страницам StackLayout заданы явные параметры заполнения доступной области.
+- Двойное нажатие на динамический остров обрабатывается через TapHandler, не перекрывающий кнопки управления.
+- Кнопки острова вынесены на верхний слой для надёжной обработки нажатий.
 - Закрытие через меню трея использует общий обработчик завершения приложения.
 - Сворачивание окна отправляет приложение в трей только при включённой настройке.
 
