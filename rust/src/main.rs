@@ -20,6 +20,69 @@ const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
 const APP_VERSION: &str = "0.1.0-alpha.1";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
+const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon_256.png");
+
+#[derive(Clone, Copy)]
+enum TrayAction { OpenApp, OpenIsland, Exit }
+
+fn decode_icon(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let image = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let (width, height) = image.dimensions();
+    Some((image.into_raw(), width, height))
+}
+
+#[cfg(windows)]
+fn create_system_tray(ctx: &egui::Context) -> (Option<tray_icon::TrayIcon>, std::sync::mpsc::Receiver<TrayAction>) {
+    use tray_icon::{TrayIconBuilder, menu::{Menu, MenuItem, MenuEvent, PredefinedMenuItem}};
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let menu = Menu::new();
+    let open_app = MenuItem::with_id("dynamic-island-open-app", "Открыть приложение", true, None);
+    let open_island = MenuItem::with_id("dynamic-island-open-island", "Открыть остров", true, None);
+    let exit = MenuItem::with_id("dynamic-island-exit", "Выход", true, None);
+    let open_app_id = open_app.id().clone();
+    let open_island_id = open_island.id().clone();
+    let exit_id = exit.id().clone();
+    let _ = menu.append(&open_app);
+    let _ = menu.append(&open_island);
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&exit);
+
+    let repaint_ctx = ctx.clone();
+    MenuEvent::set_event_handler(Some(move |event| {
+        let action = if event.id == open_app_id {
+            Some(TrayAction::OpenApp)
+        } else if event.id == open_island_id {
+            Some(TrayAction::OpenIsland)
+        } else if event.id == exit_id {
+            Some(TrayAction::Exit)
+        } else {
+            None
+        };
+        if let Some(action) = action {
+            let _ = sender.send(action);
+            repaint_ctx.request_repaint();
+        }
+    }));
+
+    let tray = decode_icon(TRAY_ICON_PNG)
+        .and_then(|(rgba, width, height)| tray_icon::Icon::from_rgba(rgba, width, height).ok())
+        .and_then(|icon| TrayIconBuilder::new()
+            .with_tooltip("Dynamic Island RU")
+            .with_menu(Box::new(menu))
+            .with_icon(icon)
+            .build()
+            .ok());
+    (tray, receiver)
+}
+
+#[cfg(not(windows))]
+fn create_system_tray(_ctx: &egui::Context) -> (Option<()>, std::sync::mpsc::Receiver<TrayAction>) {
+    let (_sender, receiver) = std::sync::mpsc::channel();
+    (None, receiver)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
 
@@ -459,12 +522,16 @@ fn check_github_release(status: Arc<Mutex<String>>) {
 }
 
 fn main() -> eframe::Result {
+    let mut viewport = ViewportBuilder::default()
+        .with_title(APP_TITLE)
+        .with_inner_size([1180.0, 760.0])
+        .with_min_inner_size([900.0, 620.0]);
+    if let Some((rgba, width, height)) = decode_icon(APP_ICON_PNG) {
+        viewport = viewport.with_icon(Arc::new(egui::IconData { rgba, width, height }));
+    }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
-        viewport: ViewportBuilder::default()
-            .with_title(APP_TITLE)
-            .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size([900.0, 620.0]),
+        viewport,
         ..Default::default()
     };
 
@@ -500,6 +567,10 @@ struct DynamicIslandApp {
     update_status: Arc<Mutex<String>>,
     settings_status: String,
     last_update_check: Instant,
+    #[cfg(windows)]
+    tray_icon: Option<tray_icon::TrayIcon>,
+    tray_action_rx: std::sync::mpsc::Receiver<TrayAction>,
+    quit_requested: bool,
 }
 
 impl DynamicIslandApp {
@@ -515,6 +586,7 @@ impl DynamicIslandApp {
         let data = load_app_data();
         let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
         let (media_snapshot, media_commands) = start_media_service();
+        let (tray_icon, tray_action_rx) = create_system_tray(&cc.egui_ctx);
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
@@ -540,6 +612,10 @@ impl DynamicIslandApp {
             update_status,
             settings_status: String::new(),
             last_update_check: Instant::now(),
+            #[cfg(windows)]
+            tray_icon,
+            tray_action_rx,
+            quit_requested: false,
         }
     }
 
@@ -1247,6 +1323,16 @@ impl DynamicIslandApp {
 impl eframe::App for DynamicIslandApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.process_tray_actions(&ctx);
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        #[cfg(windows)]
+        let tray_available = self.tray_icon.is_some();
+        #[cfg(not(windows))]
+        let tray_available = false;
+        if close_requested && tray_available && !self.quit_requested {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
         let now = Instant::now();
         self.sync_media_artwork(&ctx);
         if self.focus_running {
@@ -1349,6 +1435,38 @@ impl eframe::App for DynamicIslandApp {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+impl DynamicIslandApp {
+    fn process_tray_actions(&mut self, ctx: &egui::Context) {
+        while let Ok(action) = self.tray_action_rx.try_recv() {
+            match action {
+                TrayAction::OpenApp => {
+                    self.island_open.store(false, Ordering::SeqCst);
+                    ctx.send_viewport_cmd_to(
+                        ViewportId::from_hash_of("dynamic-island-ru-floating-island"),
+                        ViewportCommand::Close,
+                    );
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                TrayAction::OpenIsland => {
+                    self.island_open.store(true, Ordering::SeqCst);
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                    ctx.request_repaint();
+                }
+                TrayAction::Exit => {
+                    self.quit_requested = true;
+                    self.island_open.store(false, Ordering::SeqCst);
+                    ctx.send_viewport_cmd_to(
+                        ViewportId::from_hash_of("dynamic-island-ru-floating-island"),
+                        ViewportCommand::Close,
+                    );
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        }
     }
 }
 
