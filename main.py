@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json, os, sys, time, asyncio, threading, ctypes, subprocess, re, shutil
 from pathlib import Path
+from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtCore import QObject, Signal, Slot, Property, QTimer, QUrl
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QColorDialog
@@ -12,19 +13,26 @@ try:
 except Exception:
     psutil = None
 
-APP_VERSION = "0.1.0 Beta Fixed 6"
+APP_VERSION = "0.1.0 Beta Fixed 11"
 APP_DIR = Path(os.getenv("APPDATA", str(Path.home()))) / "DynamicIslandRU"
 DATA_FILE = APP_DIR / "data.json"
 
 # Windows Global System Media Transport Controls (PyWinRT)
 try:
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as MediaSessionManager
-except Exception:
+except Exception as _winrt_exc:
     MediaSessionManager = None
+    WINRT_ERROR = f"{type(_winrt_exc).__name__}: {_winrt_exc}"
+else:
+    WINRT_ERROR = ""
 
 class AppBackend(QObject):
     changed = Signal()
     pageChanged = Signal()
+    tasksChanged = Signal()
+    islandOptionsChanged = Signal()
+    mediaResultReady = Signal()
+    mediaRefreshRequested = Signal()
     statusChanged = Signal(str)
     mediaChanged = Signal()
     visibilityRequested = Signal(bool)
@@ -42,6 +50,10 @@ class AppBackend(QObject):
         self._media_info = {"title":"Нет активного трека", "artist":"", "app":"", "playing":False}
         self._media_session_id = None
         self._media_busy = False
+        self._media_user_choice = False
+        self._media_checked = False
+        self._media_error = ""
+        self._media_problems = []
         self._closing = False
         self._tray = None
         self._hotkey_thread = None
@@ -52,7 +64,13 @@ class AppBackend(QObject):
         self._cpu_percent = 0.0; self._ram_percent = 0.0; self._ram_used = 0.0; self._ram_total = 0.0
         self._gpu_percent = -1; self._gpu_name = "GPU не определён"; self._gpu_temp = -1
         self._fullscreen_active = False; self._own_pid = os.getpid()
-        self._island_expanded = False
+        self._island_pinned = False
+        self._island_hover = False
+        self._island_color = "#4d9cff"
+        self._island_opt_defaults = {"hover_expand": True, "show_title": True, "show_artist": False, "title_marquee": True,
+                                     "show_timer": True, "show_metrics": False, "show_gpu": False, "dynamic_colors": True}
+        saved_opts = self.data.get("qt_island_options", {})
+        self._island_opts = {**self._island_opt_defaults, **{k: bool(v) for k, v in (saved_opts.items() if isinstance(saved_opts, dict) else []) if k in self._island_opt_defaults}}
         self._design_defaults = {"accent":"#4d9cff", "auto_accent":True, "island_width":430, "island_height":66, "island_top":12, "island_opacity":1.0, "animations":True}
         self._design = {**self._design_defaults, **self.data.get("qt_design", {})}
         self._design["island_width"] = max(340, min(720, int(self._design.get("island_width", 430))))
@@ -62,8 +80,13 @@ class AppBackend(QObject):
         self._gpu_busy = False
         self._nvidia_smi = shutil.which("nvidia-smi")
         self.gpuResult.connect(self._apply_gpu_stats)
+        # Результаты фоновых потоков возвращаются в основной поток только через сигналы:
+        # QTimer.singleShot из обычного Python-потока не срабатывает (там нет цикла событий Qt).
+        self.mediaResultReady.connect(self._applyMedia)
+        self.mediaRefreshRequested.connect(self.refreshMedia)
         if self.autoAccent and self.mainBackground:
             self._derive_accent_from_background()
+        self._derive_island_color()
         self._tick = QTimer(self); self._tick.setInterval(1000); self._tick.timeout.connect(self._on_tick); self._tick.start()
         self._media_timer = QTimer(self); self._media_timer.setInterval(2500); self._media_timer.timeout.connect(self.refreshMedia); self._media_timer.start()
         self._system_timer = QTimer(self); self._system_timer.setInterval(2500); self._system_timer.timeout.connect(self.refreshSystemStats); self._system_timer.start()
@@ -71,6 +94,7 @@ class AppBackend(QObject):
         if psutil:
             try: psutil.cpu_percent(interval=None)
             except Exception: pass
+        QTimer.singleShot(300, self.refreshMedia)
         self._setup_tray()
         if self._hotkeys_enabled: self.startGlobalHotkeys()
     def _load(self):
@@ -99,11 +123,13 @@ class AppBackend(QObject):
     def focusRunning(self): return self._focus_running
     @Property(bool, notify=changed)
     def workRunning(self): return self._work_running
+    @Property(int, notify=changed)
+    def focusMinutes(self): return int(self._focus_total//60)
     @Property(str, notify=changed)
     def notes(self): return str(self.data.get("notes", ""))
-    @Property(list, notify=changed)
+    @Property(list, notify=tasksChanged)
     def tasks(self): return [{"text":str(t.get("text","")),"done":bool(t.get("done",False))} for t in self.data.get("tasks",[])]
-    @Property(int, notify=changed)
+    @Property(int, notify=tasksChanged)
     def taskCount(self): return len(self.data.get("tasks",[]))
     @Property(str, notify=pageChanged)
     def page(self): return self._page
@@ -140,11 +166,33 @@ class AppBackend(QObject):
     @Property(bool, notify=changed)
     def animationsEnabled(self): return bool(self._design.get("animations", True))
     @Property(bool, notify=changed)
-    def islandExpanded(self): return self._island_expanded
+    def islandExpanded(self): return self._island_pinned or (self._island_hover and bool(self._island_opts.get("hover_expand", True)))
+    @Property(bool, notify=changed)
+    def islandPinned(self): return self._island_pinned
+    @Property(str, notify=changed)
+    def islandAccent(self): return self._island_color
+    @Property("QVariantMap", notify=islandOptionsChanged)
+    def islandOptions(self): return dict(self._island_opts)
     @Slot()
     def toggleIslandExpanded(self):
-        self._island_expanded = not self._island_expanded
+        # «+» закрепляет раскрытый остров, «−» снимает закрепление и сворачивает его.
+        if self._island_pinned:
+            self._island_pinned = False; self._island_hover = False
+        else:
+            self._island_pinned = True
         self.changed.emit()
+    @Slot(bool)
+    def setIslandHover(self, hovered):
+        before = self.islandExpanded
+        self._island_hover = bool(hovered)
+        if self.islandExpanded != before: self.changed.emit()
+    @Slot(str, bool)
+    def setIslandOption(self, key, value):
+        if key not in self._island_opt_defaults: return
+        self._island_opts[key] = bool(value)
+        if key == "hover_expand" and not value: self._island_hover = False
+        self.data["qt_island_options"] = dict(self._island_opts); self._save()
+        self.islandOptionsChanged.emit(); self.changed.emit()
     def _save_design(self):
         self.data["qt_design"] = dict(self._design)
         self._save()
@@ -180,8 +228,28 @@ class AppBackend(QObject):
         if chosen.isValid(): self.setAccentColor(chosen.name())
     @Slot()
     def resetDesign(self):
-        self._design = dict(self._design_defaults); self._island_expanded = False
-        self.data.pop("qt_design", None); self._save(); self.changed.emit()
+        self._design = dict(self._design_defaults); self._island_pinned = False; self._island_hover = False
+        self._island_opts = dict(self._island_opt_defaults)
+        self.data.pop("qt_design", None); self.data.pop("qt_island_options", None); self._save()
+        self.islandOptionsChanged.emit(); self.changed.emit()
+    def _average_color(self, path):
+        try:
+            from PIL import Image
+            local = QUrl(path).toLocalFile() if str(path).startswith("file:") else path
+            with Image.open(local) as im:
+                im.seek(0); im = im.convert("RGB"); im.thumbnail((64, 64))
+                r, g, b = im.resize((1, 1)).getpixel((0, 0))
+            mx, mn = max(r, g, b), min(r, g, b)
+            if mx - mn < 22: return None
+            k = 1.0 if mx >= 150 else 150 / max(mx, 1)
+            r, g, b = [min(255, int(c * k)) for c in (r, g, b)]
+            return "#%02x%02x%02x" % (r, g, b)
+        except Exception:
+            return None
+    def _derive_island_color(self):
+        path = self.data.get("qt_backgrounds", {}).get("island", "")
+        color = self._average_color(path) if path else None
+        self._island_color = color or "#4d9cff"
     def _derive_accent_from_background(self):
         if not self._design.get("auto_accent", True): return
         path = self.data.get("qt_backgrounds", {}).get("main", "")
@@ -204,9 +272,16 @@ class AppBackend(QObject):
         # Closing the main window is an actual exit; the island is a separate Qt window.
         self._closing = True
         self.stopGlobalHotkeys()
+        try:
+            if self._tray is not None: self._tray.hide()
+        except Exception: pass
+        try: self._save()
+        except Exception: pass
         app = QApplication.instance()
         if app is not None:
             app.quit()
+        # Запасной выход: если цикл событий не завершился (например, из-за фоновых потоков), закрываем процесс.
+        QTimer.singleShot(2500, lambda: os._exit(0))
 
     @Slot(str)
     def navigate(self, page):
@@ -222,15 +297,15 @@ class AppBackend(QObject):
     def addTask(self, value):
         value=value.strip()
         if value:
-            self.data.setdefault("tasks",[]).append({"text":value,"done":False}); self._save(); self.changed.emit()
+            self.data.setdefault("tasks",[]).append({"text":value,"done":False}); self._save(); self.tasksChanged.emit(); self.changed.emit()
     @Slot(int, bool)
     def setTaskDone(self, index, done):
         tasks=self.data.setdefault("tasks",[])
-        if 0 <= index < len(tasks): tasks[index]["done"]=done; self._save(); self.changed.emit()
+        if 0 <= index < len(tasks): tasks[index]["done"]=done; self._save(); self.tasksChanged.emit(); self.changed.emit()
     @Slot(int)
     def deleteTask(self, index):
         tasks=self.data.setdefault("tasks",[])
-        if 0 <= index < len(tasks): del tasks[index]; self._save(); self.changed.emit()
+        if 0 <= index < len(tasks): del tasks[index]; self._save(); self.tasksChanged.emit(); self.changed.emit()
     @Slot(str)
     def saveNotes(self, value): self.data["notes"]=value; self._save(); self.changed.emit()
     @Slot()
@@ -254,6 +329,7 @@ class AppBackend(QObject):
         if path:
             self.data.setdefault("qt_backgrounds",{})[kind]=QUrl.fromLocalFile(path).toString()
             if kind == "main" and self.autoAccent: self._derive_accent_from_background()
+            if kind == "island": self._derive_island_color()
             self._save(); self.changed.emit(); self.statusChanged.emit("Фон сохранён")
     @Property(str, notify=mediaChanged)
     def trackTitle(self): return self._media_info.get("title", "Нет активного трека")
@@ -325,9 +401,16 @@ class AppBackend(QObject):
                 self._fullscreen_active=active; self.changed.emit()
         except Exception: pass
 
+    @staticmethod
+    def _is_yandex_music(app_id):
+        v = (app_id or "").lower()
+        return ("yandex" in v or "яндекс" in v or "ymusic" in v) and "browser" not in v
+
     def _friendly_app(self, app_id):
         v=(app_id or "").lower()
-        for token,name in [("yandex","Яндекс Музыка"),("spotify","Spotify"),("msedge","Microsoft Edge"),("chrome","Google Chrome"),("firefox","Mozilla Firefox"),("opera","Opera"),("brave","Brave")]:
+        if "yandex" in v or "яндекс" in v or "ymusic" in v:
+            return "Яндекс Браузер" if "browser" in v else "Яндекс Музыка"
+        for token,name in [("spotify","Spotify"),("msedge","Microsoft Edge"),("chrome","Google Chrome"),("firefox","Mozilla Firefox"),("opera","Opera"),("brave","Brave")]:
             if token in v: return name
         return (app_id or "Медиаплеер Windows").split("!")[-1]
 
@@ -337,36 +420,80 @@ class AppBackend(QObject):
         self._media_busy=True
         def worker():
             try: result=asyncio.run(self._query_media())
-            except Exception as e: result={"error":str(e),"sessions":[],"current":None}
+            except Exception as e: result={"error":f"{type(e).__name__}: {e}","sessions":[],"current":None,"problems":[]}
             self._media_result=result
-            QTimer.singleShot(0, self._applyMedia)
+            self.mediaResultReady.emit()
         threading.Thread(target=worker,daemon=True,name="DIRU-MediaQuery").start()
 
+    def _choose_session(self, rows, current_id):
+        if not rows: return None
+        if self._media_user_choice:
+            picked=next((x for x in rows if x["id"]==self._media_session_id),None)
+            if picked: return picked
+        preferred=str(self.data.get("media_preferred","") or "")
+        if preferred:
+            fav=next((x for x in rows if x["id"]==preferred),None)
+            if fav: return fav
+        ym=[x for x in rows if self._is_yandex_music(x["id"])]
+        return (next((x for x in ym if x["playing"]),None) or (ym[0] if ym else None)
+                or next((x for x in rows if x["playing"]),None)
+                or next((x for x in rows if x["id"]==current_id),None) or rows[0])
+
     async def _query_media(self):
-        mgr=await MediaSessionManager.request_async(); sessions=list(mgr.get_sessions() or []); rows=[]; current_id=None
+        mgr=await MediaSessionManager.request_async()
+        sessions=list(mgr.get_sessions() or []); rows=[]; problems=[]; current_id=None
         try:
             cur=mgr.get_current_session(); current_id=cur.source_app_user_model_id if cur else None
         except Exception: pass
         for session in sessions:
+            appid="Приложение"
+            try: appid=session.source_app_user_model_id or appid
+            except Exception: pass
+            title=""; artist=""; playing=False; stn="UNKNOWN"
             try:
-                props=await session.try_get_media_properties_async(); playback=session.get_playback_info(); st=getattr(playback,"playback_status",None); stn=getattr(st,"name",str(st)).upper(); appid=session.source_app_user_model_id or "Приложение"
-                rows.append({"id":appid,"title":getattr(props,"title","") or "Без названия","artist":getattr(props,"artist","") or getattr(props,"album_artist",""),"playing":"PLAYING" in stn or stn.endswith(".4"),"status":stn})
-            except Exception: continue
-        y=[x for x in rows if any(t in x["id"].lower() for t in ("yandex","music.yandex","ru.yandex"))]
-        chosen=next((x for x in y if x["playing"]),None) or (y[0] if y else None)
-        if chosen is None: chosen=next((x for x in rows if x["id"]==self._media_session_id),None)
-        if chosen is None: chosen=next((x for x in rows if x["playing"]),None)
-        if chosen is None: chosen=next((x for x in rows if x["id"]==current_id),None)
-        if chosen is None and rows: chosen=rows[0]
-        return {"sessions":rows,"current":chosen}
+                props=await session.try_get_media_properties_async()
+                title=getattr(props,"title","") or ""
+                artist=getattr(props,"artist","") or getattr(props,"album_artist","") or ""
+            except Exception as e: problems.append(f"{appid}: {type(e).__name__}: {e}")
+            try:
+                st=session.get_playback_info().playback_status
+                stn=str(getattr(st,"name",st)).upper()
+                try: playing=int(st)==4
+                except Exception: playing="PLAYING" in stn
+            except Exception as e: problems.append(f"{appid}: {type(e).__name__}: {e}")
+            # Сеанс попадает в список, даже если метаданные недоступны: Яндекс Музыку можно выбрать вручную.
+            rows.append({"id":appid,"app":self._friendly_app(appid),"title":title or "Без названия","artist":artist,"playing":playing,"status":stn})
+        return {"sessions":rows,"current":self._choose_session(rows,current_id),"problems":problems}
 
     @Slot()
     def _applyMedia(self):
-        self._media_busy=False; result=getattr(self,"_media_result",{}); self._media_sessions=result.get("sessions",[]); cur=result.get("current")
+        self._media_busy=False; result=getattr(self,"_media_result",None) or {}
+        self._media_checked=True; self._media_error=str(result.get("error","")); self._media_problems=list(result.get("problems",[]))
+        self._media_sessions=result.get("sessions",[]); cur=result.get("current")
         if cur:
             self._media_session_id=cur["id"]; self._media_info={**cur,"app":self._friendly_app(cur["id"])}
         else: self._media_info={"title":"Нет активного трека","artist":"","app":"","playing":False}
-        self.mediaChanged.emit()
+        snapshot=(json.dumps(self._media_sessions,sort_keys=True,default=str),json.dumps(self._media_info,sort_keys=True,default=str),self._media_error,json.dumps(self._media_problems))
+        if snapshot != getattr(self,"_media_snapshot",None):
+            self._media_snapshot=snapshot; self.mediaChanged.emit()
+
+    @Property(str, notify=mediaChanged)
+    def trackSessionId(self): return str(self._media_info.get("id",""))
+    @Property(str, notify=mediaChanged)
+    def mediaPreferredId(self): return str(self.data.get("media_preferred","") or "")
+    @Property(bool, notify=mediaChanged)
+    def mediaAutoSelect(self): return not self._media_user_choice
+    @Property(str, notify=mediaChanged)
+    def mediaStatus(self):
+        if sys.platform != "win32": return "Управление медиасеансами доступно только в Windows"
+        if MediaSessionManager is None:
+            return "Компонент WinRT не загружен (" + WINRT_ERROR + "). Запустите install.bat ещё раз; пока работают системные медиаклавиши."
+        if self._media_error: return "Ошибка чтения медиасеансов: " + self._media_error + ". Запустите install.bat ещё раз."
+        if not self._media_checked: return "Поиск медиасеансов…"
+        if not self._media_sessions: return "Windows не видит медиасеансов. Запустите воспроизведение в Яндекс Музыке или другом плеере."
+        text=f"Найдено медиасеансов: {len(self._media_sessions)}"
+        if self._media_problems: text+=" · часть данных недоступна"
+        return text
 
     def _send_media_action(self, action):
         if MediaSessionManager is None or sys.platform != "win32":
@@ -384,8 +511,8 @@ class AppBackend(QObject):
                     method={"toggle":"try_toggle_play_pause_async","next":"try_skip_next_async","previous":"try_skip_previous_async"}[action]
                     await getattr(target,method)()
             try: asyncio.run(run_action())
-            except Exception as e: QTimer.singleShot(0,lambda:self.statusChanged.emit(f"Не удалось выполнить команду: {e}"))
-            QTimer.singleShot(0,self.refreshMedia)
+            except Exception as e: self.statusChanged.emit(f"Не удалось выполнить команду: {e}")
+            self.mediaRefreshRequested.emit()
         threading.Thread(target=worker,daemon=True,name="DIRU-MediaControl").start()
 
     @Slot()
@@ -396,13 +523,25 @@ class AppBackend(QObject):
     def nextTrack(self): self._send_media_action("next")
     @Slot(str)
     def selectMediaSession(self, app_id):
-        self._media_session_id=app_id; self.refreshMedia()
+        self._media_session_id=app_id; self._media_user_choice=True; self.mediaChanged.emit(); self.refreshMedia()
+    @Slot(str)
+    def rememberMediaSession(self, app_id):
+        # Запоминает приложение как приоритетное: оно выбирается автоматически, пока присутствует в списке сеансов.
+        self.data["media_preferred"]=str(app_id); self._media_session_id=str(app_id); self._media_user_choice=False
+        self._save(); self.mediaChanged.emit(); self.refreshMedia(); self.statusChanged.emit("Приоритетный плеер сохранён")
+    @Slot()
+    def forgetPreferredMedia(self):
+        self.data.pop("media_preferred",None); self._save(); self.mediaChanged.emit(); self.refreshMedia()
+    @Slot()
+    def autoSelectMedia(self):
+        self._media_user_choice=False; self.mediaChanged.emit(); self.refreshMedia()
 
     def _setup_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable(): return
         self._tray=QSystemTrayIcon(QIcon(str(Path(__file__).resolve().parent/"assets"/"Dynamic_Island_RU.ico")))
-        menu=QMenu(); show=QAction("Показать Dynamic Island RU",menu); show.triggered.connect(lambda:self.visibilityRequested.emit(True)); menu.addAction(show)
-        menu.addSeparator(); quit_action=QAction("Выход",menu); quit_action.triggered.connect(self.exitApplication); menu.addAction(quit_action)
+        menu=QMenu(); show=QAction("Показать Dynamic Island RU",menu); show.triggered.connect(lambda *_:self.visibilityRequested.emit(True)); menu.addAction(show)
+        menu.addSeparator(); quit_action=QAction("Выход",menu); quit_action.triggered.connect(lambda *_:self.exitApplication()); menu.addAction(quit_action)
+        self._tray_menu=menu; self._tray_actions=(show,quit_action)
         self._tray.setContextMenu(menu); self._tray.setToolTip(f"Dynamic Island RU {APP_VERSION}"); self._tray.activated.connect(lambda reason:self.visibilityRequested.emit(True) if reason in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick) else None); self._tray.show()
 
     @Slot()
@@ -451,16 +590,24 @@ class AppBackend(QObject):
     def clearBackground(self, kind):
         self.data.setdefault("qt_backgrounds", {}).pop(kind, None)
         if kind == "main" and self.autoAccent: self._design["accent"] = self._design_defaults["accent"]
+        if kind == "island": self._derive_island_color()
         self._save(); self.changed.emit(); self.statusChanged.emit("Фон сброшен")
 
 if __name__ == "__main__":
     app=QApplication(sys.argv); app.setApplicationName("Dynamic Island RU"); app.setApplicationVersion(APP_VERSION)
     icon=Path(__file__).resolve().parent/"assets"/"Dynamic_Island_RU.ico"
     if icon.exists(): app.setWindowIcon(QIcon(str(icon)))
+    app.setQuitOnLastWindowClosed(False)  # выход выполняет exitApplication()
+    QQuickStyle.setStyle("Basic")  # native Windows style ignores custom background/contentItem
     engine=QQmlApplicationEngine(); backend=AppBackend(); engine.rootContext().setContextProperty("backend",backend)
     qml=Path(__file__).resolve().parent/"qml"/"Main.qml"; engine.load(QUrl.fromLocalFile(str(qml)))
     if not engine.rootObjects(): sys.exit(1)
     root=engine.rootObjects()[0]
-    backend.visibilityRequested.connect(lambda visible: root.setVisible(visible))
+    def _on_visibility_requested(visible):
+        if visible:
+            root.showNormal(); root.raise_(); root.requestActivate()
+        else:
+            root.hide()
+    backend.visibilityRequested.connect(_on_visibility_requested)
     app.aboutToQuit.connect(backend.stopGlobalHotkeys)
     sys.exit(app.exec())

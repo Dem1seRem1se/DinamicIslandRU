@@ -2,34 +2,82 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import QtQuick.Effects
 
 ApplicationWindow {
     id: win
     width: 1220; height: 760; minimumWidth: 980; minimumHeight: 640
-    visible: true; title: "Dynamic Island RU 0.1.0 Beta Fixed 6 · Qt Quick"
+    visible: true; title: "Dynamic Island RU 0.1.0 Beta Fixed 11 · Qt Quick"
     color: "#0b0e14"
-    onClosing: function(close) { close.accepted = true; backend.exitApplication() }
+    onClosing: function(close) { close.accepted = true; if (notesArea.text !== backend.notes) backend.saveNotes(notesArea.text); backend.exitApplication() }
     onVisibilityChanged: {
         if (visibility === Window.Minimized && backend.trayEnabled) {
             Qt.callLater(backend.hideToTray)
         }
     }
+    component IslandButton: Button {
+        id: ib
+        property color tint: "#4d9cff"
+        flat: true; implicitWidth: 34; implicitHeight: 34; padding: 0
+        background: Rectangle {
+            radius: width / 2
+            color: ib.pressed ? Qt.rgba(ib.tint.r, ib.tint.g, ib.tint.b, 0.55) : (ib.hovered ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.11))
+            border.width: 1; border.color: ib.hovered ? Qt.rgba(ib.tint.r, ib.tint.g, ib.tint.b, 0.85) : Qt.rgba(1, 1, 1, 0.18)
+        }
+        contentItem: Text { text: ib.text; color: "#ffffff"; font.family: "Segoe UI Symbol"; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+    }
+    component MarqueeText: Item {
+        id: mq
+        property string text: ""
+        property bool marquee: true
+        property color color: "#ffffff"
+        property int pixelSize: 12
+        property bool bold: true
+        readonly property bool overflowing: label.implicitWidth > mq.width
+        clip: true; implicitHeight: label.implicitHeight
+        onTextChanged: { label.x = 0; if (scroll.running) scroll.restart() }
+        Text {
+            id: label
+            text: mq.text; color: mq.color; font.pixelSize: mq.pixelSize; font.bold: mq.bold
+            anchors.verticalCenter: parent.verticalCenter
+            width: mq.marquee ? implicitWidth : mq.width
+            elide: mq.marquee ? Text.ElideNone : Text.ElideRight
+            SequentialAnimation on x {
+                id: scroll
+                running: mq.marquee && mq.overflowing && mq.visible; loops: Animation.Infinite
+                onStopped: label.x = 0
+                PauseAnimation { duration: 1500 }
+                NumberAnimation { to: -(label.implicitWidth - mq.width); duration: Math.max(1500, (label.implicitWidth - mq.width) * 35) }
+                PauseAnimation { duration: 1500 }
+                NumberAnimation { to: 0; duration: 400 }
+            }
+        }
+    }
     property color accent: backend.accentColor
+    property date now: new Date()
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: win.now = new Date() }
+    palette {
+        window: "#0b0e14"; windowText: "#e8edf5"
+        base: "#1c2532"; text: "#e8edf5"; placeholderText: "#71829a"
+        button: "#243044"; buttonText: "#e8edf5"
+        highlight: win.accent; highlightedText: "#ffffff"
+        mid: "#303c4d"; dark: "#1c2532"; light: "#35485e"
+    }
     readonly property var pageOrder: ["Главная", "Задачи", "Заметки", "Фокус", "Музыка", "Календарь", "Система", "Настройки"]
 
     Rectangle { anchors.fill: parent; color: "#0b0e14" }
-    Image { anchors.fill: parent; source: backend.mainBackground; fillMode: Image.PreserveAspectCrop; opacity: backend.mainBackground !== "" ? 0.24 : 0; cache: false }
+    AnimatedImage { anchors.fill: parent; source: backend.mainBackground; fillMode: Image.PreserveAspectCrop; clip: true; smooth: true; opacity: backend.mainBackground !== "" ? 0.24 : 0; cache: false; playing: win.visible }
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 24; spacing: 18
         RowLayout {
             Layout.fillWidth: true
             ColumnLayout { spacing: 2
                 Label { text: "DYNAMIC ISLAND"; color: "#8290a5"; font.pixelSize: 11; font.bold: true }
-                Label { text: "Добро пожаловать"; color: "#f3f6fc"; font.pixelSize: 25; font.bold: true }
+                Label { text: backend.page; color: "#f3f6fc"; font.pixelSize: 25; font.bold: true }
                 Label { text: "Рабочее пространство"; color: "#9aa8bb"; font.pixelSize: 13 }
             }
             Item { Layout.fillWidth: true }
-            Label { text: Qt.formatDateTime(new Date(), "ddd, dd MMMM yyyy · hh:mm"); color: "#9aa8bb"; font.pixelSize: 13 }
+            Label { text: Qt.formatDateTime(win.now, "ddd, dd MMMM yyyy · hh:mm"); color: "#9aa8bb"; font.pixelSize: 13 }
             Rectangle { width: 9; height: 9; radius: 5; color: "#54d6a0" }
         }
         RowLayout {
@@ -41,45 +89,21 @@ ApplicationWindow {
                         delegate: Button {
                             Layout.fillWidth: true; Layout.preferredHeight: 44
                             text: modelData
+                            flat: true
                             highlighted: backend.page === modelData
                             onClicked: backend.navigate(modelData)
-                            background: Rectangle { radius: 12; color: backend.page === modelData ? Qt.darker(win.accent, 2.2) : "transparent" }
+                            background: Rectangle { radius: 12; color: backend.page === modelData ? Qt.darker(win.accent, 2.2) : (parent.hovered ? "#1c2532" : "transparent"); border.color: backend.page === modelData ? win.accent : "transparent"; border.width: 1 }
                             contentItem: Text { text: parent.text; color: backend.page === modelData ? "#ffffff" : "#9aa8bb"; font.pixelSize: 14; font.bold: backend.page === modelData; verticalAlignment: Text.AlignVCenter; leftPadding: 13 }
                         }
                     }
                     Item { Layout.fillHeight: true }
-                    Label { text: "Версия 0.1.0 Beta Fixed 6 · Qt"; color: "#627087"; font.pixelSize: 11 }
+                    Label { text: "Версия 0.1.0 Beta Fixed 11 · Qt"; color: "#627087"; font.pixelSize: 11 }
                 }
             }
             Item {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent; spacing: 16
-                    RowLayout {
-                        Layout.fillWidth: true; Layout.preferredHeight: 188; spacing: 16
-                        Rectangle {
-                            Layout.fillWidth: true; Layout.fillHeight: true; radius: 20; color: "#1c2633"; border.color: "#35485e"
-                            ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 9
-                                Label { text: "РАБОЧАЯ СЕССИЯ"; color: "#91a7c0"; font.pixelSize: 11; font.bold: true }
-                                Label { text: backend.workTime; color: "#ffffff"; font.pixelSize: 34; font.bold: true }
-                                RowLayout { spacing: 8
-                                    Button { text: backend.workRunning ? "Пауза" : "Начать"; onClicked: backend.toggleWork() }
-                                    Button { text: "Сброс"; onClicked: backend.resetWork() }
-                                }
-                            }
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true; Layout.fillHeight: true; radius: 20; color: "#202338"; border.color: "#414567"
-                            ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 9
-                                Label { text: "ФОКУС / POMODORO"; color: "#aaaed0"; font.pixelSize: 11; font.bold: true }
-                                Label { text: backend.focusTime; color: "#ffffff"; font.pixelSize: 34; font.bold: true }
-                                RowLayout { spacing: 8
-                                    Button { text: backend.focusRunning ? "Пауза" : "Старт"; onClicked: backend.toggleFocus() }
-                                    Button { text: "Сброс"; onClicked: backend.resetFocus() }
-                                }
-                            }
-                        }
-                    }
                     Rectangle {
                         Layout.fillWidth: true; Layout.fillHeight: true; radius: 20; color: "#141a24"; border.color: "#222c3b"
                         StackLayout {
@@ -89,7 +113,29 @@ ApplicationWindow {
                             currentIndex: Math.max(0, win.pageOrder.indexOf(backend.page))
                             Item { id: pageHome; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Обзор"; color: "#f3f6fc"; font.pixelSize: 23; font.bold: true }
-                                Label { text: "Быстрый доступ к основным разделам и инструментам приложения."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
+                                Label { Layout.fillWidth: true; text: "Быстрый доступ к основным разделам и инструментам приложения."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
+                                RowLayout { Layout.fillWidth: true; Layout.preferredHeight: 150; spacing: 14
+                                    Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; radius: 16; color: "#1c2633"; border.color: "#35485e"
+                                        ColumnLayout { anchors.fill: parent; anchors.margins: 16; spacing: 7
+                                            Label { text: "РАБОЧАЯ СЕССИЯ"; color: "#91a7c0"; font.pixelSize: 11; font.bold: true }
+                                            Label { text: backend.workTime; color: "#ffffff"; font.pixelSize: 32; font.bold: true }
+                                            RowLayout { spacing: 8
+                                                Button { text: backend.workRunning ? "Пауза" : "Начать"; onClicked: backend.toggleWork() }
+                                                Button { text: "Сброс"; onClicked: backend.resetWork() }
+                                            }
+                                        }
+                                    }
+                                    Rectangle { Layout.fillWidth: true; Layout.fillHeight: true; radius: 16; color: "#202338"; border.color: "#414567"
+                                        ColumnLayout { anchors.fill: parent; anchors.margins: 16; spacing: 7
+                                            Label { text: "ФОКУС / POMODORO"; color: "#aaaed0"; font.pixelSize: 11; font.bold: true }
+                                            Label { text: backend.focusTime; color: "#ffffff"; font.pixelSize: 32; font.bold: true }
+                                            RowLayout { spacing: 8
+                                                Button { text: backend.focusRunning ? "Пауза" : "Старт"; onClicked: backend.toggleFocus() }
+                                                Button { text: "Сброс"; onClicked: backend.resetFocus() }
+                                            }
+                                        }
+                                    }
+                                }
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283344" }
                                 Label { text: "Быстрые действия"; color: "#e4eaf3"; font.pixelSize: 15; font.bold: true }
                                 RowLayout { spacing: 10
@@ -98,7 +144,7 @@ ApplicationWindow {
                                     Button { text: "Настроить фон"; onClicked: backend.setBackground("main") }
                                 }
                                 Item { Layout.fillHeight: true }
-                                Label { text: "Медиасессии Windows, системный трей и глобальные горячие клавиши уже подключены в этом этапе."; color: "#71829a"; wrapMode: Text.WordWrap }
+                                Label { Layout.fillWidth: true; text: "Медиасессии Windows, системный трей и глобальные горячие клавиши уже подключены в этом этапе."; color: "#71829a"; wrapMode: Text.WordWrap }
                             } }
                             Item { id: pageTasks; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Задачи · " + backend.taskCount; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
@@ -121,17 +167,26 @@ ApplicationWindow {
                                 TextArea {
                                     id: notesArea
                                     Layout.fillWidth: true; Layout.fillHeight: true
-                                    text: backend.notes; placeholderText: "Ваши заметки…"; color: "#e8edf5"
+                                    placeholderText: "Ваши заметки…"; color: "#e8edf5"; wrapMode: TextEdit.Wrap; selectByMouse: true
                                     background: Rectangle { color: "#1c2532"; radius: 12 }
-                                    onTextChanged: notesSave.restart()
+                                    onTextChanged: if (activeFocus) notesSave.restart()
+                                    onActiveFocusChanged: if (!activeFocus && text !== backend.notes) backend.saveNotes(text)
                                 }
+                                Binding { target: notesArea; property: "text"; value: backend.notes; when: !notesArea.activeFocus }
                                 Timer { id: notesSave; interval: 500; onTriggered: backend.saveNotes(notesArea.text) }
                             } }
                             Item { id: pageFocus; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Фокус"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
                                 Label { text: "Длительность сессии (минуты)"; color: "#9aa8bb" }
-                                SpinBox { from: 1; to: 180; value: 25; onValueModified: backend.setFocusMinutes(value) }
-                                Label { text: "Таймер сохраняет выбранную длительность в общих настройках."; color: "#71829a" }
+                                SpinBox { id: focusSpin; from: 1; to: 180; editable: true; value: backend.focusMinutes; onValueModified: backend.setFocusMinutes(value) }
+                                Binding { target: focusSpin; property: "value"; value: backend.focusMinutes; when: !focusSpin.activeFocus }
+                                Label { text: backend.focusTime; color: "#ffffff"; font.pixelSize: 40; font.bold: true }
+                                RowLayout { spacing: 8
+                                    Button { text: backend.focusRunning ? "Пауза" : "Старт"; onClicked: backend.toggleFocus() }
+                                    Button { text: "Сброс"; onClicked: backend.resetFocus() }
+                                }
+                                Label { Layout.fillWidth: true; text: "Таймер сохраняет выбранную длительность в общих настройках."; color: "#71829a"; wrapMode: Text.WordWrap }
+                                Item { Layout.fillHeight: true }
                             } }
                             Item { id: pageMusic; ColumnLayout { anchors.fill: parent; spacing: 12
                                 Label { text: "Музыка"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
@@ -147,17 +202,25 @@ ApplicationWindow {
                                     Button { text: backend.trackPlaying ? "⏸ Пауза" : "▶ Воспроизвести"; onClicked: backend.togglePlayback() }
                                     Button { text: "Следующий ⏭"; onClicked: backend.nextTrack() }
                                 }
-                                Label { text: "Доступные медиасеансы Windows"; color: "#dce5f2"; font.bold: true }
+                                Label { Layout.fillWidth: true; visible: backend.trackSessionId !== ""; text: "Источник: " + backend.trackSessionId + (backend.mediaPreferredId === backend.trackSessionId ? "  ★ приоритетный" : ""); color: "#71829a"; font.pixelSize: 11; elide: Text.ElideMiddle }
+                                Label { Layout.fillWidth: true; text: backend.mediaStatus; color: backend.trackApp !== "" ? "#71829a" : "#f0bd64"; wrapMode: Text.WordWrap; font.pixelSize: 11 }
+                                RowLayout { Layout.fillWidth: true; spacing: 8
+                                    Label { text: "Доступные медиасеансы Windows"; color: "#dce5f2"; font.bold: true; Layout.fillWidth: true }
+                                    Button { text: "Обновить"; onClicked: backend.refreshMedia() }
+                                    Button { text: "Автовыбор"; enabled: !backend.mediaAutoSelect; onClicked: backend.autoSelectMedia() }
+                                    Button { text: "Забыть приоритет"; visible: backend.mediaPreferredId !== ""; onClicked: backend.forgetPreferredMedia() }
+                                }
                                 ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 5; model: backend.mediaSessions
-                                    delegate: Rectangle { width: ListView.view.width; height: 44; radius: 9; color: modelData.id === backend.trackApp ? "#263b58" : "#1c2532"
+                                    delegate: Rectangle { width: ListView.view.width; height: 44; radius: 9; color: modelData.id === backend.trackSessionId ? "#263b58" : "#1c2532"
                                         RowLayout { anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10
-                                            Label { Layout.fillWidth: true; text: modelData.title + (modelData.artist ? " — " + modelData.artist : ""); color: "#dce5f2"; elide: Text.ElideRight }
+                                            Label { Layout.fillWidth: true; text: modelData.app + " · " + modelData.title + (modelData.artist ? " — " + modelData.artist : ""); color: "#dce5f2"; elide: Text.ElideRight }
                                             Label { text: modelData.playing ? "●" : "○"; color: modelData.playing ? "#56d69e" : "#71829a" }
                                             Button { text: "Выбрать"; onClicked: backend.selectMediaSession(modelData.id) }
+                                            Button { text: modelData.id === backend.mediaPreferredId ? "★" : "Запомнить"; enabled: modelData.id !== backend.mediaPreferredId; onClicked: backend.rememberMediaSession(modelData.id) }
                                         }
                                     }
                                 }
-                                Label { text: "Приоритет выбора: Яндекс Музыка, затем активный проигрыватель. При отсутствии WinRT используются системные медиаклавиши."; color: "#71829a"; wrapMode: Text.WordWrap; font.pixelSize: 11 }
+                                Label { Layout.fillWidth: true; text: "Приоритет выбора: Яндекс Музыка, затем активный проигрыватель. При отсутствии WinRT используются системные медиаклавиши."; color: "#71829a"; wrapMode: Text.WordWrap; font.pixelSize: 11 }
                             } }
                             Item { id: pageCalendar; Label { anchors.centerIn: parent; text: "Календарь — переносируется следующим этапом"; color: "#9aa8bb" } }
                             Item { id: pageSystem; ColumnLayout { anchors.fill: parent; spacing: 16
@@ -197,7 +260,7 @@ ApplicationWindow {
                             } }
                             ScrollView { id: pageSettings; clip: true; ColumnLayout { width: pageSettings.availableWidth; spacing: 12
                                 Label { text: "Персональное оформление"; color: "#f3f6fc"; font.pixelSize: 22; font.bold: true }
-                                Label { text: "Выберите отдельный фон главного окна и будущего динамического острова. Поддерживаются изображения и GIF."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
+                                Label { Layout.fillWidth: true; text: "Выберите отдельный фон главного окна и будущего динамического острова. Поддерживаются изображения и GIF."; color: "#9aa8bb"; wrapMode: Text.WordWrap }
                                 RowLayout {
                                     Button { text: "Фон приложения"; onClicked: backend.setBackground("main") }
                                     Button { text: "Фон острова"; onClicked: backend.setBackground("island") }
@@ -229,10 +292,34 @@ ApplicationWindow {
                                 Label { text: "Высота: " + backend.islandHeight + " px"; color: "#9aa8bb" }
                                 Slider { id: islandHeightSlider; Layout.fillWidth: true; from: 56; to: 160; stepSize: 2; value: backend.islandHeight; onPressedChanged: if (!pressed) backend.setIslandSize(backend.islandWidth, Math.round(value)) }
                                 Label { text: "Отступ сверху: " + backend.islandTop + " px"; color: "#9aa8bb" }
-                                Slider { Layout.fillWidth: true; from: 0; to: 160; stepSize: 2; value: backend.islandTop; onPressedChanged: if (!pressed) backend.setIslandTop(Math.round(value)) }
+                                Slider { id: islandTopSlider; Layout.fillWidth: true; from: 0; to: 160; stepSize: 2; value: backend.islandTop; onPressedChanged: if (!pressed) backend.setIslandTop(Math.round(value)) }
                                 Label { text: "Прозрачность: " + Math.round(backend.islandOpacity * 100) + "%"; color: "#9aa8bb" }
-                                Slider { Layout.fillWidth: true; from: 0.35; to: 1.0; stepSize: 0.05; value: backend.islandOpacity; onPressedChanged: if (!pressed) backend.setIslandOpacity(value) }
+                                Slider { id: islandOpacitySlider; Layout.fillWidth: true; from: 0.35; to: 1.0; stepSize: 0.05; value: backend.islandOpacity; onPressedChanged: if (!pressed) backend.setIslandOpacity(value) }
+                                Binding { target: islandWidthSlider; property: "value"; value: backend.islandWidth; when: !islandWidthSlider.pressed }
+                                Binding { target: islandHeightSlider; property: "value"; value: backend.islandHeight; when: !islandHeightSlider.pressed }
+                                Binding { target: islandTopSlider; property: "value"; value: backend.islandTop; when: !islandTopSlider.pressed }
+                                Binding { target: islandOpacitySlider; property: "value"; value: backend.islandOpacity; when: !islandOpacitySlider.pressed }
                                 CheckBox { text: "Плавные анимации острова"; checked: backend.animationsEnabled; onToggled: backend.setAnimationsEnabled(checked) }
+                                Rectangle { Layout.fillWidth: true; height: 1; color: "#283344" }
+                                Label { text: "Содержимое и поведение острова"; color: "#f3f6fc"; font.pixelSize: 17; font.bold: true }
+                                Repeater {
+                                    model: [
+                                        { key: "hover_expand", text: "Раскрывать остров при наведении курсора" },
+                                        { key: "show_title", text: "Показывать название трека" },
+                                        { key: "show_artist", text: "Показывать исполнителя рядом с названием" },
+                                        { key: "title_marquee", text: "Бегущая строка для длинных названий" },
+                                        { key: "show_timer", text: "Показывать рабочий таймер" },
+                                        { key: "show_metrics", text: "Показывать загрузку процессора и памяти" },
+                                        { key: "show_gpu", text: "Добавить загрузку видеокарты к метрикам" },
+                                        { key: "dynamic_colors", text: "Подбирать цвета острова под его фон" }
+                                    ]
+                                    delegate: CheckBox {
+                                        text: modelData.text
+                                        onToggled: backend.setIslandOption(modelData.key, checked)
+                                        Binding on checked { value: backend.islandOptions[modelData.key] === true }
+                                    }
+                                }
+                                Label { Layout.fillWidth: true; text: "При включённом наведении кнопка «+» на острове закрепляет его в раскрытом виде, «−» снимает закрепление."; color: "#71829a"; wrapMode: Text.WordWrap; font.pixelSize: 11 }
                                 Button { text: "Сбросить персональное оформление"; onClicked: backend.resetDesign() }
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283344" }
                                 Label { text: "Поведение приложения"; color: "#f3f6fc"; font.pixelSize: 17; font.bold: true }
@@ -250,31 +337,83 @@ ApplicationWindow {
     }
     Window {
         id: island
-        width: backend.islandWidth + (backend.islandExpanded ? 130 : 0)
-        height: backend.islandHeight + (backend.islandExpanded ? 48 : 0)
-        x: (Screen.width-width)/2; y: backend.islandTop
+        readonly property bool expanded: backend.islandExpanded
+        readonly property var opts: backend.islandOptions
+        readonly property bool hasBackground: backend.islandBackground !== ""
+        readonly property color tint: (opts.dynamic_colors && hasBackground) ? backend.islandAccent : win.accent
+        readonly property bool metricsInRow: opts.show_metrics === true && backend.islandWidth >= 470
+        readonly property string titleText: (opts.show_artist && backend.trackArtist) ? backend.trackArtist + " — " + backend.trackTitle : backend.trackTitle
+        readonly property string metricsText: "CPU " + Math.round(backend.cpuPercent) + "%   RAM " + Math.round(backend.ramPercent) + "%" + ((opts.show_gpu && backend.gpuPercent >= 0) ? "   GPU " + backend.gpuPercent + "%" : "")
+        readonly property int expandedExtraWidth: 130
+        readonly property int expandedExtraHeight: 84
+        width: backend.islandWidth + (expanded ? expandedExtraWidth : 0)
+        height: backend.islandHeight + (expanded ? expandedExtraHeight : 0)
+        x: (Screen.width - width) / 2; y: backend.islandTop
         opacity: backend.islandOpacity
+        transientParent: null
         visible: backend.islandVisible; flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
         color: "transparent"; title: "Dynamic Island RU"
         Behavior on width { NumberAnimation { duration: backend.animationsEnabled ? 260 : 0; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: backend.animationsEnabled ? 220 : 0 } }
+        Behavior on height { NumberAnimation { duration: backend.animationsEnabled ? 260 : 0; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? 180 : 0 } }
-        Rectangle { anchors.fill: parent; radius: Math.min(30, height/2); color: "#090c12"; border.color: win.accent; border.width: 1; clip: true
-            Image { anchors.fill: parent; source: backend.islandBackground; fillMode: Image.PreserveAspectCrop; opacity: backend.islandBackground !== "" ? 0.35 : 0 }
-            TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: backend.toggleIslandExpanded() }
-            RowLayout { z: 1; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: backend.islandHeight; anchors.leftMargin: 18; anchors.rightMargin: 16; spacing: 8
-                Rectangle { width: 8; height: 8; radius: 4; color: win.accent }
-                Label { text: "DYNAMIC ISLAND"; color: "#dce5f2"; font.pixelSize: 11; font.bold: true }
-                Item { Layout.fillWidth: true }
-                Label { text: backend.workTime; color: "#91a6c1"; font.pixelSize: 12; font.bold: true }
-                Rectangle { width: 1; height: 24; color: "#344154" }
-                Label { Layout.maximumWidth: 130; text: backend.trackTitle; color: "#dce5f2"; font.pixelSize: 11; elide: Text.ElideRight }
-                Button { text: "⏮"; onClicked: backend.previousTrack() }
-                Button { text: backend.trackPlaying ? "⏸" : "▶"; onClicked: backend.togglePlayback() }
-                Button { text: "⏭"; onClicked: backend.nextTrack() }
-                Button { text: backend.islandExpanded ? "−" : "+"; onClicked: backend.toggleIslandExpanded() }
+
+        Rectangle { id: islandBody; anchors.fill: parent; radius: Math.min(30, backend.islandHeight / 2 + (island.expanded ? 6 : 0)); color: "#090c12"
+
+            // Фон острова: обрезается по скруглённой форме через маску
+            Item { id: islandBgLayer; anchors.fill: parent; visible: island.hasBackground
+                layer.enabled: visible
+                layer.effect: MultiEffect { maskEnabled: true; maskSource: islandBgMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                AnimatedImage { anchors.fill: parent; source: backend.islandBackground; fillMode: Image.PreserveAspectCrop; clip: true; smooth: true; cache: false; playing: island.visible }
+                Rectangle { anchors.fill: parent
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.62) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.36) }
+                    }
+                }
+                Rectangle { anchors.fill: parent; color: Qt.rgba(island.tint.r, island.tint.g, island.tint.b, 0.14) }
             }
-            Label { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.bottomMargin: 9; visible: backend.islandExpanded; text: (backend.trackArtist || "Исполнитель не указан") + "   ·   Двойной щелчок по острову — свернуть/развернуть"; color: "#91a6c1"; font.pixelSize: 11; elide: Text.ElideRight }
+            Item { id: islandBgMask; anchors.fill: parent; visible: false; layer.enabled: true
+                Rectangle { anchors.fill: parent; radius: islandBody.radius; color: "black" }
+            }
+
+            HoverHandler { id: islandHover; onHoveredChanged: hoverDelay.restart() }
+            Timer { id: hoverDelay; interval: islandHover.hovered ? 120 : 450; onTriggered: backend.setIslandHover(islandHover.hovered) }
+            TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: backend.toggleIslandExpanded() }
+
+            // Верхняя строка: помещается даже при минимальной ширине 340 px
+            RowLayout { id: islandTopRow; z: 1; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: backend.islandHeight; anchors.leftMargin: 18; anchors.rightMargin: 12; spacing: 8
+                Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: island.tint }
+                MarqueeText { visible: island.opts.show_title === true; Layout.fillWidth: true; Layout.minimumWidth: 0; text: island.titleText; marquee: island.opts.title_marquee === true; color: "#f3f6fc" }
+                Item { visible: island.opts.show_title !== true; Layout.fillWidth: true }
+                Label { visible: island.metricsInRow; text: island.metricsText; color: "#c8d3e2"; font.pixelSize: 11 }
+                Label { visible: island.opts.show_timer === true; text: backend.workTime; color: "#d5deec"; font.pixelSize: 12; font.bold: true }
+                IslandButton { tint: island.tint; text: backend.trackPlaying ? "⏸\uFE0E" : "▶\uFE0E"; onClicked: backend.togglePlayback() }
+                IslandButton { tint: island.tint; text: backend.islandPinned ? "−" : "+"; onClicked: backend.toggleIslandExpanded() }
+            }
+
+            // Раскрытая часть
+            Item { id: islandExpandedPane; z: 1
+                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.top: islandTopRow.bottom; anchors.leftMargin: 18; anchors.rightMargin: 18; anchors.bottomMargin: 10
+                opacity: island.expanded ? 1 : 0; visible: opacity > 0.01
+                Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? 200 : 0 } }
+                ColumnLayout { anchors.fill: parent; spacing: 4
+                    Label { Layout.fillWidth: true; text: backend.trackApp !== "" ? ((backend.trackArtist || "Исполнитель не указан") + "  ·  " + backend.trackApp) : backend.mediaStatus; color: "#c8d3e2"; font.pixelSize: 11; elide: Text.ElideRight }
+                    RowLayout { Layout.fillWidth: true; spacing: 6
+                        IslandButton { tint: island.tint; text: "⏮\uFE0E"; onClicked: backend.previousTrack() }
+                        IslandButton { tint: island.tint; text: backend.trackPlaying ? "⏸\uFE0E" : "▶\uFE0E"; onClicked: backend.togglePlayback() }
+                        IslandButton { tint: island.tint; text: "⏭\uFE0E"; onClicked: backend.nextTrack() }
+                        Item { Layout.fillWidth: true }
+                        Label { text: "Фокус " + backend.focusTime; color: "#d5deec"; font.pixelSize: 11; font.bold: true }
+                    }
+                    Label { Layout.fillWidth: true
+                        text: island.opts.show_metrics === true ? island.metricsText : (island.opts.hover_expand === true ? "Закрепить: кнопка «+» или двойной щелчок" : "Двойной щелчок по острову — свернуть")
+                        color: island.opts.show_metrics === true ? "#c8d3e2" : "#8d9bb0"; font.pixelSize: island.opts.show_metrics === true ? 11 : 10; elide: Text.ElideRight }
+                }
+            }
+
+            // Рамка поверх фона
+            Rectangle { anchors.fill: parent; z: 3; radius: islandBody.radius; color: "transparent"; border.width: 1; border.color: island.tint; enabled: false }
         }
     }
 }
