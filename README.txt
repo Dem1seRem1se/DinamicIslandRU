@@ -24,6 +24,10 @@ Python 3.15 may remain installed; it is not used by this project installer.
 DATA
 User data remains in %APPDATA%\DynamicIslandRU\data.json. Existing settings are not deleted by reinstalling the application.
 
+DEVELOPMENT DOCUMENTATION
+- PROJECT_PASSPORT.md — architecture, versioning rules, compatibility requirements and handover instructions for continuing development.
+- CHANGELOG.md — chronological list of changes and verification status.
+
 CONTENTS / LIMITATIONS
 The project uses PySide6 and Qt Quick/QML. Some Windows-only features (WinRT media sessions, tray, global hotkeys, fullscreen detection and GPU telemetry) require runtime testing on Windows 10/11. AMD/Intel GPU telemetry is not implemented in this build. The calendar page is still a placeholder.
 
