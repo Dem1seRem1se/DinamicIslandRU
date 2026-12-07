@@ -278,3 +278,11 @@ Rust-прототип не должен напрямую перезаписыв�
 - Кодовое изменение: commit 05a8b1079570bc994378a657ff67aa20c976e678 в ветке rust/wgpu-prototype.
 - Исправление записано в changelog. Требуется повторный запуск Windows CI на актуальном HEAD; до успешного результата компиляция и тесты не считаются подтверждёнными.
 - Версия Rust остаётся 0.1.0-alpha.1; Python main и пользовательские данные Python-приложения не затрагиваются.
+
+
+## 19. Совместимость GitHub Actions с Node.js 24 — 2026-12-07
+
+- В workflow rust-wgpu-prototype.yml actions/checkout обновлён с v4 до v6, actions/upload-artifact — с v4 до v6.
+- Цель — использовать версии actions с нативным runtime Node.js 24 и устранить предупреждение о принудительном запуске Node.js 20 actions на Node.js 24.
+- Шаги cargo check, cargo test, cargo build --release и загрузка EXE сохранены без изменения.
+- Коммит workflow: 9a808aa1936ade11aa0570304beae9c1b42cd805. Проверка нового workflow выполняется GitHub Actions; успешный результат пока не заявляется.
