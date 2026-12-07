@@ -54,3 +54,10 @@ LIMITATIONS AND TESTING
 - 0.2.0 source-level checks are documented in CHANGELOG.md. The installer itself, packaged runtime, upgrade and uninstall behavior must be tested on Windows before broad distribution.
 
 This is a Beta development build.
+
+
+EXPERIMENTAL RUST VERSION
+A separate prototype is being developed in branch rust/wgpu-prototype.
+Its source is in the rust\ directory and uses Rust + eframe/egui + WGPU + winit.
+It is experimental and does not replace the Python 0.2.0 release.
+See rust\README.md for build instructions and current limitations.
