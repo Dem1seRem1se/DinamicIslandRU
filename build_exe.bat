@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Dynamic Island RU 0.1.0 Beta Fixed 2 - EXE build
+title Dynamic Island RU 0.1.0 Beta Fixed 3 - EXE build
 if not exist ".venv\Scripts\python.exe" (
   echo ERROR: Run install.bat first.
   pause
