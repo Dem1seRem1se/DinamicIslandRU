@@ -31,6 +31,7 @@ struct MediaSessionInfo {
     is_playing: bool,
     position_secs: u64,
     duration_secs: u64,
+    artwork: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -152,6 +153,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 is_playing: false,
                                 position_secs: 0,
                                 duration_secs: 0,
+                                artwork: None,
                             };
 
                             if let Ok(operation) = session.TryGetMediaPropertiesAsync() {
@@ -164,6 +166,29 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                     info.artist = properties.Artist()
                                         .map(|value| value.to_string_lossy())
                                         .unwrap_or_default();
+                                    if let Ok(thumbnail) = properties.Thumbnail() {
+                                        if let Ok(open_operation) = thumbnail.OpenReadAsync() {
+                                            if let Ok(stream) = open_operation.await {
+                                                if let Ok(size) = stream.Size() {
+                                                    // Keep media artwork bounded; some providers expose unexpectedly large streams.
+                                                    if size > 0 && size <= 5 * 1024 * 1024 {
+                                                        if let Ok(input_stream) = stream.GetInputStreamAt(0) {
+                                                            if let Ok(reader) = windows::Storage::Streams::DataReader::CreateDataReader(&input_stream) {
+                                                                if let Ok(loaded) = reader.LoadAsync(size as u32).and_then(|op| Ok(op)) {
+                                                                    if let Ok(read_count) = loaded.await {
+                                                                        let mut bytes = vec![0u8; read_count as usize];
+                                                                        if reader.ReadBytes(&mut bytes).is_ok() && !bytes.is_empty() {
+                                                                            info.artwork = Some(bytes);
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             if let Ok(playback) = session.GetPlaybackInfo() {
@@ -468,6 +493,8 @@ struct DynamicIslandApp {
     media_selection_pending: bool,
     seek_target_secs: u64,
     seek_track_key: String,
+    media_artwork_texture: Option<egui::TextureHandle>,
+    media_artwork_key: String,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -506,6 +533,8 @@ impl DynamicIslandApp {
             media_selection_pending: false,
             seek_target_secs: 0,
             seek_track_key: String::new(),
+            media_artwork_texture: None,
+            media_artwork_key: String::new(),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -897,6 +926,24 @@ impl DynamicIslandApp {
         ui.label("Подсказка: таймер продолжает отсчёт при переходе в другие разделы. При закрытии приложения текущая сессия завершается.");
     }
 
+    fn sync_media_artwork(&mut self, ctx: &egui::Context) {
+        let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        let selected = media.sessions.get(media.selected_session_index).cloned().unwrap_or_default();
+        let key = format!("{}|{}", selected.source_app, selected.title);
+        let needs_refresh = key != self.media_artwork_key
+            || (selected.artwork.is_some() && self.media_artwork_texture.is_none());
+        if !needs_refresh { return; }
+        self.media_artwork_key = key;
+        self.media_artwork_texture = selected.artwork.and_then(|bytes| {
+            let decoded = image::load_from_memory(&bytes).ok()?;
+            let rgba = decoded.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            if size[0] == 0 || size[1] == 0 || size[0] > 2048 || size[1] > 2048 { return None; }
+            let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+            Some(ctx.load_texture("media-album-artwork", color_image, egui::TextureOptions::LINEAR))
+        });
+    }
+
     fn show_music(&mut self, ui: &mut egui::Ui) {
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
         if self.media_selection_pending && media.selected_session_index == self.selected_media_index {
@@ -955,7 +1002,11 @@ impl DynamicIslandApp {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_min_width(500.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("♫").size(42.0).color(Color32::from_rgb(77, 156, 255)));
+                if let Some(texture) = &self.media_artwork_texture {
+                    ui.add(egui::Image::new((texture.id(), Vec2::splat(88.0))).corner_radius(10.0));
+                } else {
+                    ui.label(egui::RichText::new("♫").size(42.0).color(Color32::from_rgb(77, 156, 255)));
+                }
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
                     ui.label(
@@ -1043,6 +1094,7 @@ impl DynamicIslandApp {
         let design = self.design.clone();
         let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
+        let artwork_texture = self.media_artwork_texture.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
@@ -1109,7 +1161,11 @@ impl DynamicIslandApp {
                             .inner_margin(egui::Margin::symmetric(16, 5))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new("♫").size(20.0).color(accent));
+                                    if let Some(texture) = &artwork_texture {
+                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(48.0))).corner_radius(8.0));
+                                    } else {
+                                        ui.label(egui::RichText::new("♫").size(20.0).color(accent));
+                                    }
                                     ui.vertical(|ui| {
                                         ui.label(
                                             egui::RichText::new(if media.has_session { media.title.as_str() } else { "Dynamic Island RU" })
@@ -1192,6 +1248,7 @@ impl eframe::App for DynamicIslandApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
+        self.sync_media_artwork(&ctx);
         if self.focus_running {
             let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
             self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
