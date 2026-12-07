@@ -74,3 +74,8 @@ The app checks for releases at startup and every six hours while running, and al
 
 Репозиторий проекта публичный. Проверка опубликованных релизов и получение release assets не требуют токена. Поле PAT в настройках оставлено как резерв на случай приватного режима; секрет хранится только в Windows Credential Manager.
 
+
+
+## Проверка сборки
+
+Для проверки актуального состояния ветки используется GitHub Actions: `cargo check`, `cargo test` (включая проверку WGSL через Naga) и `cargo build --release` на Windows x64. Результат следует сверять с SHA текущего коммита ветки, а не только с последним завершившимся запуском.
