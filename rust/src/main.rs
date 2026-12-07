@@ -24,6 +24,16 @@ const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+struct MediaSessionInfo {
+    source_app: String,
+    title: String,
+    artist: String,
+    is_playing: bool,
+    position_secs: u64,
+    duration_secs: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 struct MediaSnapshot {
     has_session: bool,
     title: String,
@@ -32,14 +42,18 @@ struct MediaSnapshot {
     is_playing: bool,
     position_secs: u64,
     duration_secs: u64,
+    sessions: Vec<MediaSessionInfo>,
+    selected_session_index: usize,
     status: String,
 }
 
 #[derive(Clone, Copy, Debug)]
 enum MediaCommand {
+    SelectSession(usize),
     TogglePlayPause,
     Previous,
     Next,
+    Seek(u64),
 }
 
 fn format_media_time(seconds: u64) -> String {
@@ -91,43 +105,11 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
 
         runtime.block_on(async move {
             use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+            const TICKS_PER_SECOND: i64 = 10_000_000;
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
+            let mut selected_session_index: Option<usize> = None;
 
             loop {
-                while let Ok(command) = receiver.try_recv() {
-                    if let Some(current_manager) = manager.as_ref() {
-                        if let Ok(session) = current_manager.GetCurrentSession() {
-                            let command_result = match command {
-                                MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
-                                MediaCommand::Previous => session.TrySkipPreviousAsync(),
-                                MediaCommand::Next => session.TrySkipNextAsync(),
-                            };
-                            match command_result {
-                                Ok(operation) => {
-                                    match operation.await {
-                                        Ok(true) => {}
-                                        Ok(false) => {
-                                            if let Ok(mut state) = shared.lock() {
-                                                state.status = "Плеер не принял команду управления".to_owned();
-                                            }
-                                        }
-                                        Err(error) => {
-                                            if let Ok(mut state) = shared.lock() {
-                                                state.status = format!("Ошибка команды плееру: {error}");
-                                            }
-                                        }
-                                    }
-                                }
-                                Err(error) => {
-                                    if let Ok(mut state) = shared.lock() {
-                                        state.status = format!("Не удалось отправить команду: {error}");
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 if manager.is_none() {
                     match GlobalSystemMediaTransportControlsSessionManager::RequestAsync() {
                         Ok(operation) => match operation.await {
@@ -147,51 +129,151 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                 }
 
                 if let Some(current_manager) = manager.as_ref() {
-                    match current_manager.GetCurrentSession() {
-                        Ok(session) => {
-                            let mut next = MediaSnapshot {
-                                has_session: true,
-                                title: "Загрузка названия…".to_owned(),
+                    let current_app_id = current_manager.GetCurrentSession().ok()
+                        .and_then(|session| session.SourceAppUserModelId().ok())
+                        .map(|value| value.to_string_lossy());
+
+                    let mut session_handles = Vec::new();
+                    let mut session_infos = Vec::new();
+                    if let Ok(session_view) = current_manager.GetSessions() {
+                        let count = session_view.Size().unwrap_or(0);
+                        for index in 0..count {
+                            let session = match session_view.GetAt(index) {
+                                Ok(value) => value,
+                                Err(_) => continue,
+                            };
+                            let source_app = session.SourceAppUserModelId()
+                                .map(|value| value.to_string_lossy())
+                                .unwrap_or_default();
+                            let mut info = MediaSessionInfo {
+                                source_app,
+                                title: "Без названия".to_owned(),
                                 artist: String::new(),
-                                source_app: session.SourceAppUserModelId().map(|value| value.to_string_lossy()).unwrap_or_default(),
                                 is_playing: false,
                                 position_secs: 0,
                                 duration_secs: 0,
-                                status: "Подключено к системному медиасеансу".to_owned(),
                             };
 
-                            if let Ok(properties) = session.TryGetMediaPropertiesAsync() {
-                                if let Ok(properties) = properties.await {
-                                    next.title = properties.Title().map(|value| value.to_string_lossy()).unwrap_or_default();
-                                    next.artist = properties.Artist().map(|value| value.to_string_lossy()).unwrap_or_default();
+                            if let Ok(operation) = session.TryGetMediaPropertiesAsync() {
+                                if let Ok(properties) = operation.await {
+                                    info.title = properties.Title()
+                                        .map(|value| value.to_string_lossy())
+                                        .filter(|value| !value.trim().is_empty())
+                                        .unwrap_or_else(|| "Без названия".to_owned());
+                                    info.artist = properties.Artist()
+                                        .map(|value| value.to_string_lossy())
+                                        .unwrap_or_default();
                                 }
                             }
-                            if next.title.trim().is_empty() {
-                                next.title = "Без названия".to_owned();
-                            }
-                            if let Ok(info) = session.GetPlaybackInfo() {
-                                if let Ok(status) = info.PlaybackStatus() {
-                                    next.is_playing = status == windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+                            if let Ok(playback) = session.GetPlaybackInfo() {
+                                if let Ok(status) = playback.PlaybackStatus() {
+                                    info.is_playing = status == windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
                                 }
                             }
                             if let Ok(timeline) = session.GetTimelineProperties() {
                                 let start = timeline.StartTime().map(|value| value.Duration).unwrap_or(0);
                                 let end = timeline.EndTime().map(|value| value.Duration).unwrap_or(0);
                                 let position = timeline.Position().map(|value| value.Duration).unwrap_or(start);
-                                (next.position_secs, next.duration_secs) = normalize_media_timeline(start, end, position);
+                                (info.position_secs, info.duration_secs) =
+                                    normalize_media_timeline(start, end, position);
                             }
-                            if let Ok(mut state) = shared.lock() {
-                                *state = next;
+                            session_handles.push(session);
+                            session_infos.push(info);
+                        }
+                    }
+
+                    if session_infos.is_empty() {
+                        selected_session_index = None;
+                    } else if selected_session_index.is_none_or(|index| index >= session_infos.len()) {
+                        selected_session_index = current_app_id.as_ref()
+                            .and_then(|app_id| session_infos.iter().position(|item| &item.source_app == app_id))
+                            .or(Some(0));
+                    }
+
+                    while let Ok(command) = receiver.try_recv() {
+                        match command {
+                            MediaCommand::SelectSession(index) => {
+                                if index < session_handles.len() {
+                                    selected_session_index = Some(index);
+                                }
+                                continue;
+                            }
+                            _ => {}
+                        }
+                        let Some(index) = selected_session_index.filter(|index| *index < session_handles.len()) else {
+                            continue;
+                        };
+                        let session = &session_handles[index];
+                        let command_result = match command {
+                            MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
+                            MediaCommand::Previous => session.TrySkipPreviousAsync(),
+                            MediaCommand::Next => session.TrySkipNextAsync(),
+                            MediaCommand::Seek(seconds) => {
+                                match session.GetTimelineProperties() {
+                                    Ok(timeline) => {
+                                        let start = timeline.StartTime().map(|value| value.Duration).unwrap_or(0);
+                                        let end = timeline.EndTime().map(|value| value.Duration).unwrap_or(start);
+                                        let duration = (end - start).max(0);
+                                        let requested = start.saturating_add(
+                                            (seconds.min((duration / TICKS_PER_SECOND) as u64) as i64)
+                                                .saturating_mul(TICKS_PER_SECOND),
+                                        ).clamp(start, start.saturating_add(duration));
+                                        session.TryChangePlaybackPositionAsync(requested)
+                                    }
+                                    Err(error) => {
+                                        if let Ok(mut state) = shared.lock() {
+                                            state.status = format!("Не удалось получить временную шкалу: {error}");
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                            MediaCommand::SelectSession(_) => continue,
+                        };
+                        match command_result {
+                            Ok(operation) => match operation.await {
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    if let Ok(mut state) = shared.lock() {
+                                        state.status = "Плеер не поддерживает или отклонил эту команду".to_owned();
+                                    }
+                                }
+                                Err(error) => {
+                                    if let Ok(mut state) = shared.lock() {
+                                        state.status = format!("Ошибка команды плееру: {error}");
+                                    }
+                                }
+                            },
+                            Err(error) => {
+                                if let Ok(mut state) = shared.lock() {
+                                    state.status = format!("Не удалось отправить команду: {error}");
+                                }
                             }
                         }
-                        Err(_) => {
-                            if let Ok(mut state) = shared.lock() {
-                                *state = MediaSnapshot {
-                                    status: "Ожидаю воспроизведения в совместимом приложении".to_owned(),
-                                    ..Default::default()
-                                };
-                            }
+                    }
+
+                    if let Some(index) = selected_session_index.filter(|index| *index < session_infos.len()) {
+                        let selected = session_infos[index].clone();
+                        if let Ok(mut state) = shared.lock() {
+                            *state = MediaSnapshot {
+                                has_session: true,
+                                title: selected.title.clone(),
+                                artist: selected.artist.clone(),
+                                source_app: selected.source_app.clone(),
+                                is_playing: selected.is_playing,
+                                position_secs: selected.position_secs,
+                                duration_secs: selected.duration_secs,
+                                sessions: session_infos,
+                                selected_session_index: index,
+                                status: "Подключено к системным медиасеансам".to_owned(),
+                            };
                         }
+                    } else if let Ok(mut state) = shared.lock() {
+                        *state = MediaSnapshot {
+                            sessions: session_infos,
+                            status: "Ожидаю воспроизведения в совместимом приложении".to_owned(),
+                            ..Default::default()
+                        };
                     }
                 }
 
@@ -204,7 +286,6 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
 
     (snapshot, sender)
 }
-
 #[cfg(not(windows))]
 fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<MediaCommand>) {
     let (sender, _receiver) = std::sync::mpsc::channel();
@@ -382,6 +463,9 @@ struct DynamicIslandApp {
     focus_status: String,
     media_snapshot: Arc<Mutex<MediaSnapshot>>,
     media_commands: std::sync::mpsc::Sender<MediaCommand>,
+    selected_media_index: usize,
+    media_selection_pending: bool,
+    seek_target_secs: u64,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -416,6 +500,9 @@ impl DynamicIslandApp {
             focus_status: "Настройте длительность и начните рабочую сессию".to_owned(),
             media_snapshot,
             media_commands,
+            selected_media_index: 0,
+            media_selection_pending: false,
+            seek_target_secs: 0,
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -809,24 +896,65 @@ impl DynamicIslandApp {
 
     fn show_music(&mut self, ui: &mut egui::Ui) {
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        if self.media_selection_pending && media.selected_session_index == self.selected_media_index {
+            self.media_selection_pending = false;
+        }
+        if media.sessions.is_empty() {
+            self.selected_media_index = 0;
+            self.media_selection_pending = false;
+            self.seek_target_secs = 0;
+        } else if self.selected_media_index >= media.sessions.len() {
+            self.selected_media_index = media.selected_session_index.min(media.sessions.len() - 1);
+            self.media_selection_pending = false;
+        } else if !self.media_selection_pending {
+            self.selected_media_index = media.selected_session_index;
+        }
+        let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
+
         ui.heading("Музыка");
         ui.label(
-            egui::RichText::new("Управление системным медиасеансом Windows · совместимые плееры и браузеры")
+            egui::RichText::new("Управление системными медиасеансами Windows · совместимые плееры и браузеры")
                 .color(Color32::from_rgb(145, 162, 186)),
         );
         ui.add_space(18.0);
+
+        if media.sessions.len() > 1 {
+            ui.horizontal(|ui| {
+                ui.label("Активный плеер:");
+                let mut selected_index = self.selected_media_index;
+                egui::ComboBox::from_id_salt("media-session-select")
+                    .selected_text(format!("{} · {}", selected.source_app, selected.title))
+                    .show_ui(ui, |ui| {
+                        for (index, session) in media.sessions.iter().enumerate() {
+                            let label = if session.artist.is_empty() {
+                                format!("{} · {}", session.source_app, session.title)
+                            } else {
+                                format!("{} · {} — {}", session.source_app, session.title, session.artist)
+                            };
+                            ui.selectable_value(&mut selected_index, index, label);
+                        }
+                    });
+                if selected_index != self.selected_media_index {
+                    self.selected_media_index = selected_index;
+                    self.seek_target_secs = selected.position_secs;
+                    self.media_selection_pending = true;
+                    let _ = self.media_commands.send(MediaCommand::SelectSession(selected_index));
+                }
+            });
+            ui.add_space(10.0);
+        }
 
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_min_width(500.0);
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("♫").size(42.0).color(Color32::from_rgb(77, 156, 255)));
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(if media.has_session { media.title.as_str() } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
+                    ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
                     ui.label(
-                        egui::RichText::new(if media.has_session && !media.artist.is_empty() {
-                            media.artist.as_str()
+                        egui::RichText::new(if media.has_session && !selected.artist.is_empty() {
+                            selected.artist.as_str()
                         } else if media.has_session {
-                            media.source_app.as_str()
+                            selected.source_app.as_str()
                         } else {
                             "Запустите музыку в совместимом приложении"
                         })
@@ -836,26 +964,41 @@ impl DynamicIslandApp {
             });
             ui.add_space(14.0);
 
-            let progress = if media.duration_secs > 0 {
-                media.position_secs as f32 / media.duration_secs as f32
+            let progress = if selected.duration_secs > 0 {
+                selected.position_secs as f32 / selected.duration_secs as f32
             } else {
                 0.0
             };
             ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(460.0));
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(format_media_time(media.position_secs)).size(11.0).color(Color32::from_rgb(145, 162, 186)));
+                ui.label(egui::RichText::new(format_media_time(selected.position_secs)).size(11.0).color(Color32::from_rgb(145, 162, 186)));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let remaining = media.duration_secs.saturating_sub(media.position_secs);
+                    let remaining = selected.duration_secs.saturating_sub(selected.position_secs);
                     ui.label(egui::RichText::new(format!("-{}", format_media_time(remaining))).size(11.0).color(Color32::from_rgb(145, 162, 186)));
                 });
             });
+            if selected.duration_secs > 0 {
+                self.seek_target_secs = self.seek_target_secs.min(selected.duration_secs);
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Slider::new(&mut self.seek_target_secs, 0..=selected.duration_secs)
+                            .show_value(false)
+                            .text("Позиция"),
+                    );
+                    if ui.button("Перейти").clicked() {
+                        let _ = self.media_commands.send(MediaCommand::Seek(self.seek_target_secs));
+                    }
+                });
+            } else {
+                ui.label(egui::RichText::new("Перемотка недоступна: плеер не сообщил длительность трека").size(11.0).color(Color32::from_rgb(145, 162, 186)));
+            }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(media.has_session, |ui| {
                     if ui.button("⏮ Предыдущий").clicked() {
                         let _ = self.media_commands.send(MediaCommand::Previous);
                     }
-                    if ui.button(if media.is_playing { "⏸ Пауза" } else { "▶ Воспроизвести" }).clicked() {
+                    if ui.button(if selected.is_playing { "⏸ Пауза" } else { "▶ Воспроизвести" }).clicked() {
                         let _ = self.media_commands.send(MediaCommand::TogglePlayPause);
                     }
                     if ui.button("Следующий ⏭").clicked() {
@@ -868,7 +1011,7 @@ impl DynamicIslandApp {
         ui.add_space(12.0);
         ui.label(egui::RichText::new(&media.status).size(12.0).color(Color32::from_rgb(126, 190, 156)));
         ui.add_space(8.0);
-        ui.label("Примечание: доступность названия, исполнителя и длительности зависит от того, какие сведения передаёт сам плеер в Windows.");
+        ui.label("Доступность переключения, перемотки и метаданных зависит от поддержки системного медиасеанса самим плеером.");
     }
 
     fn show_placeholder(&self, ui: &mut egui::Ui) {
@@ -1282,6 +1425,15 @@ mod app_data_tests {
         assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 90_000_000), (6, 6));
         assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 0), (0, 6));
         assert_eq!(normalize_media_timeline(20_000_000, 10_000_000, 15_000_000), (0, 0));
+    }
+
+    #[test]
+    fn media_session_selection_is_clamped_to_available_sessions() {
+        let sessions = [MediaSessionInfo { source_app: "player.a".to_owned(), ..Default::default() },
+                        MediaSessionInfo { source_app: "player.b".to_owned(), ..Default::default() }];
+        assert_eq!(sessions.get(0).unwrap().source_app, "player.a");
+        assert_eq!(sessions.get(1).unwrap().source_app, "player.b");
+        assert!(sessions.get(2).is_none());
     }
 }
 
