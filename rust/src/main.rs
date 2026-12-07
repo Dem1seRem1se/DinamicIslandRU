@@ -32,11 +32,28 @@ struct TaskItem {
     completed: bool,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 struct AppData {
     tasks: Vec<TaskItem>,
     notes: String,
+    focus_duration_minutes: u32,
+}
+
+impl Default for AppData {
+    fn default() -> Self {
+        Self {
+            tasks: Vec::new(),
+            notes: String::new(),
+            focus_duration_minutes: 25,
+        }
+    }
+}
+
+fn format_duration(seconds: u64) -> String {
+    let minutes = seconds / 60;
+    let remaining_seconds = seconds % 60;
+    format!("{minutes:02}:{remaining_seconds:02}")
 }
 
 fn app_data_path() -> PathBuf {
@@ -164,6 +181,11 @@ struct DynamicIslandApp {
     data: AppData,
     task_input: String,
     data_status: String,
+    focus_total_secs: f64,
+    focus_remaining_secs: f64,
+    focus_running: bool,
+    focus_last_tick: Instant,
+    focus_status: String,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -181,13 +203,20 @@ impl DynamicIslandApp {
 
         let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
         check_github_release(Arc::clone(&update_status));
+        let data = load_app_data();
+        let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
             design: load_design(),
-            data: load_app_data(),
+            data,
             task_input: String::new(),
             data_status: String::new(),
+            focus_total_secs,
+            focus_remaining_secs: focus_total_secs,
+            focus_running: false,
+            focus_last_tick: Instant::now(),
+            focus_status: "Настройте длительность и начните рабочую сессию".to_owned(),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -477,6 +506,108 @@ impl DynamicIslandApp {
         }
     }
 
+    fn show_focus(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Фокус");
+        ui.label(
+            egui::RichText::new("Таймер концентрации · время отсчитывается независимо от открытого раздела")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(18.0);
+
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_width(480.0);
+            ui.vertical_centered(|ui| {
+                ui.add_space(12.0);
+                ui.label(
+                    egui::RichText::new(format_duration(self.focus_remaining_secs.ceil() as u64))
+                        .size(64.0)
+                        .strong()
+                        .color(if self.focus_remaining_secs <= 0.0 {
+                            Color32::from_rgb(126, 190, 156)
+                        } else {
+                            Color32::WHITE
+                        }),
+                );
+                let progress = if self.focus_total_secs > 0.0 {
+                    (1.0 - self.focus_remaining_secs / self.focus_total_secs).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                ui.add(
+                    egui::ProgressBar::new(progress)
+                        .desired_width(420.0)
+                        .show_percentage()
+                        .text("Прогресс сессии"),
+                );
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new(if self.focus_running {
+                        "Сессия выполняется"
+                    } else if self.focus_remaining_secs <= 0.0 {
+                        "Время сессии истекло"
+                    } else if self.focus_remaining_secs < self.focus_total_secs {
+                        "Сессия приостановлена"
+                    } else {
+                        "Готов к началу"
+                    })
+                    .color(Color32::from_rgb(145, 162, 186)),
+                );
+                ui.add_space(16.0);
+                ui.add_enabled_ui(!self.focus_running, |ui| {
+                    let mut minutes = (self.focus_total_secs / 60.0).round() as u32;
+                    if ui.add(egui::Slider::new(&mut minutes, 1..=180).suffix(" мин").text("Длительность")).changed() {
+                        self.focus_total_secs = minutes as f64 * 60.0;
+                        self.focus_remaining_secs = self.focus_total_secs;
+                        self.data.focus_duration_minutes = minutes;
+                        self.focus_status = match save_app_data(&self.data) {
+                            Ok(()) => "Длительность сохранена".to_owned(),
+                            Err(error) => format!("Не удалось сохранить длительность: {error}"),
+                        };
+                    }
+                });
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if self.focus_running {
+                        if ui.button("Пауза").clicked() {
+                            self.focus_running = false;
+                            self.focus_status = "Сессия приостановлена".to_owned();
+                        }
+                    } else {
+                        let label = if self.focus_remaining_secs < self.focus_total_secs && self.focus_remaining_secs > 0.0 {
+                            "Продолжить"
+                        } else {
+                            "Начать фокус"
+                        };
+                        if ui.button(label).clicked() {
+                            if self.focus_remaining_secs <= 0.0 {
+                                self.focus_remaining_secs = self.focus_total_secs;
+                            }
+                            self.focus_running = true;
+                            self.focus_last_tick = Instant::now();
+                            self.focus_status = "Сосредоточьтесь на текущей задаче".to_owned();
+                        }
+                    }
+                    if ui.button("Сбросить").clicked() {
+                        self.focus_running = false;
+                        self.focus_remaining_secs = self.focus_total_secs;
+                        self.focus_last_tick = Instant::now();
+                        self.focus_status = "Таймер сброшен".to_owned();
+                    }
+                });
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(&self.focus_status)
+                        .size(11.0)
+                        .color(Color32::from_rgb(126, 190, 156)),
+                );
+                ui.add_space(12.0);
+            });
+        });
+
+        ui.add_space(14.0);
+        ui.label("Подсказка: таймер продолжает отсчёт при переходе в другие разделы. При закрытии приложения текущая сессия завершается.");
+    }
+
     fn show_placeholder(&self, ui: &mut egui::Ui) {
         ui.heading(self.active_page.as_str());
         ui.add_space(12.0);
@@ -621,6 +752,18 @@ impl DynamicIslandApp {
 impl eframe::App for DynamicIslandApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let now = Instant::now();
+        if self.focus_running {
+            let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
+            self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
+            self.focus_last_tick = now;
+            if self.focus_remaining_secs <= 0.0 {
+                self.focus_running = false;
+                self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
+            }
+        } else {
+            self.focus_last_tick = now;
+        }
         if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
             if let Ok(mut status) = self.update_status.lock() { *status = "Автоматически проверяю GitHub…".to_owned(); }
             check_github_release(Arc::clone(&self.update_status));
@@ -687,6 +830,8 @@ impl eframe::App for DynamicIslandApp {
                     self.show_tasks(ui);
                 } else if self.active_page == "Заметки" {
                     self.show_notes(ui);
+                } else if self.active_page == "Фокус" {
+                    self.show_focus(ui);
                 } else if self.active_page == "Настройки" {
                     self.show_settings(ui);
                 } else {
@@ -695,7 +840,11 @@ impl eframe::App for DynamicIslandApp {
             });
 
         self.show_island_viewport(&ctx);
-        ctx.request_repaint_after(Duration::from_secs(1));
+        ctx.request_repaint_after(if self.focus_running {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_secs(1)
+        });
         let _ = frame;
     }
 
@@ -799,6 +948,7 @@ mod app_data_tests {
                 TaskItem { title: "Вторая задача".to_owned(), completed: true },
             ],
             notes: "Текст заметки".to_owned(),
+            focus_duration_minutes: 40,
         };
         let json = serde_json::to_string(&data).expect("AppData should serialize");
         let restored: AppData = serde_json::from_str(&json).expect("AppData should deserialize");
@@ -810,6 +960,14 @@ mod app_data_tests {
         let restored: AppData = serde_json::from_str("{}").expect("empty object should use defaults");
         assert!(restored.tasks.is_empty());
         assert!(restored.notes.is_empty());
+        assert_eq!(restored.focus_duration_minutes, 25);
+    }
+
+    #[test]
+    fn timer_formats_minutes_and_seconds() {
+        assert_eq!(format_duration(0), "00:00");
+        assert_eq!(format_duration(65), "01:05");
+        assert_eq!(format_duration(3600), "60:00");
     }
 }
 
