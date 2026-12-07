@@ -12,7 +12,7 @@ try:
 except Exception:
     psutil = None
 
-APP_VERSION = "0.1.0 Beta Fixed 2"
+APP_VERSION = "0.1.0 Beta Fixed 3"
 APP_DIR = Path(os.getenv("APPDATA", str(Path.home()))) / "DynamicIslandRU"
 DATA_FILE = APP_DIR / "data.json"
 
@@ -24,6 +24,7 @@ except Exception:
 
 class AppBackend(QObject):
     changed = Signal()
+    pageChanged = Signal()
     statusChanged = Signal(str)
     mediaChanged = Signal()
     visibilityRequested = Signal(bool)
@@ -104,7 +105,7 @@ class AppBackend(QObject):
     def tasks(self): return [{"text":str(t.get("text","")),"done":bool(t.get("done",False))} for t in self.data.get("tasks",[])]
     @Property(int, notify=changed)
     def taskCount(self): return len(self.data.get("tasks",[]))
-    @Property(str, notify=changed)
+    @Property(str, notify=pageChanged)
     def page(self): return self._page
     @Property(float, notify=changed)
     def cpuPercent(self): return self._cpu_percent
@@ -212,7 +213,10 @@ class AppBackend(QObject):
         allowed_pages = {"Главная", "Задачи", "Заметки", "Фокус", "Музыка", "Календарь", "Система", "Настройки"}
         if page not in allowed_pages:
             return
+        if self._page == page:
+            return
         self._page = page
+        self.pageChanged.emit()
         self.changed.emit()
     @Slot(str)
     def addTask(self, value):
