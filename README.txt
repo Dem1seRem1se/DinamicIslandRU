@@ -34,7 +34,7 @@ The project uses PySide6 and Qt Quick/QML. Some Windows-only features (WinRT med
 This is a Beta development build. A successful Python syntax check does not prove that the Qt GUI or Windows integrations run correctly.
 
 
-ИСПРАВЛЕНИЯ 0.1.0 Beta Fixed 4
+ИСПРАВЛЕНИЯ 0.1.0 Beta Fixed 5
 - Добавлен отдельный сигнал pageChanged и явное обновление индекса StackLayout при переключении вкладок.
 - Всем страницам StackLayout заданы явные параметры заполнения доступной области.
 - Двойное нажатие на динамический остров обрабатывается через TapHandler, не перекрывающий кнопки управления.
@@ -47,7 +47,12 @@ This is a Beta development build. A successful Python syntax check does not prov
 - Сборка и проверка EXE должны выполняться на Windows 10/11.
 
 
-НАВИГАЦИЯ 0.1.0 Beta Fixed 4
+НАВИГАЦИЯ 0.1.0 Beta Fixed 5
 - Все восемь разделов главного окна объединены в вертикальную ленту.
 - Для перехода между разделами используйте колёсико мыши/прокрутку или нажмите название раздела в боковом меню.
 - Активный раздел автоматически обновляется при прокрутке.
+
+
+НАВИГАЦИЯ 0.1.0 Beta Fixed 5
+- Переработан механизм вертикальной навигации между восемью разделами.
+- Используйте прокрутку или нажимайте названия разделов в боковом меню.
