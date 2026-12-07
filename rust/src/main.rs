@@ -4,7 +4,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread;
@@ -76,16 +76,19 @@ fn check_github_release(status: Arc<Mutex<String>>) {
     thread::spawn(move || {
         let result = (|| -> Result<String, String> {
             let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
-            let mut req = client.get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest"));
+            let mut req = client.get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10"));
             if let Some(token) = github_token() { req = req.bearer_auth(token); }
             let response = req.send().map_err(|e| format!("Ошибка соединения: {e}"))?;
             if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный стабильный релиз. Проверьте репозиторий и права токена.".to_owned()); }
             if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Требуется доступ Contents: Read.".to_owned()); }
             let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
-            let tag = data["tag_name"].as_str().unwrap_or("версия неизвестна");
-            let name = data["name"].as_str().unwrap_or(tag);
-            let url = data["html_url"].as_str().unwrap_or("https://github.com");
-            Ok(format!("Последний стабильный релиз: {tag} · {name} · {url}"))
+            let release = data.as_array().and_then(|items| items.first())
+                .ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
+            let tag = release["tag_name"].as_str().unwrap_or("версия неизвестна");
+            let name = release["name"].as_str().unwrap_or(tag);
+            let url = release["html_url"].as_str().unwrap_or("https://github.com");
+            let prerelease = release["prerelease"].as_bool().unwrap_or(false);
+            Ok(format!("Последняя опубликованная сборка: {tag} · {} · {url}", if prerelease { "предварительная" } else { name }))
         })();
         if let Ok(mut state) = status.lock() { *state = result.unwrap_or_else(|e| e); }
     });
@@ -116,6 +119,7 @@ struct DynamicIslandApp {
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
     settings_status: String,
+    last_update_check: Instant,
 }
 
 impl DynamicIslandApp {
@@ -126,14 +130,17 @@ impl DynamicIslandApp {
         visuals.override_text_color = Some(Color32::from_rgb(232, 238, 248));
         cc.egui_ctx.set_visuals(visuals);
 
+        let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
+        check_github_release(Arc::clone(&update_status));
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
             design: load_design(),
             autostart: get_autostart(),
             github_token_input: String::new(),
-            update_status: Arc::new(Mutex::new("Проверка ещё не выполнялась".to_owned())),
+            update_status,
             settings_status: String::new(),
+            last_update_check: Instant::now(),
         }
     }
 
@@ -295,7 +302,7 @@ impl DynamicIslandApp {
             ui.label(status);
         });
         if !self.settings_status.is_empty() { ui.label(&self.settings_status); }
-        ui.label("Проверка показывает опубликованный стабильный релиз. Загрузка и установка обновлений будут добавлены следующим этапом.");
+        ui.label("Проверка запускается при старте приложения и повторяется каждые 6 часов. Пока отображаются сведения о релизе; скачивание и установка обновлений будут добавлены следующим этапом.");
     }
 
     fn show_placeholder(&self, ui: &mut egui::Ui) {
@@ -442,6 +449,11 @@ impl DynamicIslandApp {
 impl eframe::App for DynamicIslandApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
+            if let Ok(mut status) = self.update_status.lock() { *status = "Автоматически проверяю GitHub…".to_owned(); }
+            check_github_release(Arc::clone(&self.update_status));
+            self.last_update_check = Instant::now();
+        }
 
         egui::Panel::top("top_bar")
             .frame(
