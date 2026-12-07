@@ -196,6 +196,14 @@ class AppBackend(QObject):
         if not self._screen_objects:
             return 60.0
         return float(self._screen_objects[self.islandScreenIndex].refreshRate() or 60.0)
+
+    @Slot(int, result=int)
+    def animationDuration(self, base_ms):
+        # Округляем длительность до целого числа кадров текущего монитора,
+        # сохраняя исходную длительность анимации максимально близкой.
+        rate = max(30.0, min(360.0, self.monitorRefreshRate))
+        frames = max(1, round(max(1, int(base_ms)) * rate / 1000.0))
+        return max(1, round(frames * 1000.0 / rate))
     @Property(str, notify=changed)
     def accentColor(self): return str(self._design.get("accent", "#4d9cff"))
     @Property(bool, notify=changed)
