@@ -1,5 +1,15 @@
 # История изменений — Dynamic Island RU
 
+## Rust prototype — 0.1.0-alpha.1 — 2026-12-07 (shader groundwork and CI fixes)
+
+- Fixed Rust compilation issues identified by the first Windows CI run: egui 0.38 uses unified `Panel` API (the old `SidePanel` and `TopBottomPanel` were removed); moved viewport-close commands outside the UI closure to avoid a borrow conflict.
+- Added the first standalone WGSL Liquid Glass shader source: rounded glass silhouette, gradient tint, edge highlight, subtle shimmer and configurable glow/opacity uniforms.
+- Documented the design-editor milestone and secure in-app update architecture.
+- The WGSL shader is not yet connected to the live island render pass; this is shader groundwork only.
+- Update distribution remains undecided because the source repository is private. No access token may be embedded in the application. Planned safety requirements: staged download, checksum + signature verification, helper-based Windows executable replacement, rollback and relaunch.
+- Build/runtime status must be taken from the new CI run; no successful build is claimed here.
+
+
 ## Rust prototype — 0.1.0-alpha.1 — 2026-12-07
 
 ### Создано в ветке `rust/wgpu-prototype`

@@ -199,6 +199,7 @@ impl DynamicIslandApp {
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
             }
 
+            let mut return_to_app = false;
             egui::CentralPanel::default()
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
                 .show(island_ctx, |ui| {
@@ -244,15 +245,7 @@ impl DynamicIslandApp {
                                                 .clicked()
                                             {
                                                 is_open.store(false, Ordering::SeqCst);
-                                                island_ctx.send_viewport_cmd(ViewportCommand::Close);
-                                                root_ctx.send_viewport_cmd_to(
-                                                    ViewportId::ROOT,
-                                                    ViewportCommand::Visible(true),
-                                                );
-                                                root_ctx.send_viewport_cmd_to(
-                                                    ViewportId::ROOT,
-                                                    ViewportCommand::Focus,
-                                                );
+                                                return_to_app = true;
                                             }
                                             ui.label(
                                                 egui::RichText::new(Local::now().format("%H:%M").to_string())
@@ -267,6 +260,12 @@ impl DynamicIslandApp {
                     });
                 });
 
+            if return_to_app {
+                island_ctx.send_viewport_cmd(ViewportCommand::Close);
+                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            }
+
             island_ctx.request_repaint_after(Duration::from_secs(1));
         });
     }
@@ -276,7 +275,7 @@ impl eframe::App for DynamicIslandApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        egui::TopBottomPanel::top("top_bar")
+        egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(11, 14, 20))
@@ -313,7 +312,7 @@ impl eframe::App for DynamicIslandApp {
                 });
             });
 
-        egui::SidePanel::left("navigation")
+        egui::Panel::left("navigation")
             .exact_width(220.0)
             .resizable(false)
             .frame(

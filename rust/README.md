@@ -23,7 +23,9 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - Return-to-application control; the main window is hidden while the island is active.
 - System clock in the app and floating island.
 
-This is only the first scaffold. Media controls, Windows media sessions, tray integration, global hotkeys, monitor selection, settings migration, and custom WGSL effects are not implemented yet.
+This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The egui shell remains the visible UI renderer.
+
+Media controls, Windows media sessions, tray integration, global hotkeys, monitor selection, persisted design controls and the updater UI are still under development.
 
 ## Build on Windows
 
@@ -49,3 +51,11 @@ The Rust prototype must not overwrite the Python app's `%APPDATA%\\DynamicIsland
 ## Verification
 
 No Windows build or GUI runtime test has been performed by this initial commit. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
+
+## Design editor
+
+Planned controls: theme, accent color, glass opacity, glow strength, corner radius and animation intensity. Changes will be previewed live and saved separately to `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`; the Python app's data file is never reused.
+
+## In-app updater
+
+The source repository is private, so a distributed client must not embed a GitHub personal-access token or any shared secret. The release channel must be selected before automatic downloads are enabled. The intended flow is: check a version manifest; show release notes and file size; download to staging; verify SHA-256 and publisher signature; ask a small external updater helper to replace the executable after the app exits; keep the previous binary for rollback; relaunch and confirm the new version. A versioned archive and manifest will support future sidecar assets.
