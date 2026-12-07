@@ -153,7 +153,7 @@ class AppBackend(QObject):
         try:
             import winreg
             run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_SET_VALUE) as key:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_SET_VALUE) as key:
                 if enabled:
                     winreg.SetValueEx(key, "DynamicIslandRU", 0, winreg.REG_SZ, self._autostart_command())
                 else:
