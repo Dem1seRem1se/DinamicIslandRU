@@ -22,6 +22,194 @@ const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 #[derive(Clone, Serialize, Deserialize)]
 struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MediaSnapshot {
+    has_session: bool,
+    title: String,
+    artist: String,
+    source_app: String,
+    is_playing: bool,
+    position_secs: u64,
+    duration_secs: u64,
+    status: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum MediaCommand {
+    TogglePlayPause,
+    Previous,
+    Next,
+}
+
+fn format_media_time(seconds: u64) -> String {
+    let minutes = seconds / 60;
+    let remaining_seconds = seconds % 60;
+    format!("{minutes:02}:{remaining_seconds:02}")
+}
+
+#[cfg(windows)]
+fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<MediaCommand>) {
+    let snapshot = Arc::new(Mutex::new(MediaSnapshot {
+        status: "Подключаюсь к системным медиасеансам Windows…".to_owned(),
+        ..Default::default()
+    }));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let shared = Arc::clone(&snapshot);
+
+    thread::spawn(move || {
+        use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+        let init_result = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        if let Err(error) = init_result.ok() {
+            if let Ok(mut state) = shared.lock() {
+                state.status = format!("Не удалось инициализировать Windows Runtime: {error}");
+            }
+            return;
+        }
+
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_time().build() {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                if let Ok(mut state) = shared.lock() {
+                    state.status = format!("Не удалось запустить медиаслужбу: {error}");
+                }
+                unsafe { RoUninitialize() };
+                return;
+            }
+        };
+
+        runtime.block_on(async move {
+            use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+            let mut manager = None;
+
+            loop {
+                while let Ok(command) = receiver.try_recv() {
+                    if let Some(current_manager) = manager.as_ref() {
+                        if let Ok(session) = current_manager.GetCurrentSession() {
+                            let command_result = match command {
+                                MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync().and_then(|op| Ok(op)),
+                                MediaCommand::Previous => session.TrySkipPreviousAsync().and_then(|op| Ok(op)),
+                                MediaCommand::Next => session.TrySkipNextAsync().and_then(|op| Ok(op)),
+                            };
+                            match command_result {
+                                Ok(operation) => {
+                                    match operation.await {
+                                        Ok(true) => {}
+                                        Ok(false) => {
+                                            if let Ok(mut state) = shared.lock() {
+                                                state.status = "Плеер не принял команду управления".to_owned();
+                                            }
+                                        }
+                                        Err(error) => {
+                                            if let Ok(mut state) = shared.lock() {
+                                                state.status = format!("Ошибка команды плееру: {error}");
+                                            }
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    if let Ok(mut state) = shared.lock() {
+                                        state.status = format!("Не удалось отправить команду: {error}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if manager.is_none() {
+                    match GlobalSystemMediaTransportControlsSessionManager::RequestAsync() {
+                        Ok(operation) => match operation.await {
+                            Ok(value) => manager = Some(value),
+                            Err(error) => {
+                                if let Ok(mut state) = shared.lock() {
+                                    state.status = format!("Windows Media Sessions недоступны: {error}");
+                                }
+                            }
+                        },
+                        Err(error) => {
+                            if let Ok(mut state) = shared.lock() {
+                                state.status = format!("Не удалось запросить медиасеансы: {error}");
+                            }
+                        }
+                    }
+                }
+
+                if let Some(current_manager) = manager.as_ref() {
+                    match current_manager.GetCurrentSession() {
+                        Ok(session) => {
+                            let mut next = MediaSnapshot {
+                                has_session: true,
+                                title: "Загрузка названия…".to_owned(),
+                                artist: String::new(),
+                                source_app: session.SourceAppUserModelId().map(|value| value.to_string()).unwrap_or_default(),
+                                is_playing: false,
+                                position_secs: 0,
+                                duration_secs: 0,
+                                status: "Подключено к системному медиасеансу".to_owned(),
+                            };
+
+                            if let Ok(properties) = session.TryGetMediaPropertiesAsync() {
+                                if let Ok(properties) = properties.await {
+                                    next.title = properties.Title().map(|value| value.to_string()).unwrap_or_default();
+                                    next.artist = properties.Artist().map(|value| value.to_string()).unwrap_or_default();
+                                }
+                            }
+                            if next.title.trim().is_empty() {
+                                next.title = "Без названия".to_owned();
+                            }
+                            if let Ok(info) = session.GetPlaybackInfo() {
+                                if let Ok(status) = info.PlaybackStatus() {
+                                    next.is_playing = status == windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+                                }
+                            }
+                            if let Ok(timeline) = session.GetTimelineProperties() {
+                                let start = timeline.StartTime().map(|value| value.Duration).unwrap_or(0);
+                                let end = timeline.EndTime().map(|value| value.Duration).unwrap_or(0);
+                                let position = timeline.Position().map(|value| value.Duration).unwrap_or(start);
+                                const TICKS_PER_SECOND: i64 = 10_000_000;
+                                next.duration_secs = ((end - start).max(0) / TICKS_PER_SECOND) as u64;
+                                next.position_secs = ((position - start).max(0) / TICKS_PER_SECOND) as u64;
+                                if next.duration_secs > 0 {
+                                    next.position_secs = next.position_secs.min(next.duration_secs);
+                                }
+                            }
+                            if let Ok(mut state) = shared.lock() {
+                                *state = next;
+                            }
+                        }
+                        Err(_) => {
+                            if let Ok(mut state) = shared.lock() {
+                                *state = MediaSnapshot {
+                                    status: "Ожидаю воспроизведения в совместимом приложении".to_owned(),
+                                    ..Default::default()
+                                };
+                            }
+                        }
+                    }
+                }
+
+                tokio::time::sleep(Duration::from_millis(900)).await;
+            }
+        });
+
+        unsafe { RoUninitialize() };
+    });
+
+    (snapshot, sender)
+}
+
+#[cfg(not(windows))]
+fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<MediaCommand>) {
+    let (sender, _receiver) = std::sync::mpsc::channel();
+    (
+        Arc::new(Mutex::new(MediaSnapshot {
+            status: "Системное управление музыкой доступно только в Windows 10 1809 и новее".to_owned(),
+            ..Default::default()
+        })),
+        sender,
+    )
+}
 impl Default for DesignSettings {
     fn default() -> Self { Self { accent: [77, 156, 255], opacity: 0.94, glow: 0.55, radius: 0.34 } }
 }
@@ -186,6 +374,8 @@ struct DynamicIslandApp {
     focus_running: bool,
     focus_last_tick: Instant,
     focus_status: String,
+    media_snapshot: Arc<Mutex<MediaSnapshot>>,
+    media_commands: std::sync::mpsc::Sender<MediaCommand>,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -205,6 +395,7 @@ impl DynamicIslandApp {
         check_github_release(Arc::clone(&update_status));
         let data = load_app_data();
         let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
+        let (media_snapshot, media_commands) = start_media_service();
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
@@ -217,6 +408,8 @@ impl DynamicIslandApp {
             focus_running: false,
             focus_last_tick: Instant::now(),
             focus_status: "Настройте длительность и начните рабочую сессию".to_owned(),
+            media_snapshot,
+            media_commands,
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -608,6 +801,70 @@ impl DynamicIslandApp {
         ui.label("Подсказка: таймер продолжает отсчёт при переходе в другие разделы. При закрытии приложения текущая сессия завершается.");
     }
 
+    fn show_music(&mut self, ui: &mut egui::Ui) {
+        let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        ui.heading("Музыка");
+        ui.label(
+            egui::RichText::new("Управление системным медиасеансом Windows · совместимые плееры и браузеры")
+                .color(Color32::from_rgb(145, 162, 186)),
+        );
+        ui.add_space(18.0);
+
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_width(500.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("♫").size(42.0).color(Color32::from_rgb(77, 156, 255)));
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(if media.has_session { &media.title } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
+                    ui.label(
+                        egui::RichText::new(if media.has_session && !media.artist.is_empty() {
+                            media.artist.as_str()
+                        } else if media.has_session {
+                            media.source_app.as_str()
+                        } else {
+                            "Запустите музыку в совместимом приложении"
+                        })
+                        .color(Color32::from_rgb(145, 162, 186)),
+                    );
+                });
+            });
+            ui.add_space(14.0);
+
+            let progress = if media.duration_secs > 0 {
+                media.position_secs as f32 / media.duration_secs as f32
+            } else {
+                0.0
+            };
+            ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(460.0));
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(format_media_time(media.position_secs)).size(11.0).color(Color32::from_rgb(145, 162, 186)));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    let remaining = media.duration_secs.saturating_sub(media.position_secs);
+                    ui.label(egui::RichText::new(format!("-{}", format_media_time(remaining))).size(11.0).color(Color32::from_rgb(145, 162, 186)));
+                });
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(media.has_session, |ui| {
+                    if ui.button("⏮ Предыдущий").clicked() {
+                        let _ = self.media_commands.send(MediaCommand::Previous);
+                    }
+                    if ui.button(if media.is_playing { "⏸ Пауза" } else { "▶ Воспроизвести" }).clicked() {
+                        let _ = self.media_commands.send(MediaCommand::TogglePlayPause);
+                    }
+                    if ui.button("Следующий ⏭").clicked() {
+                        let _ = self.media_commands.send(MediaCommand::Next);
+                    }
+                });
+            });
+        });
+
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new(&media.status).size(12.0).color(Color32::from_rgb(126, 190, 156)));
+        ui.add_space(8.0);
+        ui.label("Примечание: доступность названия, исполнителя и длительности зависит от того, какие сведения передаёт сам плеер в Windows.");
+    }
+
     fn show_placeholder(&self, ui: &mut egui::Ui) {
         ui.heading(self.active_page.as_str());
         ui.add_space(12.0);
@@ -627,11 +884,13 @@ impl DynamicIslandApp {
         let is_open = Arc::clone(&self.island_open);
         let root_ctx = ctx.clone();
         let design = self.design.clone();
+        let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        let media_commands = self.media_commands.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
-            .with_inner_size([440.0, 104.0])
-            .with_min_inner_size([360.0, 88.0])
+            .with_inner_size([500.0, 142.0])
+            .with_min_inner_size([420.0, 128.0])
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(true)
@@ -685,55 +944,73 @@ impl DynamicIslandApp {
                         Stroke::new(1.0, Color32::from_white_alpha(90)),
                     );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
-                        ui.add_space(8.0);
+                        ui.add_space(5.0);
                         egui::Frame::default()
-                             .fill(Color32::TRANSPARENT)
+                            .fill(Color32::TRANSPARENT)
                             .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same((design.radius * 100.0).clamp(8.0, 48.0) as u8))
-                            .inner_margin(egui::Margin::symmetric(18, 10))
+                            .inner_margin(egui::Margin::symmetric(16, 5))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("●")
-                                            .color(Color32::from_rgb(83, 218, 164))
-                                            .size(12.0),
-                                    );
+                                    ui.label(egui::RichText::new("♫").size(20.0).color(accent));
                                     ui.vertical(|ui| {
                                         ui.label(
-                                            egui::RichText::new("Dynamic Island RU")
+                                            egui::RichText::new(if media.has_session { &media.title } else { "Dynamic Island RU" })
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(Color32::WHITE)
+                                                .size(13.0),
                                         );
                                         ui.label(
-                                            egui::RichText::new("Rust · WGPU prototype")
-                                                .size(10.0)
-                                                .color(Color32::from_rgb(145, 160, 182)),
+                                            egui::RichText::new(if media.has_session && !media.artist.is_empty() {
+                                                media.artist.as_str()
+                                            } else if media.has_session {
+                                                media.source_app.as_str()
+                                            } else {
+                                                "Ожидание музыки"
+                                            })
+                                            .size(10.0)
+                                            .color(Color32::from_rgb(145, 160, 182)),
                                         );
                                     });
-                                    ui.with_layout(
-                                        Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if ui
-                                                .button(
-                                                    egui::RichText::new("↩")
-                                                        .size(18.0)
-                                                        .color(Color32::WHITE),
-                                                )
-                                                .on_hover_text("Вернуться в приложение")
-                                                .clicked()
-                                            {
-                                                is_open.store(false, Ordering::SeqCst);
-                                                return_to_app = true;
-                                            }
-                                            ui.label(
-                                                egui::RichText::new(Local::now().format("%H:%M").to_string())
-                                                    .size(17.0)
-                                                    .strong()
-                                                    .color(Color32::WHITE),
-                                            );
-                                        },
-                                    );
+                                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.button(egui::RichText::new("↩").size(17.0).color(Color32::WHITE))
+                                            .on_hover_text("Вернуться в приложение").clicked()
+                                        {
+                                            is_open.store(false, Ordering::SeqCst);
+                                            return_to_app = true;
+                                        }
+                                        ui.label(
+                                            egui::RichText::new(Local::now().format("%H:%M").to_string())
+                                                .size(16.0).strong().color(Color32::WHITE),
+                                        );
+                                    });
                                 });
+                                if media.has_session {
+                                    ui.add_space(3.0);
+                                    ui.horizontal(|ui| {
+                                        let progress = if media.duration_secs > 0 {
+                                            media.position_secs as f32 / media.duration_secs as f32
+                                        } else { 0.0 };
+                                        ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(170.0));
+                                        ui.label(egui::RichText::new(format!(
+                                            "{} / {}",
+                                            format_media_time(media.position_secs),
+                                            format_media_time(media.duration_secs)
+                                        )).size(9.0).color(Color32::from_rgb(145, 160, 182)));
+                                        if ui.small_button("⏮").on_hover_text("Предыдущий трек").clicked() {
+                                            let _ = media_commands.send(MediaCommand::Previous);
+                                        }
+                                        if ui.small_button(if media.is_playing { "⏸" } else { "▶" })
+                                            .on_hover_text(if media.is_playing { "Пауза" } else { "Воспроизвести" }).clicked()
+                                        {
+                                            let _ = media_commands.send(MediaCommand::TogglePlayPause);
+                                        }
+                                        if ui.small_button("⏭").on_hover_text("Следующий трек").clicked() {
+                                            let _ = media_commands.send(MediaCommand::Next);
+                                        }
+                                    });
+                                } else {
+                                    ui.label(egui::RichText::new(&media.status).size(9.0).color(Color32::from_rgb(145, 160, 182)));
+                                }
                             });
                     });
                 });
@@ -832,6 +1109,8 @@ impl eframe::App for DynamicIslandApp {
                     self.show_notes(ui);
                 } else if self.active_page == "Фокус" {
                     self.show_focus(ui);
+                } else if self.active_page == "Музыка" {
+                    self.show_music(ui);
                 } else if self.active_page == "Настройки" {
                     self.show_settings(ui);
                 } else {
@@ -840,8 +1119,9 @@ impl eframe::App for DynamicIslandApp {
             });
 
         self.show_island_viewport(&ctx);
-        ctx.request_repaint_after(if self.focus_running {
-            Duration::from_millis(200)
+        let media_active = self.media_snapshot.lock().map(|state| state.has_session).unwrap_or(false);
+        ctx.request_repaint_after(if self.focus_running || media_active {
+            Duration::from_millis(500)
         } else {
             Duration::from_secs(1)
         });
@@ -968,6 +1248,21 @@ mod app_data_tests {
         assert_eq!(format_duration(0), "00:00");
         assert_eq!(format_duration(65), "01:05");
         assert_eq!(format_duration(3600), "60:00");
+    }
+
+    #[test]
+    fn media_time_formats_minutes_and_seconds() {
+        assert_eq!(format_media_time(0), "00:00");
+        assert_eq!(format_media_time(125), "02:05");
+        assert_eq!(format_media_time(3661), "61:01");
+    }
+
+    #[test]
+    fn empty_media_snapshot_has_no_active_session() {
+        let snapshot = MediaSnapshot::default();
+        assert!(!snapshot.has_session);
+        assert!(!snapshot.is_playing);
+        assert_eq!(snapshot.duration_secs, 0);
     }
 }
 
