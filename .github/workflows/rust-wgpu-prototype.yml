@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest branch build active; older commits are superseded.
+concurrency:
+  group: rust-wgpu-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-build:
     name: Check and build Windows x64
