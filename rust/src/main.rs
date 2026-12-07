@@ -43,10 +43,10 @@ fn save_design(s: &DesignSettings) -> Result<(), String> {
 #[cfg(windows)]
 fn set_autostart(enabled: bool) -> Result<(), String> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\\Microsoft\\Windows\\CurrentVersion\\Run").map_err(|e| e.to_string())?;
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run").map_err(|e| e.to_string())?;
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        key.set_value("DynamicIslandRU-Rust", &format!("\\\"{}\\\"", exe.display())).map_err(|e| e.to_string())
+        key.set_value("DynamicIslandRU-Rust", &format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
     } else {
         match key.delete_value("DynamicIslandRU-Rust") { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
     }
@@ -56,7 +56,7 @@ fn set_autostart(_: bool) -> Result<(), String> { Err("Доступно толь
 #[cfg(windows)]
 fn get_autostart() -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-    RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
         .and_then(|k| k.get_value::<String, _>("DynamicIslandRU-Rust")).is_ok()
 }
 #[cfg(not(windows))]
