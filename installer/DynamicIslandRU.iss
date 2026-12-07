@@ -28,7 +28,7 @@ VersionInfoVersion=0.1.0.11
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=Установщик Dynamic Island RU
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion={#MyAppVersion}
+VersionInfoProductVersion=0.1.0.11
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
