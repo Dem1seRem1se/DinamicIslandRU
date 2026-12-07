@@ -466,6 +466,7 @@ struct DynamicIslandApp {
     selected_media_index: usize,
     media_selection_pending: bool,
     seek_target_secs: u64,
+    seek_track_key: String,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -503,6 +504,7 @@ impl DynamicIslandApp {
             selected_media_index: 0,
             media_selection_pending: false,
             seek_target_secs: 0,
+            seek_track_key: String::new(),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -910,6 +912,11 @@ impl DynamicIslandApp {
             self.selected_media_index = media.selected_session_index;
         }
         let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
+        let track_key = format!("{}|{}", selected.source_app, selected.title);
+        if self.seek_track_key != track_key {
+            self.seek_target_secs = selected.position_secs;
+            self.seek_track_key = track_key;
+        }
 
         ui.heading("Музыка");
         ui.label(
