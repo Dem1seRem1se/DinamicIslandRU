@@ -411,15 +411,12 @@ impl DynamicIslandApp {
                         if ui.checkbox(&mut task.completed, "").changed() {
                             changed = true;
                         }
-                        ui.label(
-                            egui::RichText::new(&task.title)
-                                .color(if task.completed {
-                                    Color32::from_rgb(126, 145, 171)
-                                } else {
-                                    Color32::from_rgb(232, 238, 248)
-                                })
-                                .strikethrough(task.completed),
-                        );
+                        let task_text = egui::RichText::new(&task.title).color(if task.completed {
+                            Color32::from_rgb(126, 145, 171)
+                        } else {
+                            Color32::from_rgb(232, 238, 248)
+                        });
+                        ui.label(if task.completed { task_text.strikethrough() } else { task_text });
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button("Удалить").clicked() {
                                 remove_index = Some(index);
