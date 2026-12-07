@@ -174,8 +174,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                                     if size > 0 && size <= 5 * 1024 * 1024 {
                                                         if let Ok(input_stream) = stream.GetInputStreamAt(0) {
                                                             if let Ok(reader) = windows::Storage::Streams::DataReader::CreateDataReader(&input_stream) {
-                                                                if let Ok(loaded) = reader.LoadAsync(size as u32).and_then(|op| Ok(op)) {
-                                                                    if let Ok(read_count) = loaded.await {
+                                                                if let Ok(load_operation) = reader.LoadAsync(size as u32) {
+                                                                    if let Ok(read_count) = load_operation.await {
                                                                         let mut bytes = vec![0u8; read_count as usize];
                                                                         if reader.ReadBytes(&mut bytes).is_ok() && !bytes.is_empty() {
                                                                             info.artwork = Some(bytes);
