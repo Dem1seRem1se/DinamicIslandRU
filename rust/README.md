@@ -59,3 +59,12 @@ Planned controls: theme, accent color, glass opacity, glow strength, corner radi
 ## In-app updater
 
 The source repository is private, so a distributed client must not embed a GitHub personal-access token or any shared secret. The release channel must be selected before automatic downloads are enabled. The intended flow is: check a version manifest; show release notes and file size; download to staging; verify SHA-256 and publisher signature; ask a small external updater helper to replace the executable after the app exits; keep the previous binary for rollback; relaunch and confirm the new version. A versioned archive and manifest will support future sidecar assets.
+
+
+## Windows startup and GitHub release checks
+
+The Settings page can register/unregister the current executable in the current user's Windows Run key. It does not require administrator privileges.
+
+GitHub release checks query the latest stable release for the configured repository. For a private repository, enter a fine-grained personal access token with read-only Contents access. The token is stored in Windows Credential Manager and is never written to the app's JSON settings. For a public repository no token is required.
+
+This milestone checks and displays release metadata only. It does not yet download, verify, replace or install an update. Alpha/prerelease tags are not returned by the GitHub `releases/latest` endpoint.
