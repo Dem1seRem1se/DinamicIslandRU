@@ -89,7 +89,16 @@ fn check_github_release(status: Arc<Mutex<String>>) {
             let name = release["name"].as_str().unwrap_or(tag);
             let url = release["html_url"].as_str().unwrap_or("https://github.com");
             let prerelease = release["prerelease"].as_bool().unwrap_or(false);
-            Ok(format!("Последняя опубликованная сборка: {tag} · {} · {url}", if prerelease { "предварительная" } else { name }))
+            let comparison = match (
+                semver::Version::parse(APP_VERSION),
+                semver::Version::parse(tag.trim_start_matches('v')),
+            ) {
+                (Ok(current), Ok(latest)) if latest > current => format!("ДОСТУПНО ОБНОВЛЕНИЕ: {tag}"),
+                (Ok(current), Ok(latest)) if latest == current => format!("Установлена последняя версия ({APP_VERSION})"),
+                (Ok(_), Ok(_)) => format!("Текущая версия новее опубликованной ({tag})"),
+                _ => format!("Найден релиз {tag}; сравнение версий недоступно"),
+            };
+            Ok(format!("{comparison} · {} · {name} · {url}", if prerelease { "предварительная сборка" } else { "релиз" }))
         })();
         if let Ok(mut state) = status.lock() { *state = result.unwrap_or_else(|e| e); }
     });
@@ -599,7 +608,7 @@ mod shader_tests {
     fn liquid_glass_wgsl_parses_and_validates() {
         let source = include_str!("shaders/island_glass.wgsl");
         let module = naga::front::wgsl::parse_str(source)
-            .unwrap_or_else(|error| panic!("WGSL parse error: {}", error.emit_to_string(source)));
+            .unwrap_or_else(|error| panic!("WGSL parse error: {error:?}"));
         let mut validator = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),
