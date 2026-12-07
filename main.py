@@ -12,7 +12,7 @@ try:
 except Exception:
     psutil = None
 
-APP_VERSION = "0.1.1 Beta"
+APP_VERSION = "0.1.0 Beta Fixed 2"
 APP_DIR = Path(os.getenv("APPDATA", str(Path.home()))) / "DynamicIslandRU"
 DATA_FILE = APP_DIR / "data.json"
 
@@ -398,8 +398,8 @@ class AppBackend(QObject):
         if not QSystemTrayIcon.isSystemTrayAvailable(): return
         self._tray=QSystemTrayIcon(QIcon(str(Path(__file__).resolve().parent/"assets"/"Dynamic_Island_RU.ico")))
         menu=QMenu(); show=QAction("Показать Dynamic Island RU",menu); show.triggered.connect(lambda:self.visibilityRequested.emit(True)); menu.addAction(show)
-        menu.addSeparator(); quit_action=QAction("Выход",menu); quit_action.triggered.connect(QApplication.instance().quit); menu.addAction(quit_action)
-        self._tray.setContextMenu(menu); self._tray.setToolTip("Dynamic Island RU 0.1.1 Beta"); self._tray.activated.connect(lambda reason:self.visibilityRequested.emit(True) if reason in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick) else None); self._tray.show()
+        menu.addSeparator(); quit_action=QAction("Выход",menu); quit_action.triggered.connect(self.exitApplication); menu.addAction(quit_action)
+        self._tray.setContextMenu(menu); self._tray.setToolTip(f"Dynamic Island RU {APP_VERSION}"); self._tray.activated.connect(lambda reason:self.visibilityRequested.emit(True) if reason in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick) else None); self._tray.show()
 
     @Slot()
     def hideToTray(self):
