@@ -341,11 +341,44 @@ impl DynamicIslandApp {
             egui::CentralPanel::default()
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
                 .show(island_ctx, |ui| {
+                    let glass_rect = ui.available_rect_before_wrap().shrink2(Vec2::new(8.0, 5.0));
+                    let painter = ui.painter();
+                    let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
+                    let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
+                    for layer in (1..=5).rev() {
+                        let spread = layer as f32 * 2.0;
+                        let alpha = (design.glow * 18.0 / layer as f32).clamp(0.0, 30.0) as u8;
+                        painter.rect_filled(
+                            glass_rect.expand(spread),
+                            CornerRadius::same(radius.saturating_add(spread as u8)),
+                            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha),
+                        );
+                    }
+                    painter.rect_filled(
+                        glass_rect,
+                        CornerRadius::same(radius),
+                        Color32::from_rgba_unmultiplied(7, 10, 17, (design.opacity * 248.0) as u8),
+                    );
+                    painter.rect_filled(
+                        glass_rect.shrink(2.0),
+                        CornerRadius::same(radius.saturating_sub(2)),
+                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16),
+                    );
+                    painter.rect_stroke(
+                        glass_rect,
+                        CornerRadius::same(radius),
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 145)),
+                        StrokeKind::Inside,
+                    );
+                    painter.line_segment(
+                        [Pos2::new(glass_rect.left() + 34.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 34.0, glass_rect.top() + 1.0)],
+                        Stroke::new(1.0, Color32::from_white_alpha(90)),
+                    );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
                         ui.add_space(8.0);
                         egui::Frame::default()
-                             .fill(Color32::from_rgba_unmultiplied(5, 7, 11, (design.opacity * 255.0) as u8))
-                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(design.accent[0], design.accent[1], design.accent[2], (design.glow * 100.0) as u8)))
+                             .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
                             .corner_radius(CornerRadius::same((design.radius * 100.0).clamp(8.0, 48.0) as u8))
                             .inner_margin(egui::Margin::symmetric(18, 10))
                             .show(ui, |ui| {
