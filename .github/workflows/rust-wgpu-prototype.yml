@@ -40,6 +40,9 @@ jobs:
       - name: Check project
         run: cargo check
 
+      - name: Validate WGSL and run tests
+        run: cargo test
+
       - name: Build release
         run: cargo build --release
 
