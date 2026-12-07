@@ -1,0 +1,47 @@
+name: Rust WGPU Prototype
+
+on:
+  push:
+    branches:
+      - rust/wgpu-prototype
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-wgpu-prototype.yml"
+  pull_request:
+    branches:
+      - rust/wgpu-prototype
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-wgpu-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    name: Check and build Windows x64
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check project
+        run: cargo check
+
+      - name: Build release
+        run: cargo build --release
