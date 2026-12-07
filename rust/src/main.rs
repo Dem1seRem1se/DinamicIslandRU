@@ -158,6 +158,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 if let Ok(properties) = operation.await {
                                     info.title = properties.Title()
                                         .map(|value| value.to_string_lossy())
+                                        .ok()
                                         .filter(|value| !value.trim().is_empty())
                                         .unwrap_or_else(|| "Без названия".to_owned());
                                     info.artist = properties.Artist()
