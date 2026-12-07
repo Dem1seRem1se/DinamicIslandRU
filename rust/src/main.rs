@@ -91,7 +91,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
 
         runtime.block_on(async move {
             use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
-            let mut manager = None;
+            let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
 
             loop {
                 while let Ok(command) = receiver.try_recv() {
