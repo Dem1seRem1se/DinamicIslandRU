@@ -23,7 +23,7 @@ The WGPU renderer is selected explicitly. eframe is used as the integration laye
 - Return-to-application control; the main window is hidden while the island is active.
 - System clock in the app and floating island.
 
-This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The egui shell remains the visible UI renderer.
+This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
 
 Media controls, Windows media sessions, tray integration, global hotkeys, monitor selection, persisted design controls and the updater UI are still under development.
 
