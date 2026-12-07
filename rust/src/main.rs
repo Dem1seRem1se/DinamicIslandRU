@@ -578,3 +578,19 @@ fn info_card(ui: &mut egui::Ui, title: &str, value: &str) {
             ui.label(egui::RichText::new(value).strong().color(Color32::WHITE));
         });
 }
+
+
+#[cfg(test)]
+mod shader_tests {
+    #[test]
+    fn liquid_glass_wgsl_parses_and_validates() {
+        let source = include_str!("shaders/island_glass.wgsl");
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|error| panic!("WGSL parse error: {}", error.emit_to_string(source)));
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        validator.validate(&module).expect("Liquid Glass shader validation failed");
+    }
+}
