@@ -1,8 +1,8 @@
-DYNAMIC ISLAND RU 0.1.0 BETA FIXED 11 — WINDOWS / PySide6 + QML
+DYNAMIC ISLAND RU 0.2.0 — WINDOWS / PySide6 + QML
 
 FOR TESTERS — INSTALLER
 The developer provides one file:
-DynamicIslandRU-0.1.0-Beta-Fixed-11-Setup.exe
+DynamicIslandRU-0.2.0-Setup.exe
 
 1. Run the Setup.exe file.
 2. Follow the Russian installation wizard.
@@ -22,7 +22,7 @@ FOR THE DEVELOPER — BUILD THE INSTALLER
 3. Run setup_and_build.bat once to create .venv and install dependencies.
 4. Run build_installer.bat.
 5. The resulting installer is:
-   dist-installer\DynamicIslandRU-0.1.0-Beta-Fixed-11-Setup.exe
+   dist-installer\DynamicIslandRU-0.2.0-Setup.exe
 
 The build script compiles the app with PyInstaller in onedir mode and then wraps the complete dist\DynamicIslandRU folder into a single Inno Setup installer. Do not send only DynamicIslandRU.exe from the dist folder.
 
@@ -47,8 +47,10 @@ DEVELOPMENT DOCUMENTATION
 
 LIMITATIONS AND TESTING
 - The calendar page is currently a placeholder.
+- The expanded island shows system time and media elapsed/remaining time; the compact island shows only the system clock.
+- The island can be switched between the main app and its own window, and assigned to a monitor.
 - Windows-only integrations (WinRT media sessions, system tray, global hotkeys, fullscreen detection and GPU telemetry) require runtime testing on Windows 10/11.
 - GPU telemetry currently uses NVIDIA nvidia-smi; AMD/Intel telemetry is not implemented.
-- Fixed 11 source-level checks are documented in CHANGELOG.md. The installer itself, packaged runtime, upgrade and uninstall behavior must be tested on Windows before broad distribution.
+- 0.2.0 source-level checks are documented in CHANGELOG.md. The installer itself, packaged runtime, upgrade and uninstall behavior must be tested on Windows before broad distribution.
 
 This is a Beta development build.
