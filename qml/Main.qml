@@ -46,10 +46,10 @@ ApplicationWindow {
                 id: scroll
                 running: mq.marquee && mq.overflowing && mq.visible; loops: Animation.Infinite
                 onStopped: label.x = 0
-                PauseAnimation { duration: 1500 }
-                NumberAnimation { to: -(label.implicitWidth - mq.width); duration: Math.max(1500, (label.implicitWidth - mq.width) * 35) }
-                PauseAnimation { duration: 1500 }
-                NumberAnimation { to: 0; duration: 400 }
+                PauseAnimation { duration: backend.animationDuration(1500) }
+                NumberAnimation { to: -(label.implicitWidth - mq.width); duration: backend.animationDuration(Math.max(1500, Math.round((label.implicitWidth - mq.width) * 35))) }
+                PauseAnimation { duration: backend.animationDuration(1500) }
+                NumberAnimation { to: 0; duration: backend.animationDuration(400) }
             }
         }
     }
@@ -357,9 +357,9 @@ ApplicationWindow {
         visible: backend.displayMode === "island" && backend.islandVisible; flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
         color: "transparent"; title: "Dynamic Island RU"
         Component.onCompleted: backend.attachIslandWindow(island)
-        Behavior on width { NumberAnimation { duration: backend.animationsEnabled ? 260 : 0; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: backend.animationsEnabled ? 260 : 0; easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? 180 : 0 } }
+        Behavior on width { NumberAnimation { duration: backend.animationsEnabled ? backend.animationDuration(260) : 0; easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: backend.animationsEnabled ? backend.animationDuration(260) : 0; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? backend.animationDuration(180) : 0 } }
 
         Rectangle { id: islandBody; anchors.fill: parent; radius: Math.min(30, backend.islandHeight / 2 + (island.expanded ? 6 : 0)); color: "#090c12"
 
@@ -413,7 +413,7 @@ ApplicationWindow {
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                 anchors.top: islandTopRow.bottom; anchors.leftMargin: 18; anchors.rightMargin: 18; anchors.bottomMargin: 10
                 opacity: island.expanded ? 1 : 0; visible: opacity > 0.01
-                Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? 200 : 0 } }
+                Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? backend.animationDuration(200) : 0 } }
                 ColumnLayout { anchors.fill: parent; spacing: 4
                     Label { Layout.fillWidth: true; text: backend.trackApp !== "" ? ((backend.trackArtist || "Исполнитель не указан") + "  ·  " + backend.trackApp) : backend.mediaStatus; color: "#c8d3e2"; font.pixelSize: 11; elide: Text.ElideRight }
                     RowLayout { Layout.fillWidth: true; spacing: 6
