@@ -312,7 +312,6 @@ ApplicationWindow {
                                         { key: "show_title", text: "Показывать название трека" },
                                         { key: "show_artist", text: "Показывать исполнителя рядом с названием" },
                                         { key: "title_marquee", text: "Бегущая строка для длинных названий" },
-                                        { key: "show_timer", text: "Показывать рабочий таймер" },
                                         { key: "show_metrics", text: "Показывать загрузку процессора и памяти" },
                                         { key: "show_gpu", text: "Добавить загрузку видеокарты к метрикам" },
                                         { key: "dynamic_colors", text: "Подбирать цвета острова под его фон" }
@@ -381,7 +380,19 @@ ApplicationWindow {
                 Rectangle { anchors.fill: parent; radius: islandBody.radius; color: "black" }
             }
 
-            DragHandler { target: island; acceptedButtons: Qt.LeftButton }
+            DragHandler {
+                target: null
+                acceptedButtons: Qt.LeftButton
+                property point previousTranslation: Qt.point(0, 0)
+                onActiveChanged: previousTranslation = Qt.point(0, 0)
+                onTranslationChanged: {
+                    const dx = translation.x - previousTranslation.x
+                    const dy = translation.y - previousTranslation.y
+                    island.x += dx
+                    island.y += dy
+                    previousTranslation = translation
+                }
+            }
             HoverHandler { id: islandHover; onHoveredChanged: hoverDelay.restart() }
             Timer { id: hoverDelay; interval: islandHover.hovered ? 120 : 450; onTriggered: backend.setIslandHover(islandHover.hovered) }
             TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: backend.toggleIslandExpanded() }
