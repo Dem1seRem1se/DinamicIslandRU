@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use chrono::Local;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Id, Layout, Pos2, Rect, Sense, Stroke,
+    self, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Sense, Stroke,
     StrokeKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
 };
 
@@ -96,7 +96,7 @@ impl DynamicIslandApp {
                     } else {
                         Stroke::NONE
                     })
-                    .corner_radius(12.0),
+                    .corner_radius(CornerRadius::same(12)),
                 );
 
                 if response.clicked() {
@@ -121,7 +121,7 @@ impl DynamicIslandApp {
         egui::Frame::default()
             .fill(Color32::from_rgb(20, 27, 39))
             .stroke(Stroke::new(1.0, Color32::from_rgb(42, 55, 74)))
-            .corner_radius(18.0)
+            .corner_radius(CornerRadius::same(18))
             .inner_margin(22.0)
             .show(ui, |ui| {
                 ui.label(
@@ -396,7 +396,7 @@ fn info_card(ui: &mut egui::Ui, title: &str, value: &str) {
     egui::Frame::default()
         .fill(Color32::from_rgb(20, 27, 39))
         .stroke(Stroke::new(1.0, Color32::from_rgb(42, 55, 74)))
-        .corner_radius(14.0)
+        .corner_radius(CornerRadius::same(14))
         .inner_margin(16.0)
         .show(ui, |ui| {
             ui.set_min_width(170.0);
