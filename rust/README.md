@@ -9,7 +9,7 @@
 - Rust 2024
 - `eframe 0.38` as the native application shell
 - `egui 0.38` for UI
-- `egui-wgpu / wgpu 30` for GPU rendering
+- `egui-wgpu / wgpu 30` for GPU rendering (kept aligned with eframe 0.38)
 - `winit 0.30` through eframe for native windows and input
 - `chrono` for local system time
 
@@ -91,3 +91,10 @@ The app checks for releases at startup and every six hours while running, and al
 ## Windows media integration
 
 The Music page and floating island use the Windows Global System Media Transport Controls session manager (Windows 10 version 1809 or newer). The worker runs outside the UI thread, reads the current session metadata/playback state/timeline and sends play-pause, previous and next commands. Data availability and supported commands depend on the active player exposing a Windows media session. Album artwork is retrieved from the GSMTC thumbnail stream when the player provides it; providers without artwork retain the fallback music-note icon. The session selector enumerates available GSMTC sessions and keeps commands targeted at the selected session. Seeking uses the selected session's reported timeline and clamps requests to its duration; live behavior still depends on player support.
+
+
+## Обновление зависимостей — 2026-12-07
+
+- Обновлены `keyring` до 4.2.0 (режим совместимого API `v1`), `reqwest` до 0.13.5 (TLS feature `rustls`), `windows` до 0.101.0 и `winreg` до 0.56.
+- `wgpu` и `naga` оставлены на 30.x: `eframe 0.38.0` использует `egui-wgpu 0.38.0` и `wgpu 30.x`; отдельное обновление на 31.x создало бы несовпадающие поколения графического API. Версии будут повышены вместе с обновлением eframe.
+- Версия приложения остаётся `0.1.0-alpha.1`.
