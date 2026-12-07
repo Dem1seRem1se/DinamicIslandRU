@@ -50,7 +50,7 @@ fn create_system_tray(ctx: &egui::Context) -> (Option<tray_icon::TrayIcon>, std:
     let _ = menu.append(&exit);
 
     let repaint_ctx = ctx.clone();
-    MenuEvent::set_event_handler(Some(move |event| {
+    MenuEvent::set_event_handler(Some(move |event: tray_icon::menu::MenuEvent| {
         let action = if event.id == open_app_id {
             Some(TrayAction::OpenApp)
         } else if event.id == open_island_id {
