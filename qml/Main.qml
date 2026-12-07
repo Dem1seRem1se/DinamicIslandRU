@@ -7,7 +7,7 @@ import QtQuick.Effects
 ApplicationWindow {
     id: win
     width: 1220; height: 760; minimumWidth: 980; minimumHeight: 640
-    visible: true; title: "Dynamic Island RU 0.1.0 Beta Fixed 11 · Qt Quick"
+    visible: backend.displayMode === "app"; title: "Dynamic Island RU 0.2.0 · Qt Quick"
     color: "#0b0e14"
     onClosing: function(close) { close.accepted = true; if (notesArea.text !== backend.notes) backend.saveNotes(notesArea.text); backend.exitApplication() }
     onVisibilityChanged: {
@@ -77,6 +77,7 @@ ApplicationWindow {
                 Label { text: "Рабочее пространство"; color: "#9aa8bb"; font.pixelSize: 13 }
             }
             Item { Layout.fillWidth: true }
+            Button { text: "Открыть остров"; onClicked: backend.showIsland() }
             Label { text: Qt.formatDateTime(win.now, "ddd, dd MMMM yyyy · hh:mm"); color: "#9aa8bb"; font.pixelSize: 13 }
             Rectangle { width: 9; height: 9; radius: 5; color: "#54d6a0" }
         }
@@ -97,7 +98,7 @@ ApplicationWindow {
                         }
                     }
                     Item { Layout.fillHeight: true }
-                    Label { text: "Версия 0.1.0 Beta Fixed 11 · Qt"; color: "#627087"; font.pixelSize: 11 }
+                    Label { text: "Версия 0.2.0 · Qt"; color: "#627087"; font.pixelSize: 11 }
                 }
             }
             Item {
@@ -287,6 +288,9 @@ ApplicationWindow {
                                 }
                                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283344" }
                                 Label { text: "Настройка динамического острова"; color: "#f3f6fc"; font.pixelSize: 17; font.bold: true }
+                                Label { text: "Монитор и частота обновления"; color: "#9aa8bb"; font.pixelSize: 12 }
+                                ComboBox { Layout.fillWidth: true; model: backend.screenNames; currentIndex: backend.islandScreenIndex; onActivated: backend.setIslandScreen(currentIndex) }
+                                Label { text: "Частота выбранного монитора: " + Math.round(backend.monitorRefreshRate) + " Гц. Qt Quick синхронизирует кадры с обновлением этого дисплея."; color: "#71829a"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                 Label { text: "Ширина: " + backend.islandWidth + " px"; color: "#9aa8bb" }
                                 Slider { id: islandWidthSlider; Layout.fillWidth: true; from: 340; to: 720; stepSize: 10; value: backend.islandWidth; onPressedChanged: if (!pressed) backend.setIslandSize(Math.round(value), backend.islandHeight) }
                                 Label { text: "Высота: " + backend.islandHeight + " px"; color: "#9aa8bb" }
@@ -348,11 +352,12 @@ ApplicationWindow {
         readonly property int expandedExtraHeight: 84
         width: backend.islandWidth + (expanded ? expandedExtraWidth : 0)
         height: backend.islandHeight + (expanded ? expandedExtraHeight : 0)
-        x: (Screen.width - width) / 2; y: backend.islandTop
+        x: Screen.virtualX + (Screen.width - width) / 2; y: Screen.virtualY + backend.islandTop
         opacity: backend.islandOpacity
         transientParent: null
-        visible: backend.islandVisible; flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+        visible: backend.displayMode === "island" && backend.islandVisible; flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
         color: "transparent"; title: "Dynamic Island RU"
+        Component.onCompleted: backend.attachIslandWindow(island)
         Behavior on width { NumberAnimation { duration: backend.animationsEnabled ? 260 : 0; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: backend.animationsEnabled ? 260 : 0; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: backend.animationsEnabled ? 180 : 0 } }
@@ -376,6 +381,7 @@ ApplicationWindow {
                 Rectangle { anchors.fill: parent; radius: islandBody.radius; color: "black" }
             }
 
+            DragHandler { target: island; acceptedButtons: Qt.LeftButton }
             HoverHandler { id: islandHover; onHoveredChanged: hoverDelay.restart() }
             Timer { id: hoverDelay; interval: islandHover.hovered ? 120 : 450; onTriggered: backend.setIslandHover(islandHover.hovered) }
             TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: backend.toggleIslandExpanded() }
@@ -383,11 +389,11 @@ ApplicationWindow {
             // Верхняя строка: помещается даже при минимальной ширине 340 px
             RowLayout { id: islandTopRow; z: 1; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: backend.islandHeight; anchors.leftMargin: 18; anchors.rightMargin: 12; spacing: 8
                 Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: island.tint }
-                MarqueeText { visible: island.opts.show_title === true; Layout.fillWidth: true; Layout.minimumWidth: 0; text: island.titleText; marquee: island.opts.title_marquee === true; color: "#f3f6fc" }
-                Item { visible: island.opts.show_title !== true; Layout.fillWidth: true }
-                Label { visible: island.metricsInRow; text: island.metricsText; color: "#c8d3e2"; font.pixelSize: 11 }
-                Label { visible: island.opts.show_timer === true; text: backend.workTime; color: "#d5deec"; font.pixelSize: 12; font.bold: true }
-                IslandButton { tint: island.tint; text: backend.trackPlaying ? "⏸\uFE0E" : "▶\uFE0E"; onClicked: backend.togglePlayback() }
+                MarqueeText { visible: island.expanded && island.opts.show_title === true; Layout.fillWidth: true; Layout.minimumWidth: 0; text: island.titleText; marquee: island.opts.title_marquee === true; color: "#f3f6fc" }
+                Item { visible: !island.expanded || island.opts.show_title !== true; Layout.fillWidth: true }
+                Label { text: Qt.formatTime(win.now, "HH:mm"); color: "#ffffff"; font.pixelSize: 15; font.bold: true }
+                IslandButton { visible: island.expanded; tint: island.tint; text: backend.trackPlaying ? "⏸\uFE0E" : "▶\uFE0E"; onClicked: backend.togglePlayback() }
+                IslandButton { tint: island.tint; text: "↗"; onClicked: backend.showApplication() }
                 IslandButton { tint: island.tint; text: backend.islandPinned ? "−" : "+"; onClicked: backend.toggleIslandExpanded() }
             }
 
@@ -404,10 +410,10 @@ ApplicationWindow {
                         IslandButton { tint: island.tint; text: backend.trackPlaying ? "⏸\uFE0E" : "▶\uFE0E"; onClicked: backend.togglePlayback() }
                         IslandButton { tint: island.tint; text: "⏭\uFE0E"; onClicked: backend.nextTrack() }
                         Item { Layout.fillWidth: true }
-                        Label { text: "Фокус " + backend.focusTime; color: "#d5deec"; font.pixelSize: 11; font.bold: true }
+                        Label { text: backend.trackTime; color: "#d5deec"; font.pixelSize: 12; font.bold: true }
                     }
                     Label { Layout.fillWidth: true
-                        text: island.opts.show_metrics === true ? island.metricsText : (island.opts.hover_expand === true ? "Закрепить: кнопка «+» или двойной щелчок" : "Двойной щелчок по острову — свернуть")
+                        text: island.opts.show_metrics === true ? island.metricsText : (island.opts.hover_expand === true ? "Перетащите остров на другой монитор или выберите его в настройках" : "Двойной щелчок по острову — свернуть")
                         color: island.opts.show_metrics === true ? "#c8d3e2" : "#8d9bb0"; font.pixelSize: island.opts.show_metrics === true ? 11 : 10; elide: Text.ElideRight }
                 }
             }
