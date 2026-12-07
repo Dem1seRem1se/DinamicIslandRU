@@ -13,3 +13,10 @@ eframe = { version = "0.38.0", default-features = false, features = ["default_fo
 wgpu = "30.0"
 winit = "0.30.13"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
