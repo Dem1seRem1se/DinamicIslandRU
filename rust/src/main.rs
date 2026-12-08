@@ -19,7 +19,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.2.0";
+const APP_VERSION: &str = "0.2.11";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
