@@ -93,6 +93,7 @@ struct DesignSettings {
     radius: f32,
     font_family: String,
     font_size: f32,
+    island_tabs: Vec<String>,
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
@@ -596,6 +597,7 @@ impl Default for DesignSettings {
             radius: 0.34,
             font_family: "Стандартный".to_owned(),
             font_size: 15.0,
+            island_tabs: vec!["Обзор".to_owned(), "Заметки".to_owned(), "Календарь".to_owned()],
         }
     }
 }
@@ -633,6 +635,100 @@ impl Default for AppData {
             calendar_events: Vec::new(),
         }
     }
+}
+
+
+fn show_island_tabs(
+    ui: &mut egui::Ui,
+    tabs: &mut Vec<String>,
+    selected_state: &Arc<Mutex<String>>,
+    notes: &str,
+    tasks: &[TaskItem],
+    events: &[CalendarEvent],
+    focus_remaining: f64,
+    focus_running: bool,
+    media: &MediaSnapshot,
+) -> bool {
+    let mut changed = false;
+    tabs.retain(|tab| ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"].contains(&tab.as_str()));
+    if tabs.is_empty() { tabs.push("Обзор".to_owned()); changed = true; }
+    let mut selected = selected_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+    if !tabs.contains(&selected) { selected = tabs[0].clone(); }
+    egui::Frame::default()
+        .fill(Color32::from_rgb(34, 36, 41))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(18)))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for tab in tabs.iter() {
+                    let is_selected = selected == *tab;
+                    if ui.selectable_label(is_selected, tab).clicked() {
+                        selected = tab.clone();
+                        if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
+                    }
+                    if is_selected && tabs.len() > 1 && ui.small_button("×").on_hover_text("Убрать вкладку").clicked() {
+                        tabs.retain(|item| item != tab);
+                        selected = tabs.first().cloned().unwrap_or_else(|| "Обзор".to_owned());
+                        if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
+                        changed = true;
+                        break;
+                    }
+                }
+                ui.menu_button("+", |ui| {
+                    for candidate in ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"] {
+                        let exists = tabs.iter().any(|tab| tab == candidate);
+                        if ui.add_enabled(!exists, egui::Button::new(candidate)).clicked() {
+                            if !exists {
+                                tabs.push(candidate.to_owned());
+                                selected = candidate.to_owned();
+                                if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
+                                changed = true;
+                            }
+                            ui.close();
+                        }
+                    }
+                }).response.on_hover_text("Добавить встроенную вкладку");
+            });
+            ui.separator();
+            match selected.as_str() {
+                "Заметки" => {
+                    ui.label(egui::RichText::new("Заметки").strong());
+                    let preview = if notes.trim().is_empty() { "Пока нет заметок".to_owned() } else { notes.chars().take(360).collect::<String>() };
+                    ui.label(egui::RichText::new(preview).size(11.0).color(Color32::from_rgb(190, 197, 208)));
+                }
+                "Календарь" => {
+                    ui.label(egui::RichText::new("Ближайшие события").strong());
+                    let today = Local::now().format("%Y-%m-%d").to_string();
+                    let mut upcoming: Vec<&CalendarEvent> = events.iter().filter(|event| event.date >= today).collect();
+                    upcoming.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
+                    if upcoming.is_empty() { ui.label("Запланированных событий нет"); }
+                    for event in upcoming.into_iter().take(2) {
+                        ui.label(format!("{} · {}  {}", event.date, event.time, event.title));
+                    }
+                }
+                "Фокус" => {
+                    ui.label(egui::RichText::new("Фокус").strong());
+                    ui.label(format!("{} · {}", format_duration(focus_remaining.ceil().max(0.0) as u64), if focus_running { "Сессия выполняется" } else { "Ожидание" }));
+                }
+                "Музыка" => {
+                    ui.label(egui::RichText::new("Сейчас играет").strong());
+                    ui.label(if media.has_session { format!("{} · {}", media.title, media.artist) } else { "Нет активного воспроизведения".to_owned() });
+                }
+                "Задачи" => {
+                    let completed = tasks.iter().filter(|task| task.completed).count();
+                    ui.label(egui::RichText::new("Задачи").strong());
+                    ui.label(format!("Выполнено {completed} из {}", tasks.len()));
+                    if let Some(task) = tasks.iter().find(|task| !task.completed) { ui.label(format!("Следующая: {}", task.title)); }
+                }
+                _ => {
+                    let completed = tasks.iter().filter(|task| task.completed).count();
+                    ui.label(egui::RichText::new("Быстрый обзор").strong());
+                    ui.label(format!("Задач: {completed}/{} · Фокус: {}", tasks.len(), format_duration(focus_remaining.ceil().max(0.0) as u64)));
+                }
+            }
+        });
+    changed
 }
 
 fn format_duration(seconds: u64) -> String {
@@ -1545,6 +1641,8 @@ impl DynamicIslandApp {
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
         let island_tab_state = Arc::clone(&self.island_tab_state);
+        let mut island_design = self.design.clone();
+        let calendar_events = self.data.calendar_events.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1553,7 +1651,7 @@ impl DynamicIslandApp {
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([660.0, 340.0])
+            .with_inner_size([660.0, 420.0])
             .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
@@ -1569,7 +1667,7 @@ impl DynamicIslandApp {
             }
 
             let size = island_ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                .unwrap_or(Vec2::new(660.0, 340.0));
+                .unwrap_or(Vec2::new(660.0, 420.0));
             let minimal = size.x < 400.0;
             let compact = !minimal && size.x < 760.0;
             let compact_expanded = compact && size.y > 120.0;
@@ -1624,7 +1722,7 @@ impl DynamicIslandApp {
                                 ui.label(egui::RichText::new(Local::now().format("%a %d %b").to_string().to_uppercase())
                                     .size(10.0).strong().color(Color32::from_rgb(185, 192, 204)));
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 340.0)); }
+                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 420.0)); }
                                     if ui.button(if compact_expanded { "⌃" } else { "⌄" }).on_hover_text("Развернуть компактный остров").clicked() { resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 164.0 })); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
@@ -1822,38 +1920,15 @@ impl DynamicIslandApp {
                                 });
                             if compact_expanded {
                                 ui.add_space(5.0);
-                                egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
-                                    .corner_radius(CornerRadius::same(14))
-                                    .inner_margin(egui::Margin::symmetric(10, 7))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            let mut selected = island_tab_state.lock().map(|v| v.clone()).unwrap_or_else(|_| "Обзор".to_owned());
-                                            for tab in ["Обзор", "Заметки", "Календарь"] {
-                                                if ui.selectable_label(selected == tab, tab).clicked() {
-                                                    selected = tab.to_owned();
-                                                    if let Ok(mut state) = island_tab_state.lock() { *state = selected.clone(); }
-                                                }
-                                            }
-                                            if ui.small_button("+").on_hover_text("Добавить вкладку (настройка в разработке)").clicked() {
-                                                if let Ok(mut state) = island_tab_state.lock() { *state = "Заметки".to_owned(); }
-                                            }
-                                        });
-                                        let selected = island_tab_state.lock().map(|v| v.clone()).unwrap_or_else(|_| "Обзор".to_owned());
-                                        match selected.as_str() {
-                                            "Заметки" => {
-                                                ui.label(egui::RichText::new("Заметки").strong());
-                                                ui.label(egui::RichText::new(if notes_preview.trim().is_empty() { "Пока нет заметок".to_owned() } else { notes_preview.chars().take(180).collect::<String>() }).size(10.0).color(Color32::GRAY));
-                                            }
-                                            "Календарь" => {
-                                                ui.label(egui::RichText::new("Календарь").strong());
-                                                ui.label(egui::RichText::new("События и планы доступны в основном приложении.").size(10.0).color(Color32::GRAY));
-                                            }
-                                            _ => {
-                                                ui.label(egui::RichText::new("Быстрый обзор").strong());
-                                                ui.label(egui::RichText::new(format!("Задач: {} · Фокус: {}", tasks.len(), format_duration(focus_remaining.ceil() as u64))).size(10.0).color(Color32::GRAY));
-                                            }
-                                        }
-                                    });
+                                if show_island_tabs(ui, &mut island_design.island_tabs, &island_tab_state,
+                                    &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                    let _ = save_design(&island_design);
+                                }
+                            }
+                            ui.add_space(8.0);
+                            if show_island_tabs(ui, &mut island_design.island_tabs, &island_tab_state,
+                                &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                let _ = save_design(&island_design);
                             }
                             ui.add_space(7.0);
                             egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
