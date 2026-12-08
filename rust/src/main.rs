@@ -2665,12 +2665,14 @@ impl DynamicIslandApp {
                                                     let _ = media_commands.send(MediaCommand::Next);
                                                 }
                                             });
-                                            ui.horizontal(|ui| {
-                                                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                            ui.allocate_ui_with_layout(
+                                                Vec2::new(inner_w, 14.0),
+                                                Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
                                                     ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
                                                         format_media_time(media.duration_secs))).size(10.0).monospace().color(text_muted));
-                                                });
-                                            });
+                                                },
+                                            );
                                             let progress = if media.duration_secs > 0 { media.position_secs as f32 / media.duration_secs as f32 } else { 0.0 };
                                             glass_progress(ui, inner_w, progress, accent);
                                         }
