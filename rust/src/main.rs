@@ -1819,7 +1819,7 @@ impl DynamicIslandApp {
                                 .corner_radius(CornerRadius { nw: 0, ne: 0, sw: 24, se: 24 })
                                 .inner_margin(egui::Margin::symmetric(10, 4))
                                 .show(ui, |ui| {
-                                    ui.set_min_width(available - 4.0);
+                                    ui.set_min_width((ui.available_width() - 4.0).max(1.0));
                                     ui.horizontal(|ui| {
                                         ui.horizontal(|ui| {
                                             let completed = tasks.iter().filter(|task| task.completed).count();
