@@ -406,10 +406,27 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, ac
     ui.add_space(16.0);
 }
 
-/// Content panel that shares the same translucent surface, rim and highlight as the island.
+/// Main-window panel: use a stable graphite glass surface rather than the island's
+/// fully translucent overlay (the main window has no backdrop blur behind its widgets).
 fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl FnOnce(&mut egui::Ui)) {
-    let width = ui.available_width().max(1.0);
-    glass_card(ui, accent, 18, pad, width, 0.0, add_contents);
+    let frame = egui::Frame::default()
+        .fill(Color32::from_rgb(39, 46, 58))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(42)))
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(egui::Margin::same(pad));
+    let response = frame.show(ui, add_contents).response;
+    let rect = response.rect;
+    let inset = 16.0_f32.min(rect.width() * 0.2);
+    ui.painter().line_segment(
+        [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
+        Stroke::new(1.0, Color32::from_white_alpha(72)),
+    );
+    ui.painter().rect_stroke(
+        rect.shrink(2.0),
+        CornerRadius::same(16),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 28)),
+        StrokeKind::Inside,
+    );
 }
 
 fn glass_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, size: f32) -> bool {
