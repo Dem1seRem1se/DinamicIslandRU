@@ -1612,74 +1612,97 @@ impl DynamicIslandApp {
                         Stroke::new(1.0, Color32::from_white_alpha(62)),
                     );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
-                        ui.add_space(4.0);
+                        ui.add_space(7.0);
                         egui::Frame::default()
-                            .fill(Color32::TRANSPARENT)
-                            .stroke(Stroke::NONE)
-                            .inner_margin(egui::Margin::symmetric(14, 3))
+                            .fill(Color32::from_rgb(17, 19, 24))
+                            .stroke(Stroke::new(1.0, Color32::from_white_alpha(34)))
+                            .corner_radius(CornerRadius::same(28))
+                            .inner_margin(egui::Margin::symmetric(18, 5))
                             .show(ui, |ui| {
+                                ui.set_min_width(436.0);
                                 ui.horizontal(|ui| {
+                                    // Album art is the visual anchor, as in the macOS Now Playing surface.
                                     if let Some(texture) = &artwork_texture {
-                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(48.0))).corner_radius(8.0));
+                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(48.0)))
+                                            .corner_radius(egui::CornerRadius::same(11)));
                                     } else {
-                                        let _ = island_icon_button(ui, IslandIcon::Waveform, island_icons.as_ref(), "Музыка");
+                                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                                        ui.painter().rect_filled(rect, 11.0, Color32::from_rgb(37, 43, 55));
+                                        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER,
+                                            "♫", egui::FontId::proportional(25.0), accent);
                                     }
+
+                                    ui.add_space(9.0);
                                     ui.vertical(|ui| {
-                                        ui.label(
-                                            egui::RichText::new(if media.has_session { media.title.as_str() } else { "Dynamic Island RU" })
-                                                .strong()
-                                                .color(Color32::WHITE)
-                                                .size(13.0),
-                                        );
-                                        ui.label(
-                                            egui::RichText::new(if media.has_session && !media.artist.is_empty() {
-                                                media.artist.as_str()
-                                            } else if media.has_session {
-                                                media.source_app.as_str()
-                                            } else {
-                                                "Ожидание музыки"
-                                            })
-                                            .size(10.0)
-                                            .color(Color32::from_rgb(145, 160, 182)),
-                                        );
+                                        ui.add_space(5.0);
+                                        ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() {
+                                            media.title.as_str()
+                                        } else if media.has_session {
+                                            "Сейчас воспроизводится"
+                                        } else {
+                                            "Dynamic Island RU"
+                                        }).size(13.0).strong().color(Color32::from_rgb(248, 249, 252)));
+                                        ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() {
+                                            media.artist.as_str()
+                                        } else if media.has_session {
+                                            media.source_app.as_str()
+                                        } else {
+                                            "Ожидание воспроизведения"
+                                        }).size(10.5).color(Color32::from_rgb(153, 160, 173)));
                                     });
+
+                                    ui.add_space(4.0);
                                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                         if island_icon_button(ui, IslandIcon::Return, island_icons.as_ref(), "Вернуться в приложение") {
                                             is_open.store(false, Ordering::SeqCst);
                                             return_to_app = true;
                                         }
-                                        ui.label(
-                                            egui::RichText::new(Local::now().format("%H:%M").to_string())
-                                                .size(16.0).strong().color(Color32::WHITE),
-                                        );
-                                    });
-                                });
-                                if media.has_session && expanded > 0.15 {
-                                    ui.add_space(3.0);
-                                    ui.horizontal(|ui| {
-                                        let progress = if media.duration_secs > 0 {
-                                            media.position_secs as f32 / media.duration_secs as f32
-                                        } else { 0.0 };
-                                        ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(170.0));
-                                        ui.label(egui::RichText::new(format!(
-                                            "{} / {}",
-                                            format_media_time(media.position_secs),
-                                            format_media_time(media.duration_secs)
-                                        )).size(9.0).color(Color32::from_rgb(145, 160, 182)));
-                                        if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
-                                            let _ = media_commands.send(MediaCommand::Previous);
-                                        }
-                                        if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play }, island_icons.as_ref(),
-                                            if media.is_playing { "Пауза" } else { "Воспроизвести" })
-                                        {
+                                        ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string())
+                                            .size(15.0).strong().monospace().color(Color32::from_rgb(220, 224, 232)));
+                                        if media.has_session && island_icon_button(
+                                            ui,
+                                            if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                            island_icons.as_ref(),
+                                            if media.is_playing { "Пауза" } else { "Воспроизвести" },
+                                        ) {
                                             let _ = media_commands.send(MediaCommand::TogglePlayPause);
                                         }
-                                        if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
-                                            let _ = media_commands.send(MediaCommand::Next);
+                                    });
+                                });
+
+                                if expanded > 0.15 {
+                                    ui.add_space(7.0);
+                                    ui.separator();
+                                    ui.add_space(3.0);
+                                    ui.horizontal(|ui| {
+                                        if media.has_session {
+                                            let elapsed = format_media_time(media.position_secs);
+                                            let remaining = format_media_time(media.duration_secs.saturating_sub(media.position_secs));
+                                            ui.label(egui::RichText::new(elapsed).size(9.0).monospace()
+                                                .color(Color32::from_rgb(145, 153, 168)));
+                                            let progress = if media.duration_secs > 0 {
+                                                media.position_secs as f32 / media.duration_secs as f32
+                                            } else { 0.0 };
+                                            let bar_width = 205.0;
+                                            let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(bar_width, 5.0), Sense::hover());
+                                            ui.painter().rect_filled(bar_rect, 3.0, Color32::from_rgb(57, 61, 70));
+                                            let filled = egui::Rect::from_min_size(bar_rect.min,
+                                                Vec2::new(bar_width * progress.clamp(0.0, 1.0), 5.0));
+                                            ui.painter().rect_filled(filled, 3.0, accent);
+                                            ui.label(egui::RichText::new(format!("-{remaining}")).size(9.0).monospace()
+                                                .color(Color32::from_rgb(145, 153, 168)));
+                                            ui.add_space(5.0);
+                                            if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
+                                                let _ = media_commands.send(MediaCommand::Previous);
+                                            }
+                                            if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
+                                                let _ = media_commands.send(MediaCommand::Next);
+                                            }
+                                        } else {
+                                            ui.label(egui::RichText::new(&media.status).size(10.0)
+                                                .color(Color32::from_rgb(153, 160, 173)));
                                         }
                                     });
-                                } else if !media.has_session && expanded > 0.15 {
-                                    ui.label(egui::RichText::new(&media.status).size(9.0).color(Color32::from_rgb(175, 188, 207)));
                                 }
                             });
                     });
