@@ -10,6 +10,10 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 **Prototype version:** `0.1.0-alpha.3`  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
+## Прозрачность плавающего острова
+
+The floating island uses a transparent native viewport. The appearance slider controls the background opacity from 5% to 100%; the same opacity factor is applied to the glass gradient, glow, sheen, rim and settings preview. The main app window remains opaque. Save the appearance settings to persist the selected value.
+
 ## Technology
 
 - Rust 2024
