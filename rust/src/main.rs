@@ -2620,47 +2620,61 @@ impl DynamicIslandApp {
                         let card_h = 60.0;
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            if compact_widgets.iter().any(|name| name == "Задачи") {
-                            glass_card(ui, warm, 18, 8, compact_width, card_h, |ui| {
-                                glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
-                                glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                    12.0, text_main, true);
-                            });
-                            }
-                            if compact_widgets.iter().any(|name| name == "Музыка") {
-                            glass_card(ui, cool, 18, 8, compact_width, card_h, |ui| {
-                                let text_w = (compact_width - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
-                                ui.horizontal(|ui| {
-                                    if let Some(texture) = &artwork_texture {
-                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(36.0))).corner_radius(CornerRadius::same(10)));
-                                    } else {
-                                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                                        ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(22));
-                                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
-                                            FontId::proportional(18.0), Color32::from_white_alpha(210));
-                                    }
-                                    ui.vertical(|ui| {
-                                        ui.set_width(text_w);
-                                        glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
-                                            else { "Музыка не играет".to_owned() }, 12.0, text_main, true);
-                                        glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                            else if media.has_session { media.source_app.clone() }
-                                            else { "Ожидание".to_owned() }, 10.0, text_muted, false);
-                                    });
-                                    if media.has_session && island_icon_button(ui,
-                                        if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                        island_icons.as_ref(), "Воспроизведение / пауза") {
-                                        let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                    }
-                                });
-                            });
-                            }
-                            if compact_widgets.iter().any(|name| name == "Фокус") {
-                            glass_card(ui, violet, 18, 8, compact_width, card_h, |ui| {
-                                glass_text(ui, "ФОКУС", 9.0, text_muted, true);
-                                ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
-                                    .size(16.0).strong().monospace().color(text_main));
-                            });
+                            for widget in &compact_widgets {
+                                match widget.as_str() {
+                                    "Задачи" => glass_card(ui, warm, 18, 8, compact_width, card_h, |ui| {
+                                        glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
+                                        glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                            12.0, text_main, true);
+                                    }),
+                                    "Музыка" => glass_card(ui, cool, 18, 8, compact_width, card_h, |ui| {
+                                        let text_w = (compact_width - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
+                                        ui.horizontal(|ui| {
+                                            if let Some(texture) = &artwork_texture {
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(36.0))).corner_radius(CornerRadius::same(10)));
+                                            } else {
+                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                                                ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(22));
+                                                ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
+                                                    FontId::proportional(18.0), Color32::from_white_alpha(210));
+                                            }
+                                            ui.vertical(|ui| {
+                                                ui.set_width(text_w);
+                                                glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
+                                                    else { "Музыка не играет".to_owned() }, 12.0, text_main, true);
+                                                glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
+                                                    else if media.has_session { media.source_app.clone() }
+                                                    else { "Ожидание".to_owned() }, 10.0, text_muted, false);
+                                            });
+                                            if media.has_session && island_icon_button(ui,
+                                                if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                                island_icons.as_ref(), "Воспроизведение / пауза") {
+                                                let _ = media_commands.send(MediaCommand::TogglePlayPause);
+                                            }
+                                        });
+                                    }),
+                                    "Фокус" => glass_card(ui, violet, 18, 8, compact_width, card_h, |ui| {
+                                        glass_text(ui, "ФОКУС", 9.0, text_muted, true);
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
+                                                .size(15.0).strong().monospace().color(text_main));
+                                            if ui.small_button(if focus_running { "Ⅱ" } else { "▶" })
+                                                .on_hover_text(if focus_running { "Пауза таймера" } else { "Запустить таймер" }).clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Toggle);
+                                                }
+                                                root_ctx.request_repaint();
+                                            }
+                                            if ui.small_button("↺").on_hover_text("Сбросить таймер").clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Reset);
+                                                }
+                                                root_ctx.request_repaint();
+                                            }
+                                        });
+                                    }),
+                                    _ => {}
+                                }
                             }
                         });
                         if compact_expanded {
