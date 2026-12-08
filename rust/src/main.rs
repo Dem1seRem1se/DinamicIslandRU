@@ -883,6 +883,7 @@ struct DynamicIslandApp {
     island_open: Arc<AtomicBool>,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
+    island_tabs: Arc<Mutex<Vec<String>>>,
     design: DesignSettings,
     data: AppData,
     task_input: String,
@@ -933,6 +934,7 @@ impl DynamicIslandApp {
             island_open: Arc::new(AtomicBool::new(false)),
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
+            island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
             design,
             data,
             task_input: String::new(),
@@ -1641,6 +1643,7 @@ impl DynamicIslandApp {
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
         let island_tab_state = Arc::clone(&self.island_tab_state);
+        let island_tabs = Arc::clone(&self.island_tabs);
         let island_design = Arc::new(Mutex::new(self.design.clone()));
         let calendar_events = self.data.calendar_events.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
@@ -1790,9 +1793,11 @@ impl DynamicIslandApp {
                             });
                             if compact_expanded {
                                 ui.add_space(5.0);
-                                if let Ok(mut design) = island_design.lock() {
-                                    if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
+                                if let Ok(mut tabs) = island_tabs.lock() {
+                                    if show_island_tabs(ui, &mut tabs, &island_tab_state,
                                         &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                        let mut design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
+                                        design.island_tabs = tabs.clone();
                                         let _ = save_design(&design);
                                     }
                                 }
@@ -1945,9 +1950,11 @@ impl DynamicIslandApp {
 
                                 });
                             ui.add_space(8.0);
-                            if let Ok(mut design) = island_design.lock() {
-                                if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
+                            if let Ok(mut tabs) = island_tabs.lock() {
+                                if show_island_tabs(ui, &mut tabs, &island_tab_state,
                                     &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                    let mut design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
+                                    design.island_tabs = tabs.clone();
                                     let _ = save_design(&design);
                                 }
                             }
