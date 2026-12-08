@@ -1609,8 +1609,6 @@ impl DynamicIslandApp {
                             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.button("···").on_hover_text("Развернуть панель").clicked() { resize_to = Some(Vec2::new(650.0, 142.0)); }
                             });
-                            let response = ui.interact(panel_rect, egui::Id::new("island-minimal-expand"), Sense::click());
-                            if response.double_clicked() { resize_to = Some(Vec2::new(1120.0, 500.0)); }
                         });
                     } else if compact {
                         ui.vertical(|ui| {
