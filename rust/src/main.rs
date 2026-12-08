@@ -260,9 +260,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 }
                             }
                             if let Ok(timeline) = session.GetTimelineProperties() {
-                                let start = timeline.StartTime().map(|value| value.Duration).unwrap_or(0);
-                                let end = timeline.EndTime().map(|value| value.Duration).unwrap_or(0);
-                                let position = timeline.Position().map(|value| value.Duration).unwrap_or(start);
+                                let start = timeline.StartTime().map(|value| value.duration).unwrap_or(0);
+                                let end = timeline.EndTime().map(|value| value.duration).unwrap_or(0);
+                                let position = timeline.Position().map(|value| value.duration).unwrap_or(start);
                                 (info.position_secs, info.duration_secs) =
                                     normalize_media_timeline(start, end, position);
                             }
@@ -300,8 +300,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                             MediaCommand::Seek(seconds) => {
                                 match session.GetTimelineProperties() {
                                     Ok(timeline) => {
-                                        let start = timeline.StartTime().map(|value| value.Duration).unwrap_or(0);
-                                        let end = timeline.EndTime().map(|value| value.Duration).unwrap_or(start);
+                                        let start = timeline.StartTime().map(|value| value.duration).unwrap_or(0);
+                                        let end = timeline.EndTime().map(|value| value.duration).unwrap_or(start);
                                         let duration = (end - start).max(0);
                                         let requested = start.saturating_add(
                                             (seconds.min((duration / TICKS_PER_SECOND) as u64) as i64)
