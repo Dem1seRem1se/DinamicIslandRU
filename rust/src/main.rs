@@ -513,6 +513,25 @@ fn save_design(s: &DesignSettings) -> Result<(), String> {
     std::fs::write(&temp, serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     std::fs::rename(temp, path).map_err(|e| e.to_string())
 }
+
+fn island_position_path() -> PathBuf {
+    settings_path().with_file_name("island-position.json")
+}
+fn load_island_position() -> Option<[f32; 2]> {
+    let bytes = std::fs::read(island_position_path()).ok()?;
+    let position: [f32; 2] = serde_json::from_slice(&bytes).ok()?;
+    if position.iter().all(|value| value.is_finite()) { Some(position) } else { None }
+}
+fn save_island_position(position: [f32; 2]) {
+    let path = island_position_path();
+    if let Some(parent) = path.parent() {
+        if std::fs::create_dir_all(parent).is_err() { return; }
+    }
+    let temp = path.with_extension("json.tmp");
+    if let Ok(bytes) = serde_json::to_vec(&position) {
+        if std::fs::write(&temp, bytes).is_ok() { let _ = std::fs::rename(temp, path); }
+    }
+}
 #[cfg(windows)]
 fn set_autostart(enabled: bool) -> Result<(), String> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -601,6 +620,7 @@ fn main() -> eframe::Result {
 struct DynamicIslandApp {
     active_page: String,
     island_open: Arc<AtomicBool>,
+    island_position: Arc<Mutex<Option<[f32; 2]>>>,
     design: DesignSettings,
     data: AppData,
     task_input: String,
@@ -650,6 +670,7 @@ impl DynamicIslandApp {
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
+            island_position: Arc::new(Mutex::new(load_island_position())),
             design,
             data,
             task_input: String::new(),
@@ -1347,12 +1368,15 @@ impl DynamicIslandApp {
         let is_open = Arc::clone(&self.island_open);
         let root_ctx = ctx.clone();
         let design = self.design.clone();
+        let island_position = Arc::clone(&self.island_position);
         let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
         let artwork_texture = self.media_artwork_texture.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
-        let initial_position = Pos2::new(((monitor_size.x - 500.0) * 0.5).max(0.0), 24.0);
+        let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let initial_position = saved_position.map(Pos2::from)
+            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 500.0) * 0.5).max(0.0), 24.0));
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
@@ -1382,6 +1406,13 @@ impl DynamicIslandApp {
                     let drag_response = ui.interact(glass_rect, egui::Id::new("island-drag-surface"), Sense::click_and_drag());
                     if drag_response.drag_started() {
                         island_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                    }
+                    if drag_response.drag_stopped() {
+                        if let Some(rect) = island_ctx.input(|input| input.viewport().outer_rect) {
+                            let position = [rect.min.x, rect.min.y];
+                            save_island_position(position);
+                            if let Ok(mut stored) = island_position.lock() { *stored = Some(position); }
+                        }
                     }
                     let hovered = ui.rect_contains_pointer(glass_rect);
                     let expanded = island_ctx.animate_bool(egui::Id::new("island-expanded"), hovered, 0.20);
@@ -1774,6 +1805,12 @@ mod app_data_tests {
             ],
             notes: "Текст заметки".to_owned(),
             focus_duration_minutes: 40,
+            calendar_events: vec![CalendarEvent {
+                date: "2026-12-08".to_owned(),
+                time: "09:30".to_owned(),
+                title: "Тестовое событие".to_owned(),
+                details: "Проверка календаря".to_owned(),
+            }],
         };
         let json = serde_json::to_string(&data).expect("AppData should serialize");
         let restored: AppData = serde_json::from_str(&json).expect("AppData should deserialize");
@@ -1786,6 +1823,29 @@ mod app_data_tests {
         assert!(restored.tasks.is_empty());
         assert!(restored.notes.is_empty());
         assert_eq!(restored.focus_duration_minutes, 25);
+        assert!(restored.calendar_events.is_empty());
+    }
+
+    #[test]
+    fn old_design_settings_load_with_new_font_defaults() {
+        let restored: DesignSettings = serde_json::from_str(
+            r#"{"accent":[77,156,255],"opacity":0.94,"glow":0.55,"radius":0.34}"#
+        ).expect("legacy design settings should remain compatible");
+        assert_eq!(restored.font_family, "Стандартный");
+        assert_eq!(restored.font_size, 15.0);
+    }
+
+    #[test]
+    fn calendar_event_round_trips_through_json() {
+        let event = CalendarEvent {
+            date: "2026-12-08".to_owned(),
+            time: "14:30".to_owned(),
+            title: "Встреча".to_owned(),
+            details: "Описание".to_owned(),
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        let restored: CalendarEvent = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, event);
     }
 
     #[test]
