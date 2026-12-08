@@ -769,10 +769,13 @@ fn load_design() -> DesignSettings {
 }
 fn save_design(s: &DesignSettings) -> Result<(), String> {
     let path = settings_path();
-    std::fs::create_dir_all(path.parent().ok_or("Нет каталога настроек")?).map_err(|e| e.to_string())?;
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(temp, path).map_err(|e| e.to_string())
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога настроек")?)
+        .map_err(|e| e.to_string())?;
+    // On Windows, std::fs::rename does not replace an existing destination.
+    // Settings are small, so write the complete JSON directly to avoid silently
+    // losing tab additions/removals when the settings file already exists.
+    let bytes = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 fn island_position_path() -> PathBuf {
