@@ -132,3 +132,8 @@ The full island dashboard now allocates more horizontal space to the Now Playing
 ## Island card column constraints — 2026-12-08
 
 The full and compact island dashboards now use independent egui columns so one card cannot consume the width allocated to its siblings. The expanded compact mode height was increased to 260 px to provide more room for its tab content. The minimal capsule and media timer logic were not changed. Windows runtime validation and fresh screenshots are still required.
+
+
+## Island tabs and dashboard spacing — 2026-12-08
+
+The island tab list now lives in shared application state instead of being recreated from the original settings on every floating-viewport frame. Added/removed tabs are persisted to `settings.json` and restored on the next launch. The full dashboard card area now shrinks to its content height to reduce the excessive blank gap before the tab strip. The minimal capsule and media timer logic were not changed. Windows runtime validation is still required.
