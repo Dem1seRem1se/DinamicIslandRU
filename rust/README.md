@@ -142,3 +142,8 @@ The island tab list now lives in shared application state instead of being recre
 ## Windows settings persistence and compact columns — 2026-12-08
 
 Fixed settings persistence on Windows: `std::fs::rename` does not replace an existing destination file there, which prevented updated island tabs from being saved. Settings are now written directly after serialization. Compact column sizing now accounts for egui's actual inter-column spacing and prevents card contents from forcing columns wider. The minimal capsule and media timer were not changed. Manual Windows validation is required.
+
+
+## Liquid Glass interface integration — 2026-12-08
+
+Integrated the Liquid Glass UI implementation from `Дополнение/rust/src/main.rs`: gradient island body, soft accent glow, glass sheen and rim, frosted cards, circular glass controls, truncated single-line labels, and progress indicators. Updated the island dashboard and tab strip styling. Preserved the Windows-safe direct settings write introduced in the main branch. The existing WGSL shader and validation test remain sourced from `rust/src/shaders`. CI and Windows runtime validation are required.
