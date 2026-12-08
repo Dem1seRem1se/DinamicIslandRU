@@ -111,3 +111,8 @@ The global dark theme now uses high-contrast text, panel and input backgrounds, 
 The Calendar page stores dated events with time, title and optional details in the existing Rust app-data JSON file. The System page reports OS/architecture, app version and uptime, media-service state, startup state and data/settings paths.
 
 The floating island is initially placed near the top-center of the primary monitor, supports native drag movement, saves its last position separately, and animates between compact and expanded states on hover. Glow layers were reduced to limit transparent-edge artifacts. Actual corner transparency and interaction behavior still require manual validation on Windows.
+
+
+## macOS-inspired interface refresh — 2026-12-08
+
+The Rust prototype now has a refreshed navigation sidebar, a redesigned home dashboard with shortcuts, and a dedicated Now Playing music surface with larger artwork and playback controls. The progress bar remains display-only; seeking was not introduced. The media polling/interpolation implementation, persisted data formats and paths, and app version `0.1.0-alpha.1` were left unchanged. CI and a manual Windows runtime review are required for final validation.
