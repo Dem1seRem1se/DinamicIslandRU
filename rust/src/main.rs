@@ -18,7 +18,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
-const APP_VERSION: &str = "0.1.0-alpha.1";
+const APP_VERSION: &str = "0.1.0-alpha.2";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
