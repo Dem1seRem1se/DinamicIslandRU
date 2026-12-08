@@ -888,7 +888,7 @@ impl DynamicIslandApp {
                         });
                     });
                 });
-            ui.add_space(24.0);
+            ui.add_space(10.0);
             ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 141, 148)));
             ui.add_space(9.0);
             for (symbol, page) in pages {
@@ -941,7 +941,7 @@ impl DynamicIslandApp {
                     });
                 });
             });
-        ui.add_space(20.0);
+        ui.add_space(8.0);
         ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(10.0).strong().color(Color32::from_rgb(139, 141, 148)));
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
@@ -1259,7 +1259,7 @@ impl DynamicIslandApp {
                     }
                     ui.add_space(10.0);
                     ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Ничего не воспроизводится" })
-                        .size(21.0).strong().color(Color32::WHITE));
+                        .size(17.0).strong().color(Color32::WHITE));
                     ui.label(egui::RichText::new(if media.has_session && !selected.artist.is_empty() { selected.artist.as_str() }
                         else if media.has_session { selected.source_app.as_str() } else { "Запустите музыку в совместимом приложении" })
                         .size(12.0).color(Color32::from_rgb(164, 166, 174)));
@@ -1545,11 +1545,11 @@ impl DynamicIslandApp {
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let initial_position = saved_position.map(Pos2::from)
-            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 780.0) * 0.5).max(0.0), 0.0));
+            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 660.0) * 0.5).max(0.0), 0.0));
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([780.0, 300.0])
+            .with_inner_size([660.0, 240.0])
             .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
@@ -1565,7 +1565,7 @@ impl DynamicIslandApp {
             }
 
             let size = island_ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                .unwrap_or(Vec2::new(780.0, 300.0));
+                .unwrap_or(Vec2::new(660.0, 240.0));
             let minimal = size.x < 400.0;
             let compact = !minimal && size.x < 760.0;
             let mut return_to_app = false;
@@ -1607,7 +1607,7 @@ impl DynamicIslandApp {
                                 ui.label(egui::RichText::new("♫").size(14.0).color(Color32::from_rgb(180, 205, 235)));
                             }
                             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("···").on_hover_text("Развернуть панель").clicked() { resize_to = Some(Vec2::new(540.0, 112.0)); }
+                                if ui.button("···").on_hover_text("Развернуть панель").clicked() { resize_to = Some(Vec2::new(460.0, 96.0)); }
                             });
                         });
                     } else if compact {
@@ -1619,7 +1619,7 @@ impl DynamicIslandApp {
                                 ui.label(egui::RichText::new(Local::now().format("%a %d %b").to_string().to_uppercase())
                                     .size(10.0).strong().color(Color32::from_rgb(185, 192, 204)));
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(780.0, 300.0)); }
+                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 240.0)); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
                                 });
@@ -1701,13 +1701,13 @@ impl DynamicIslandApp {
                             // Widths below are content widths; frame margins are accounted for separately.
                             let available = ui.available_width().max(1.0);
                             let gap = 8.0;
-                            let side_outer = ((available - gap * 2.0) * 0.235).clamp(128.0, 170.0);
-                            let center_outer = (available - side_outer * 2.0 - gap * 2.0).max(220.0);
-                            let side_margin = 10.0;
-                            let center_margin = 12.0;
-                            let left_width = (side_outer - side_margin * 2.0).max(108.0);
+                            let side_outer = ((available - gap * 2.0) * 0.245).clamp(112.0, 145.0);
+                            let center_outer = (available - side_outer * 2.0 - gap * 2.0).max(180.0);
+                            let side_margin = 7.0;
+                            let center_margin = 8.0;
+                            let left_width = (side_outer - side_margin * 2.0).max(96.0);
                             let right_width = left_width;
-                            let center_width = (center_outer - center_margin * 2.0).max(196.0);
+                            let center_width = (center_outer - center_margin * 2.0).max(160.0);
 
                             ui.horizontal(|ui| {
                                 egui::Frame::default().fill(Color32::from_rgb(145, 69, 31))
@@ -1715,9 +1715,10 @@ impl DynamicIslandApp {
                                     .inner_margin(egui::Margin::symmetric(side_margin as i8, 12))
                                     .show(ui, |ui| {
                                         ui.set_width(left_width);
-                                        ui.set_min_height(170.0);
+                                        ui.set_max_width(left_width);
+                                        ui.set_min_height(132.0);
                                         ui.label(egui::RichText::new("ЗАДАЧИ").size(11.0).strong().color(Color32::from_white_alpha(210)));
-                                        ui.add_space(28.0);
+                                        ui.add_space(12.0);
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(if task.is_some() { "В работе" } else { "Свободно" })
                                             .size(21.0).strong().color(Color32::WHITE));
@@ -1733,14 +1734,15 @@ impl DynamicIslandApp {
                                     .corner_radius(CornerRadius::same(0)).inner_margin(egui::Margin::symmetric(center_margin as i8, 12))
                                     .show(ui, |ui| {
                                         ui.set_width(center_width);
-                                        ui.set_min_height(170.0);
+                                        ui.set_max_width(center_width);
+                                        ui.set_min_height(132.0);
                                         ui.label(egui::RichText::new("СЕЙЧАС ИГРАЕТ").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(18.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(84.0))).corner_radius(CornerRadius::same(18)));
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(76.0))).corner_radius(CornerRadius::same(18)));
                                             } else {
-                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
+                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
                                                 ui.painter().rect_filled(rect, 18.0, Color32::from_rgb(30, 94, 143));
                                                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "♫",
                                                     egui::FontId::proportional(34.0), Color32::from_white_alpha(210));
@@ -1750,7 +1752,7 @@ impl DynamicIslandApp {
                                                 ui.set_max_width((center_width - 110.0).max(90.0));
                                                 ui.add_space(24.0);
                                                 ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() { media.title.as_str() }
-                                                    else { "Нет активного воспроизведения" }).size(15.0).strong().color(Color32::WHITE));
+                                                    else { "Нет активного воспроизведения" }).size(13.0).strong().color(Color32::WHITE));
                                                 ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() { media.artist.as_str() }
                                                     else if media.has_session { media.source_app.as_str() } else { "Запустите музыку в любом приложении" })
                                                     .size(13.0).color(Color32::from_white_alpha(220)));
@@ -1788,13 +1790,14 @@ impl DynamicIslandApp {
                                     .inner_margin(egui::Margin::symmetric(side_margin as i8, 12))
                                     .show(ui, |ui| {
                                         ui.set_width(right_width);
-                                        ui.set_min_height(170.0);
+                                        ui.set_max_width(right_width);
+                                        ui.set_min_height(132.0);
                                         ui.label(egui::RichText::new("ФОКУС").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(28.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
-                                            .size(26.0).strong().monospace().color(Color32::WHITE));
+                                            .size(21.0).strong().monospace().color(Color32::WHITE));
                                         ui.label(egui::RichText::new(if focus_running { "Сессия выполняется" } else { "Готов к работе" })
-                                            .size(14.0).color(Color32::from_white_alpha(225)));
+                                            .size(12.0).color(Color32::from_white_alpha(225)));
                                         ui.add_space(12.0);
                                         let progress = if focus_total > 0.0 { (1.0 - focus_remaining / focus_total).clamp(0.0, 1.0) as f32 } else { 0.0 };
                                         let (bar, _) = ui.allocate_exact_size(Vec2::new(right_width - 44.0, 5.0), Sense::hover());
