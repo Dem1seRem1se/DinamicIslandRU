@@ -301,6 +301,26 @@ fn format_media_time(seconds: u64) -> String {
     format!("{minutes:02}:{remaining_seconds:02}")
 }
 
+fn estimate_media_position(
+    raw_position: u64,
+    is_playing: bool,
+    previous_sample: Option<(u64, Instant)>,
+    now: Instant,
+) -> (u64, (u64, Instant)) {
+    if !is_playing {
+        return (raw_position, (raw_position, now));
+    }
+
+    let (baseline_position, baseline_at) = match previous_sample {
+        Some((previous_raw, previous_at)) if previous_raw == raw_position => {
+            (previous_raw, previous_at)
+        }
+        _ => (raw_position, now),
+    };
+    let displayed = baseline_position.saturating_add(now.duration_since(baseline_at).as_secs());
+    (displayed, (baseline_position, baseline_at))
+}
+
 fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
     const TICKS_PER_SECOND: i64 = 10_000_000;
     let duration_ticks = (end_ticks - start_ticks).max(0);
@@ -349,7 +369,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             let mut selected_session_index: Option<usize> = None;
             // Some media providers keep TimelineProperties.Position static while playing.
             // Track the last raw sample and extrapolate monotonically between polls.
-            let mut timeline_samples: HashMap<String, (u64, u64, Instant)> = HashMap::new();
+            let mut timeline_samples: HashMap<String, (u64, Instant)> = HashMap::new();
 
             loop {
                 if manager.is_none() {
@@ -447,18 +467,16 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                             let sample_key = format!("{}|{}|{}", info.source_app, info.title, info.artist);
                             let sampled_at = Instant::now();
                             let raw_position = info.position_secs;
-                            if info.is_playing {
-                                if let Some((previous_raw, previous_display, previous_at)) = timeline_samples.get(&sample_key) {
-                                    if raw_position == *previous_raw {
-                                        info.position_secs = previous_display
-                                            .saturating_add(sampled_at.duration_since(*previous_at).as_secs());
-                                    }
-                                }
-                            }
-                            if info.duration_secs > 0 {
-                                info.position_secs = info.position_secs.min(info.duration_secs);
-                            }
-                            timeline_samples.insert(sample_key, (raw_position, info.position_secs, sampled_at));
+                            let (display_position, sample) = estimate_media_position(
+                                raw_position,
+                                info.is_playing,
+                                timeline_samples.get(&sample_key).copied(),
+                                sampled_at,
+                            );
+                            info.position_secs = display_position.min(
+                                if info.duration_secs > 0 { info.duration_secs } else { u64::MAX }
+                            );
+                            timeline_samples.insert(sample_key, sample);
                             session_handles.push(session);
                             session_infos.push(info);
                         }
@@ -1538,19 +1556,25 @@ impl DynamicIslandApp {
                     }
                     let painter = ui.painter();
                     let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
-                    let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
-                    // Draw one clean capsule. Extra glow layers and nested outlines
-                    // produced dark corner artifacts in the transparent WGPU viewport.
-                    // The native window itself is clipped to this rounded region,
-                    // so there is no rectangular transparent/black silhouette around it.
+                    // Match the drawn capsule radius to the native rounded window region.
+                    // An inset, antialiased outline softens the visible edge without
+                    // reintroducing a transparent WGPU window or its black silhouette.
+                    let radius = (visible_height * 0.5).round().clamp(38.0, 66.0) as u8;
+                    let capsule_radius = CornerRadius::same(radius);
                     painter.rect_filled(
                         glass_rect,
-                        CornerRadius::same(radius.max(38)),
+                        capsule_radius,
                         Color32::from_rgb(10, 14, 22),
                     );
+                    painter.rect_stroke(
+                        glass_rect.shrink(0.65),
+                        capsule_radius,
+                        Stroke::new(1.25, Color32::from_white_alpha(48)),
+                        StrokeKind::Inside,
+                    );
                     painter.line_segment(
-                        [Pos2::new(glass_rect.left() + 38.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 38.0, glass_rect.top() + 1.0)],
-                        Stroke::new(1.0, Color32::from_white_alpha(34)),
+                        [Pos2::new(glass_rect.left() + radius as f32, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - radius as f32, glass_rect.top() + 1.0)],
+                        Stroke::new(1.0, Color32::from_white_alpha(42)),
                     );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
                         ui.add_space(4.0);
@@ -1965,6 +1989,31 @@ mod app_data_tests {
         assert_eq!(format_media_time(0), "00:00");
         assert_eq!(format_media_time(125), "02:05");
         assert_eq!(format_media_time(3661), "61:01");
+    }
+
+    #[test]
+    fn media_position_interpolation_keeps_a_stable_time_baseline() {
+        let start = Instant::now();
+        let (first, sample) = estimate_media_position(42, true, None, start);
+        assert_eq!(first, 42);
+
+        let (second, next_sample) = estimate_media_position(
+            42, true, Some(sample), start + Duration::from_millis(1500)
+        );
+        assert_eq!(second, 43);
+        assert_eq!(next_sample.0, 42);
+        assert_eq!(next_sample.1, start);
+
+        let (paused, paused_sample) = estimate_media_position(
+            42, false, Some(next_sample), start + Duration::from_secs(2)
+        );
+        assert_eq!(paused, 42);
+        assert_eq!(paused_sample.1, start + Duration::from_secs(2));
+
+        let (resumed, _) = estimate_media_position(
+            42, true, Some(paused_sample), start + Duration::from_millis(3500)
+        );
+        assert_eq!(resumed, 43);
     }
 
     #[test]
