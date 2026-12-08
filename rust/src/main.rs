@@ -2218,13 +2218,16 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("Меняйте порядок стрелками. Скрытые карточки можно вернуть в любой момент.")
                 .size(11.0).color(Color32::from_rgb(158, 170, 188)));
             ui.add_space(8.0);
-            let widgets = ["Задачи", "Музыка", "Фокус"];
+            let mut widgets = self.design.island_widgets.clone();
+            for widget in default_island_widgets() {
+                if !widgets.iter().any(|name| name == &widget) { widgets.push(widget); }
+            }
             for widget in widgets {
-                let mut enabled = !self.design.hidden_island_widgets.iter().any(|name| name == widget);
+                let mut enabled = !self.design.hidden_island_widgets.iter().any(|name| name == &widget);
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut enabled, widget);
+                    ui.checkbox(&mut enabled, &widget);
                     if enabled {
-                        let position = self.design.island_widgets.iter().position(|name| name == widget).unwrap_or(0);
+                        let position = self.design.island_widgets.iter().position(|name| name == &widget).unwrap_or(0);
                         if ui.add_enabled(position > 0, egui::Button::new("↑").small()).on_hover_text("Переместить левее").clicked() {
                             self.design.island_widgets.swap(position, position - 1);
                         }
@@ -2235,9 +2238,9 @@ impl DynamicIslandApp {
                     }
                 });
                 if enabled {
-                    self.design.hidden_island_widgets.retain(|name| name != widget);
+                    self.design.hidden_island_widgets.retain(|name| name != &widget);
                     if !self.design.island_widgets.iter().any(|name| name == widget) {
-                        self.design.island_widgets.push(widget.to_owned());
+                        self.design.island_widgets.push(widget.clone());
                     }
                 } else if !self.design.hidden_island_widgets.iter().any(|name| name == widget) {
                     self.design.hidden_island_widgets.push(widget.to_owned());
