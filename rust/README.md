@@ -147,3 +147,7 @@ Fixed settings persistence on Windows: `std::fs::rename` does not replace an exi
 ## Liquid Glass interface integration — 2026-12-08
 
 Integrated the Liquid Glass UI implementation from `Дополнение/rust/src/main.rs`: gradient island body, soft accent glow, glass sheen and rim, frosted cards, circular glass controls, truncated single-line labels, and progress indicators. Updated the island dashboard and tab strip styling. Preserved the Windows-safe direct settings write introduced in the main branch. The existing WGSL shader and validation test remain sourced from `rust/src/shaders`. CI and Windows runtime validation are required.
+
+## Main application Liquid Glass styling
+
+The main Rust application now shares the floating island's Liquid Glass visual language: translucent graphite/navy surfaces, subtle bright rims, accent-aware interactive controls and consistent spacing. The home hero and quick-access cards use the same glass-card renderer as the island. Navigation, top bar and content workspace use the coordinated palette. This is a presentation-only change; page logic, settings and data storage remain unchanged. Verify the final appearance in the Windows runtime.
