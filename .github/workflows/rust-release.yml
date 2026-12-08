@@ -56,9 +56,9 @@ jobs:
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" installer/DynamicIslandRU.iss
+          & $iscc "/DAppVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" rust/installer/DynamicIslandRU.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item installer/output/DynamicIslandRU-Setup-win-x64.exe dist/DynamicIslandRU-Setup-win-x64.exe
+          Copy-Item rust/installer/output/DynamicIslandRU-Setup-win-x64.exe dist/DynamicIslandRU-Setup-win-x64.exe
 
       - name: Generate SHA-256 checksums
         shell: pwsh
