@@ -108,20 +108,26 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
     style.visuals.dark_mode = true;
     style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 249));
-    style.visuals.panel_fill = Color32::from_rgb(28, 29, 32);
-    style.visuals.window_fill = Color32::from_rgb(38, 39, 43);
-    style.visuals.extreme_bg_color = Color32::from_rgb(22, 23, 26);
-    style.visuals.faint_bg_color = Color32::from_rgb(45, 47, 53);
-    style.visuals.text_edit_bg_color = Some(Color32::from_rgb(29, 30, 34));
-    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(40, 41, 46);
+    // Reuse the island's Liquid Glass language throughout the main workspace.
+    let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
+    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 82);
+    style.visuals.panel_fill = Color32::from_rgb(22, 26, 35);
+    style.visuals.window_fill = Color32::from_rgb(25, 30, 41);
+    style.visuals.extreme_bg_color = Color32::from_rgb(15, 19, 27);
+    style.visuals.faint_bg_color = Color32::from_rgb(42, 49, 63);
+    style.visuals.text_edit_bg_color = Some(Color32::from_rgba_unmultiplied(15, 20, 29, 220));
+    style.visuals.widgets.noninteractive.bg_fill = Color32::from_white_alpha(12);
     style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(205, 216, 232));
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(52, 54, 60);
+    style.visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(16);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(38));
     style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(222, 230, 242));
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(62, 67, 78);
+    style.visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(38);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(82));
     style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, Color32::WHITE);
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(0, 105, 218);
+    style.visuals.widgets.active.bg_fill = accent_fill;
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 170));
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
-    style.visuals.selection.bg_fill = Color32::from_rgb(0, 105, 218);
+    style.visuals.selection.bg_fill = accent_fill;
     style.visuals.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(105) };
     style.visuals.window_corner_radius = CornerRadius::same(16);
     style.visuals.menu_corner_radius = CornerRadius::same(10);
@@ -129,8 +135,8 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
-    style.spacing.item_spacing = Vec2::new(12.0, 11.0);
-    style.spacing.button_padding = Vec2::new(14.0, 8.0);
+    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
+    style.spacing.button_padding = Vec2::new(12.0, 7.0);
     style.spacing.indent = 20.0;
     ctx.set_style_of(egui::Theme::Dark, style);
 }
@@ -1251,10 +1257,9 @@ impl DynamicIslandApp {
             });
         });
         ui.add_space(22.0);
-        egui::Frame::default().fill(Color32::from_rgb(37, 39, 44))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(61, 63, 70)))
-            .corner_radius(CornerRadius::same(20)).inner_margin(egui::Margin::same(22))
-            .show(ui, |ui| {
+        let glass_width = ui.available_width();
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        glass_card(ui, accent, 20, 22, glass_width, 156.0, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("ВАШ ЦЕНТР УПРАВЛЕНИЯ").size(9.0).strong().color(Color32::from_rgb(10, 132, 255)));
@@ -1280,10 +1285,8 @@ impl DynamicIslandApp {
         ui.horizontal_wrapped(|ui| {
             let shortcuts = [("☑", "Задачи", "Планируйте дела"), ("▤", "Заметки", "Записывайте идеи"), ("◷", "Фокус", "Время концентрации"), ("♫", "Музыка", "Управление плеером")];
             for (symbol, page, subtitle) in shortcuts {
-                egui::Frame::default().fill(Color32::from_rgb(38, 40, 45))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(59, 61, 68)))
-                    .corner_radius(CornerRadius::same(14)).inner_margin(14.0).show(ui, |ui| {
-                        ui.set_min_width(105.0);
+                glass_card(ui, accent, 16, 14, 150.0, 112.0, |ui| {
+                        ui.set_min_width(122.0);
                         ui.label(egui::RichText::new(symbol).size(20.0).color(Color32::from_rgb(10, 132, 255)));
                         ui.add_space(5.0);
                         ui.label(egui::RichText::new(page).strong().color(Color32::WHITE));
@@ -2203,7 +2206,8 @@ impl eframe::App for DynamicIslandApp {
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(28, 29, 33))
+                    .fill(Color32::from_rgba_unmultiplied(29, 36, 49, 238))
+                    .stroke(Stroke::new(1.0, Color32::from_white_alpha(24)))
                     .inner_margin(egui::Margin::symmetric(28, 18)),
             )
             .show(ui, |ui| {
@@ -2242,8 +2246,8 @@ impl eframe::App for DynamicIslandApp {
             .resizable(false)
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(34, 35, 39))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(55, 56, 62)))
+                    .fill(Color32::from_rgba_unmultiplied(25, 31, 43, 242))
+                    .stroke(Stroke::new(1.0, Color32::from_white_alpha(28)))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ui, |ui| self.show_sidebar(ui));
@@ -2251,7 +2255,7 @@ impl eframe::App for DynamicIslandApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(28, 29, 33))
+                    .fill(Color32::from_rgba_unmultiplied(20, 25, 35, 246))
                     .inner_margin(egui::Margin::same(28)),
             )
             .show(ui, |ui| {
