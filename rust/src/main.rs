@@ -95,6 +95,16 @@ struct DesignSettings {
     font_family: String,
     font_size: f32,
     island_tabs: Vec<String>,
+    #[serde(default = "default_island_widgets")]
+    island_widgets: Vec<String>,
+    #[serde(default)]
+    hidden_island_widgets: Vec<String>,
+    #[serde(default = "default_card_spacing")]
+    card_spacing: f32,
+    #[serde(default = "default_island_scale")]
+    island_scale: f32,
+    #[serde(default = "default_border_strength")]
+    border_strength: f32,
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
@@ -1002,6 +1012,13 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
         sender,
     )
 }
+fn default_island_widgets() -> Vec<String> {
+    vec!["Задачи".to_owned(), "Музыка".to_owned(), "Фокус".to_owned()]
+}
+fn default_card_spacing() -> f32 { 10.0 }
+fn default_island_scale() -> f32 { 1.0 }
+fn default_border_strength() -> f32 { 0.55 }
+
 impl Default for DesignSettings {
     fn default() -> Self {
         Self {
@@ -1012,6 +1029,11 @@ impl Default for DesignSettings {
             font_family: "Стандартный".to_owned(),
             font_size: 15.0,
             island_tabs: vec!["Обзор".to_owned(), "Заметки".to_owned(), "Календарь".to_owned()],
+            island_widgets: default_island_widgets(),
+            hidden_island_widgets: Vec::new(),
+            card_spacing: default_card_spacing(),
+            island_scale: default_island_scale(),
+            border_strength: default_border_strength(),
         }
     }
 }
@@ -1607,7 +1629,7 @@ impl DynamicIslandApp {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
             ("⌂", "Главная"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
-            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚙", "Настройки"),
+            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("✦", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
@@ -2175,34 +2197,144 @@ impl DynamicIslandApp {
         });
     }
 
-    fn show_settings(&mut self, ui: &mut egui::Ui) {
-        let update_repaint_ctx = ui.ctx().clone();
+    fn show_island_builder(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Настройки", "Внешний вид, поведение приложения и обновления", accent);
+        page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Конструктор острова",
+            "Соберите собственный вид: порядок карточек, виджеты и оформление", accent);
 
+        // Live visual mock-up of the island, using the current saved card order and visibility.
+        glass_panel(ui, accent, 20, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("ПРЕДПРОСМОТР").size(10.0).strong().color(accent));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new("Пример внешнего вида").size(10.0).color(Color32::from_rgb(150, 164, 184)));
+                });
+            });
+            ui.add_space(10.0);
+            let visible: Vec<String> = self.design.island_widgets.iter()
+                .filter(|name| !self.design.hidden_island_widgets.contains(name))
+                .cloned().collect();
+            let preview_width = ui.available_width().min(720.0);
+            egui::Frame::default()
+                .fill(Color32::from_rgba_unmultiplied(13, 18, 28, (self.design.opacity.clamp(0.05, 1.0) * 255.0) as u8))
+                .stroke(Stroke::new(1.0 + self.design.border_strength.clamp(0.0, 1.0) * 1.5,
+                    Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 80 + (self.design.border_strength * 120.0) as u8)))
+                .corner_radius(CornerRadius::same((self.design.radius.clamp(0.12, 0.36) * 100.0) as u8))
+                .inner_margin(egui::Margin::same(16))
+                .show(ui, |ui| {
+                    ui.set_min_width((preview_width - 32.0).max(280.0));
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("СР 08 ДЕК").size(10.0).color(Color32::from_white_alpha(150)));
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string())
+                                .size(15.0).strong().monospace().color(Color32::WHITE));
+                        });
+                    });
+                    ui.add_space(10.0);
+                    if visible.is_empty() {
+                        ui.label(egui::RichText::new("Все карточки скрыты — добавьте виджет ниже")
+                            .size(12.0).color(Color32::from_white_alpha(170)));
+                    } else {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = self.design.card_spacing.clamp(4.0, 24.0);
+                            let width = ((ui.available_width() - self.design.card_spacing * (visible.len().saturating_sub(1)) as f32)
+                                / visible.len() as f32).max(90.0);
+                            for name in &visible {
+                                let (color, subtitle) = match name.as_str() {
+                                    "Задачи" => (Color32::from_rgb(255, 156, 92), "Следующая задача"),
+                                    "Музыка" => (Color32::from_rgb(98, 176, 255), "Сейчас играет"),
+                                    "Фокус" => (Color32::from_rgb(170, 140, 255), "25:00"),
+                                    _ => (accent, "Виджет"),
+                                };
+                                glass_card(ui, color, 18, 10, width, 76.0, |ui| {
+                                    glass_text(ui, name.to_uppercase(), 9.0, Color32::from_white_alpha(155), true);
+                                    ui.add_space(5.0);
+                                    glass_text(ui, subtitle, 12.0, Color32::WHITE, true);
+                                });
+                            }
+                        });
+                    }
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new("Заметки  ·  Календарь  ·  Быстрые вкладки")
+                        .size(10.0).color(Color32::from_white_alpha(130)));
+                });
+        });
+
+        ui.add_space(12.0);
         glass_panel(ui, accent, 18, |ui| {
-            ui.label(egui::RichText::new("ВНЕШНИЙ ВИД").size(10.0).strong().color(accent));
+            ui.label(egui::RichText::new("КАРТОЧКИ И ИХ ПОРЯДОК").size(10.0).strong().color(accent));
+            ui.label(egui::RichText::new("Меняйте порядок стрелками. Скрытые карточки можно вернуть в любой момент.")
+                .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+            ui.add_space(8.0);
+            let mut widgets = self.design.island_widgets.clone();
+            for widget in default_island_widgets() {
+                if !widgets.iter().any(|name| name == &widget) { widgets.push(widget); }
+            }
+            for widget in widgets {
+                let mut enabled = !self.design.hidden_island_widgets.iter().any(|name| name == &widget);
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut enabled, &widget);
+                    if enabled {
+                        let position = self.design.island_widgets.iter().position(|name| name == &widget).unwrap_or(0);
+                        if ui.add_enabled(position > 0, egui::Button::new("↑").small()).on_hover_text("Переместить левее").clicked() {
+                            self.design.island_widgets.swap(position, position - 1);
+                        }
+                        if ui.add_enabled(position + 1 < self.design.island_widgets.len(), egui::Button::new("↓").small())
+                            .on_hover_text("Переместить правее").clicked() {
+                            self.design.island_widgets.swap(position, position + 1);
+                        }
+                    }
+                });
+                if enabled {
+                    self.design.hidden_island_widgets.retain(|name| name != &widget);
+                    if !self.design.island_widgets.iter().any(|name| name == &widget) {
+                        self.design.island_widgets.push(widget.clone());
+                    }
+                } else if !self.design.hidden_island_widgets.iter().any(|name| name == &widget) {
+                    self.design.hidden_island_widgets.push(widget.to_owned());
+                }
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button("По умолчанию").clicked() {
+                    self.design.island_widgets = default_island_widgets();
+                    self.design.hidden_island_widgets.clear();
+                }
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new("Сохранить конфигурацию").fill(accent)).clicked() {
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                        self.settings_status = match save_design(&self.design) {
+                            Ok(()) => "Конфигурация острова сохранена".to_owned(),
+                            Err(error) => format!("Ошибка сохранения: {error}"),
+                        };
+                    }
+                });
+            });
+        });
+
+        ui.add_space(12.0);
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ОФОРМЛЕНИЕ ОСТРОВА").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label("Цвет акцента");
                 let mut color = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
                 if ui.color_edit_button_srgba(&mut color).changed() {
                     self.design.accent = [color.r(), color.g(), color.b()];
+                    apply_app_style(ui.ctx(), &self.design);
                 }
                 ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b()))
                     .size(11.0).color(Color32::from_rgb(158, 170, 188)));
             });
-            ui.add_space(6.0);
-            ui.add(egui::Slider::new(&mut self.design.opacity, 0.05..=1.0)
-                .text("Непрозрачность фона острова").step_by(0.01).show_value(true));
-            ui.label(egui::RichText::new(format!("Прозрачность фона: {:.0}%", (1.0 - self.design.opacity.clamp(0.05, 1.0)) * 100.0))
-                .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+            ui.add(egui::Slider::new(&mut self.design.opacity, 0.05..=1.0).text("Непрозрачность фона").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
-            ui.add_space(8.0);
+            ui.add(egui::Slider::new(&mut self.design.border_strength, 0.0..=1.0).text("Выраженность рамки").step_by(0.01));
+            ui.add(egui::Slider::new(&mut self.design.card_spacing, 4.0..=24.0).text("Расстояние между карточками").step_by(1.0));
+            ui.add(egui::Slider::new(&mut self.design.island_scale, 0.8..=1.2).text("Масштаб острова").step_by(0.01));
             ui.horizontal(|ui| {
                 ui.label("Семейство шрифта");
-                egui::ComboBox::from_id_salt("design-font-family")
+                egui::ComboBox::from_id_salt("builder-font-family")
                     .selected_text(&self.design.font_family)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut self.design.font_family, "Стандартный".to_owned(), "Стандартный");
@@ -2210,17 +2342,26 @@ impl DynamicIslandApp {
                     });
             });
             ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
-            ui.add_space(10.0);
-            if ui.add_sized([190.0, 36.0], egui::Button::new("Сохранить оформление")
-                .fill(accent).stroke(Stroke::NONE).corner_radius(10.0)).clicked() {
+            if ui.add(egui::Button::new("Применить и сохранить всё оформление").fill(accent)).clicked() {
                 apply_app_style(ui.ctx(), &self.design);
                 self.settings_status = match save_design(&self.design) {
-                    Ok(()) => "Настройки оформления сохранены".to_owned(),
-                    Err(error) => format!("Не удалось сохранить оформление: {error}"),
+                    Ok(()) => "Оформление острова сохранено".to_owned(),
+                    Err(error) => format!("Ошибка сохранения: {error}"),
                 };
             }
+            if !self.settings_status.is_empty() {
+                ui.label(egui::RichText::new(&self.settings_status).size(11.0).color(Color32::from_rgb(145, 210, 170)));
+            }
         });
+    }
 
+    fn show_settings(&mut self, ui: &mut egui::Ui) {
+        let update_repaint_ctx = ui.ctx().clone();
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Настройки", "Внешний вид, поведение приложения и обновления", accent);
+
+        ui.label(egui::RichText::new("Настройка внешнего вида острова перенесена в раздел «Конструктор острова».")
+            .size(12.0).color(Color32::from_rgb(158, 170, 188)));
         ui.add_space(12.0);
         glass_panel(ui, accent, 18, |ui| {
             ui.label(egui::RichText::new("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
@@ -2341,7 +2482,7 @@ impl DynamicIslandApp {
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([660.0, 344.0])
+            .with_inner_size([660.0 * island_design.lock().map(|d| d.island_scale).unwrap_or(1.0).clamp(0.8, 1.2), 344.0 * island_design.lock().map(|d| d.island_scale).unwrap_or(1.0).clamp(0.8, 1.2)])
             .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
@@ -2519,79 +2660,85 @@ impl DynamicIslandApp {
                         });
                         ui.add_space(8.0);
 
-                        let total = ui.available_width();
-                        let gap = 10.0;
-                        let side = ((total - gap * 2.0) / 3.6).floor();
-                        let mid = (total - gap * 2.0 - side * 2.0).floor();
-                        let card_h = 134.0;
+                        let configured = glass_design.island_widgets.clone();
+                        let visible_widgets: Vec<String> = configured.into_iter()
+                            .filter(|name| !glass_design.hidden_island_widgets.contains(name))
+                            .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
+                            .collect();
+                        let gap = glass_design.card_spacing.clamp(4.0, 24.0);
+                        let count = visible_widgets.len().max(1);
+                        let card_width = ((ui.available_width() - gap * (count.saturating_sub(1)) as f32) / count as f32).max(110.0);
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            glass_card(ui, warm, 24, 14, side, card_h, |ui| {
-                                card_label(ui, "ЗАДАЧИ", warm, text_muted);
-                                ui.add_space(6.0);
-                                glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                    15.0, text_main, true);
-                                glass_text(ui, format!("Выполнено {completed_tasks} из {}", tasks.len()), 11.0, text_muted, false);
-                            });
-                            glass_card(ui, cool, 24, 14, mid, card_h, |ui| {
-                                let inner_w = mid - 28.0;
-                                let text_w = (inner_w - 52.0 - 8.0).max(60.0);
-                                ui.horizontal(|ui| {
-                                    if let Some(texture) = &artwork_texture {
-                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(52.0))).corner_radius(CornerRadius::same(14)));
-                                    } else {
-                                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                                        ui.painter().rect_filled(rect, 14.0, Color32::from_white_alpha(22));
-                                        ui.painter().rect_stroke(rect, 14.0, Stroke::new(1.0, Color32::from_white_alpha(50)), StrokeKind::Inside);
-                                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
-                                            FontId::proportional(24.0), Color32::from_white_alpha(210));
-                                    }
-                                    ui.vertical(|ui| {
-                                        ui.set_width(text_w);
-                                        ui.add_space(4.0);
-                                        glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
-                                            else { "Нет воспроизведения".to_owned() }, 14.0, text_main, true);
-                                        glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                            else if media.has_session { media.source_app.clone() }
-                                            else { "Запустите музыку в любом приложении".to_owned() }, 11.0, text_muted, false);
-                                    });
-                                });
-                                if media.has_session {
-                                    ui.horizontal(|ui| {
-                                        if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
-                                            let _ = media_commands.send(MediaCommand::Previous);
-                                        }
-                                        if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                            island_icons.as_ref(), "Воспроизведение / пауза") {
-                                            let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                        }
-                                        if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
-                                            let _ = media_commands.send(MediaCommand::Next);
-                                        }
-                                    });
-                                    // Keep the track timer on its own row below the transport controls.
-                                    // This prevents the time label from colliding with the previous/play/next buttons.
-                                    ui.horizontal(|ui| {
-                                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
-                                                format_media_time(media.duration_secs))).size(10.0).monospace().color(text_muted));
+                            for widget in &visible_widgets {
+                                match widget.as_str() {
+                                    "Задачи" => glass_card(ui, warm, 24, 14, card_width, 134.0, |ui| {
+                                        card_label(ui, "ЗАДАЧИ", warm, text_muted);
+                                        ui.add_space(6.0);
+                                        glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                            15.0, text_main, true);
+                                        glass_text(ui, format!("Выполнено {completed_tasks} из {}", tasks.len()), 11.0, text_muted, false);
+                                    }),
+                                    "Музыка" => glass_card(ui, cool, 24, 14, card_width, 134.0, |ui| {
+                                        let inner_w = card_width - 28.0;
+                                        let text_w = (inner_w - 52.0 - 8.0).max(45.0);
+                                        ui.horizontal(|ui| {
+                                            if let Some(texture) = &artwork_texture {
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(52.0))).corner_radius(CornerRadius::same(14)));
+                                            } else {
+                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
+                                                ui.painter().rect_filled(rect, 14.0, Color32::from_white_alpha(22));
+                                                ui.painter().rect_stroke(rect, 14.0, Stroke::new(1.0, Color32::from_white_alpha(50)), StrokeKind::Inside);
+                                                ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
+                                                    FontId::proportional(24.0), Color32::from_white_alpha(210));
+                                            }
+                                            ui.vertical(|ui| {
+                                                ui.set_width(text_w);
+                                                ui.add_space(4.0);
+                                                glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
+                                                    else { "Нет воспроизведения".to_owned() }, 14.0, text_main, true);
+                                                glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
+                                                    else if media.has_session { media.source_app.clone() }
+                                                    else { "Запустите музыку в любом приложении".to_owned() }, 11.0, text_muted, false);
+                                            });
                                         });
-                                    });
-                                    let progress = if media.duration_secs > 0 {
-                                        media.position_secs as f32 / media.duration_secs as f32
-                                    } else { 0.0 };
-                                    glass_progress(ui, inner_w, progress, accent);
+                                        if media.has_session {
+                                            ui.horizontal(|ui| {
+                                                if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
+                                                    let _ = media_commands.send(MediaCommand::Previous);
+                                                }
+                                                if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                                    island_icons.as_ref(), "Воспроизведение / пауза") {
+                                                    let _ = media_commands.send(MediaCommand::TogglePlayPause);
+                                                }
+                                                if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
+                                                    let _ = media_commands.send(MediaCommand::Next);
+                                                }
+                                            });
+                                            ui.allocate_ui_with_layout(
+                                                Vec2::new(inner_w, 14.0),
+                                                Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
+                                                        format_media_time(media.duration_secs))).size(10.0).monospace().color(text_muted));
+                                                },
+                                            );
+                                            let progress = if media.duration_secs > 0 { media.position_secs as f32 / media.duration_secs as f32 } else { 0.0 };
+                                            glass_progress(ui, inner_w, progress, accent);
+                                        }
+                                    }),
+                                    "Фокус" => glass_card(ui, violet, 24, 14, card_width, 134.0, |ui| {
+                                        card_label(ui, "ФОКУС", violet, text_muted);
+                                        ui.add_space(6.0);
+                                        ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
+                                            .size(26.0).strong().monospace().color(text_main));
+                                        glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 11.0, text_muted, false);
+                                        ui.add_space(8.0);
+                                        glass_progress(ui, card_width - 28.0, focus_fraction, violet);
+                                    }),
+                                    _ => {}
                                 }
-                            });
-                            glass_card(ui, violet, 24, 14, side, card_h, |ui| {
-                                card_label(ui, "ФОКУС", violet, text_muted);
-                                ui.add_space(6.0);
-                                ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
-                                    .size(26.0).strong().monospace().color(text_main));
-                                glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 11.0, text_muted, false);
-                                ui.add_space(8.0);
-                                glass_progress(ui, side - 28.0, focus_fraction, violet);
-                            });
+                            }
                         });
 
                         ui.add_space(10.0);
@@ -2748,6 +2895,8 @@ impl eframe::App for DynamicIslandApp {
                             self.show_calendar(ui);
                         } else if self.active_page == "Система" {
                             self.show_system(ui);
+                        } else if self.active_page == "Конструктор острова" {
+                            self.show_island_builder(ui);
                         } else if self.active_page == "Настройки" {
                             self.show_settings(ui);
                         } else {
