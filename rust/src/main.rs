@@ -513,8 +513,12 @@ fn glass_card(
     let response = egui::Frame::default()
         .inner_margin(egui::Margin::same(pad))
         .show(ui, |ui| {
-            ui.set_width(inner_width);
+            // Fixed card slots must not grow to the natural width of nested horizontal rows.
+            // This was allowing the music card to push the focus card outside the island.
+            ui.set_min_width(inner_width);
+            ui.set_max_width(inner_width);
             ui.set_min_height(inner_height);
+            ui.set_clip_rect(ui.max_rect());
             add_contents(ui);
         })
         .response;
@@ -1332,6 +1336,48 @@ fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Opti
     });
 }
 
+fn show_update_notification(
+    ctx: &egui::Context,
+    assets_state: &Arc<Mutex<Option<UpdateAssets>>>,
+    dismissed_tag: &Arc<Mutex<Option<String>>>,
+) {
+    let info = assets_state.lock().ok().and_then(|state| state.clone())
+        .filter(|info| info.update_available);
+    let Some(info) = info else { return; };
+    let already_dismissed = dismissed_tag.lock().map(|tag| tag.as_deref() == Some(info.tag.as_str())).unwrap_or(false);
+    if already_dismissed {
+        return;
+    }
+
+    egui::Area::new(egui::Id::new("dynamic-island-update-notification"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-18.0, 18.0))
+        .show(ctx, |ui| {
+            egui::Frame::default()
+                .fill(Color32::from_rgb(35, 48, 65))
+                .stroke(Stroke::new(1.0, Color32::from_rgb(82, 150, 225)))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new("ДОСТУПНО ОБНОВЛЕНИЕ")
+                                .size(10.0).strong().color(Color32::from_rgb(126, 190, 255)));
+                            ui.label(egui::RichText::new(format!("Версия {}", info.tag))
+                                .size(14.0).strong().color(Color32::WHITE));
+                            ui.label(egui::RichText::new("Откройте Настройки → Обновления")
+                                .size(10.0).color(Color32::from_rgb(180, 193, 211)));
+                        });
+                        if ui.button("×").on_hover_text("Скрыть уведомление").clicked() {
+                            if let Ok(mut tag) = dismissed_tag.lock() {
+                                *tag = Some(info.tag.clone());
+                            }
+                        }
+                    });
+                });
+        });
+}
+
 fn download_verified_update(url: String, file_name: &'static str, checksums_url: String, status: Arc<Mutex<String>>, launch_installer: bool, exit_request: Arc<AtomicBool>, repaint_ctx: egui::Context) {
     thread::spawn(move || {
         let result = (|| -> Result<PathBuf, String> {
@@ -1489,6 +1535,7 @@ struct DynamicIslandApp {
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
     update_assets: Arc<Mutex<Option<UpdateAssets>>>,
+    update_notification_dismissed: Arc<Mutex<Option<String>>>,
     update_exit_requested: Arc<AtomicBool>,
     settings_status: String,
     last_update_check: Instant,
@@ -1544,6 +1591,7 @@ impl DynamicIslandApp {
             github_token_input: String::new(),
             update_status,
             update_assets,
+            update_notification_dismissed: Arc::new(Mutex::new(None)),
             update_exit_requested: Arc::new(AtomicBool::new(false)),
             settings_status: String::new(),
             last_update_check: Instant::now(),
@@ -2271,6 +2319,8 @@ impl DynamicIslandApp {
         let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
         let artwork_texture = self.media_artwork_texture.clone();
+        let update_assets = Arc::clone(&self.update_assets);
+        let update_notification_dismissed = Arc::clone(&self.update_notification_dismissed);
         let island_icons = self.island_icon_textures.clone();
         let tasks = self.data.tasks.clone();
         let notes_preview = self.data.notes.clone();
@@ -2556,6 +2606,8 @@ impl DynamicIslandApp {
                     }
                 });
 
+            show_update_notification(&island_ctx, &update_assets, &update_notification_dismissed);
+
             if let Some(new_size) = resize_to {
                 island_ctx.send_viewport_cmd(ViewportCommand::InnerSize(new_size));
                 let x = ((monitor_size.x - new_size.x) * 0.5).max(0.0);
@@ -2579,6 +2631,13 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
+        if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
+            if let Ok(mut status) = self.update_status.lock() {
+                *status = "Автоматически проверяю GitHub…".to_owned();
+            }
+            check_github_release(Arc::clone(&self.update_status), Arc::clone(&self.update_assets));
+            self.last_update_check = Instant::now();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -2608,12 +2667,6 @@ impl eframe::App for DynamicIslandApp {
         } else {
             self.focus_last_tick = now;
         }
-        if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
-            if let Ok(mut status) = self.update_status.lock() { *status = "Автоматически проверяю GitHub…".to_owned(); }
-            check_github_release(Arc::clone(&self.update_status), Arc::clone(&self.update_assets));
-            self.last_update_check = Instant::now();
-        }
-
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
@@ -2704,6 +2757,7 @@ impl eframe::App for DynamicIslandApp {
                     });
             });
 
+        show_update_notification(&ctx, &self.update_assets, &self.update_notification_dismissed);
         self.show_island_viewport(&ctx);
         if self.hide_root_after_island_open {
             self.hide_root_after_island_open = false;
