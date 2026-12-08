@@ -1208,110 +1208,91 @@ impl DynamicIslandApp {
 
     fn show_music(&mut self, ui: &mut egui::Ui) {
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
-        if self.media_selection_pending && media.selected_session_index == self.selected_media_index {
-            self.media_selection_pending = false;
-        }
-        if media.sessions.is_empty() {
-            self.selected_media_index = 0;
-            self.media_selection_pending = false;
-        } else if self.selected_media_index >= media.sessions.len() {
-            self.selected_media_index = media.selected_session_index.min(media.sessions.len() - 1);
-            self.media_selection_pending = false;
-        } else if !self.media_selection_pending {
-            self.selected_media_index = media.selected_session_index;
-        }
+        if self.media_selection_pending && media.selected_session_index == self.selected_media_index { self.media_selection_pending = false; }
+        if media.sessions.is_empty() { self.selected_media_index = 0; self.media_selection_pending = false; }
+        else if self.selected_media_index >= media.sessions.len() { self.selected_media_index = media.selected_session_index.min(media.sessions.len()-1); self.media_selection_pending = false; }
+        else if !self.media_selection_pending { self.selected_media_index = media.selected_session_index; }
         let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
-        ui.heading("Музыка");
-        ui.label(
-            egui::RichText::new("Управление системными медиасеансами Windows · совместимые плееры и браузеры")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(18.0);
+
+        ui.label(egui::RichText::new("МУЗЫКА").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
+        ui.label(egui::RichText::new("Сейчас играет").size(28.0).strong().color(Color32::WHITE));
+        ui.label(egui::RichText::new("Управление воспроизведением на этом устройстве").size(13.0).color(Color32::from_rgb(158, 160, 168)));
+        ui.add_space(20.0);
 
         if media.sessions.len() > 1 {
-            ui.horizontal(|ui| {
-                ui.label("Активный плеер:");
-                let mut selected_index = self.selected_media_index;
-                egui::ComboBox::from_id_salt("media-session-select")
-                    .selected_text(format!("{} · {}", selected.source_app, selected.title))
-                    .show_ui(ui, |ui| {
-                        for (index, session) in media.sessions.iter().enumerate() {
-                            let label = if session.artist.is_empty() {
-                                format!("{} · {}", session.source_app, session.title)
-                            } else {
-                                format!("{} · {} — {}", session.source_app, session.title, session.artist)
-                            };
-                            ui.selectable_value(&mut selected_index, index, label);
-                        }
-                    });
-                if selected_index != self.selected_media_index {
-                    self.selected_media_index = selected_index;
-                    self.media_selection_pending = true;
-                    let _ = self.media_commands.send(MediaCommand::SelectSession(selected_index));
-                }
+            egui::Frame::default().fill(Color32::from_rgb(37, 39, 44)).corner_radius(CornerRadius::same(12)).inner_margin(12.0).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(Color32::from_rgb(145, 147, 155)));
+                    let mut selected_index = self.selected_media_index;
+                    egui::ComboBox::from_id_salt("media-session-select")
+                        .selected_text(format!("{} · {}", selected.source_app, selected.title))
+                        .show_ui(ui, |ui| {
+                            for (index, session) in media.sessions.iter().enumerate() {
+                                let label = if session.artist.is_empty() { format!("{} · {}", session.source_app, session.title) }
+                                    else { format!("{} · {} — {}", session.source_app, session.title, session.artist) };
+                                ui.selectable_value(&mut selected_index, index, label);
+                            }
+                        });
+                    if selected_index != self.selected_media_index {
+                        self.selected_media_index = selected_index; self.media_selection_pending = true;
+                        let _ = self.media_commands.send(MediaCommand::SelectSession(selected_index));
+                    }
+                });
             });
-            ui.add_space(10.0);
+            ui.add_space(12.0);
         }
 
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.set_min_width(500.0);
-            ui.horizontal(|ui| {
-                if let Some(texture) = &self.media_artwork_texture {
-                    ui.add(egui::Image::new((texture.id(), Vec2::splat(88.0))).corner_radius(10.0));
-                } else {
-                    ui.label(egui::RichText::new("♫").size(42.0).color(Color32::from_rgb(77, 156, 255)));
-                }
-                ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Сейчас ничего не воспроизводится" }).size(19.0).strong());
-                    ui.label(
-                        egui::RichText::new(if media.has_session && !selected.artist.is_empty() {
-                            selected.artist.as_str()
-                        } else if media.has_session {
-                            selected.source_app.as_str()
-                        } else {
-                            "Запустите музыку в совместимом приложении"
-                        })
-                        .color(Color32::from_rgb(145, 162, 186)),
-                    );
+        egui::Frame::default().fill(Color32::from_rgb(37, 39, 44))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
+            .corner_radius(CornerRadius::same(22)).inner_margin(egui::Margin::same(24))
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    if let Some(texture) = &self.media_artwork_texture {
+                        ui.add(egui::Image::new((texture.id(), Vec2::splat(148.0))).corner_radius(18.0));
+                    } else {
+                        egui::Frame::default().fill(Color32::from_rgb(49, 54, 64))
+                            .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::same(35)).show(ui, |ui| {
+                                ui.label(egui::RichText::new("♫").size(58.0).color(Color32::from_rgb(10, 132, 255)));
+                            });
+                    }
+                    ui.add_space(16.0);
+                    ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Ничего не воспроизводится" })
+                        .size(21.0).strong().color(Color32::WHITE));
+                    ui.label(egui::RichText::new(if media.has_session && !selected.artist.is_empty() { selected.artist.as_str() }
+                        else if media.has_session { selected.source_app.as_str() } else { "Запустите музыку в совместимом приложении" })
+                        .size(12.0).color(Color32::from_rgb(164, 166, 174)));
+                    ui.add_space(20.0);
+                    let progress = if selected.duration_secs > 0 { selected.position_secs as f32 / selected.duration_secs as f32 } else { 0.0 };
+                    ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(460.0).fill(Color32::from_rgb(10, 132, 255)));
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(format_media_time(selected.position_secs)).size(10.0).color(Color32::from_rgb(150, 152, 160)));
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(format!("-{}", format_media_time(selected.duration_secs.saturating_sub(selected.position_secs)))).size(10.0).color(Color32::from_rgb(150, 152, 160)));
+                        });
+                    });
+                    ui.add_space(16.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space((ui.available_width() - 176.0).max(0.0) * 0.5);
+                        ui.add_enabled_ui(media.has_session, |ui| {
+                            if ui.add_sized([48.0, 42.0], egui::Button::new("⏮").corner_radius(21.0)).clicked() {
+                                let _ = self.media_commands.send(MediaCommand::Previous);
+                            }
+                            if ui.add_sized([62.0, 48.0], egui::Button::new(if selected.is_playing { "Ⅱ" } else { "▶" })
+                                .fill(Color32::from_rgb(10, 132, 255)).stroke(Stroke::NONE).corner_radius(24.0)).clicked() {
+                                let _ = self.media_commands.send(MediaCommand::TogglePlayPause);
+                            }
+                            if ui.add_sized([48.0, 42.0], egui::Button::new("⏭").corner_radius(21.0)).clicked() {
+                                let _ = self.media_commands.send(MediaCommand::Next);
+                            }
+                        });
+                    });
                 });
             });
-            ui.add_space(14.0);
-
-            let progress = if selected.duration_secs > 0 {
-                selected.position_secs as f32 / selected.duration_secs as f32
-            } else {
-                0.0
-            };
-            ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(460.0));
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(format_media_time(selected.position_secs)).size(11.0).color(Color32::from_rgb(145, 162, 186)));
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let remaining = selected.duration_secs.saturating_sub(selected.position_secs);
-                    ui.label(egui::RichText::new(format!("-{}", format_media_time(remaining))).size(11.0).color(Color32::from_rgb(145, 162, 186)));
-                });
-            });
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(media.has_session, |ui| {
-                    if ui.button("⏮ Предыдущий").clicked() {
-                        let _ = self.media_commands.send(MediaCommand::Previous);
-                    }
-                    if ui.button(if selected.is_playing { "⏸ Пауза" } else { "▶ Воспроизвести" }).clicked() {
-                        let _ = self.media_commands.send(MediaCommand::TogglePlayPause);
-                    }
-                    if ui.button("Следующий ⏭").clicked() {
-                        let _ = self.media_commands.send(MediaCommand::Next);
-                    }
-                });
-            });
-        });
-
         ui.add_space(12.0);
-        ui.label(egui::RichText::new(&media.status).size(12.0).color(Color32::from_rgb(126, 190, 156)));
-        ui.add_space(8.0);
-        ui.label("Доступность переключения, перемотки и метаданных зависит от поддержки системного медиасеанса самим плеером.");
+        ui.label(egui::RichText::new(&media.status).size(11.0).color(Color32::from_rgb(150, 190, 166)));
+        ui.label(egui::RichText::new("Шкала показывает ход трека. Перемотка отключена; команды отправляются активному системному медиасеансу.")
+            .size(10.0).color(Color32::from_rgb(125, 127, 135)));
     }
-
     fn show_calendar(&mut self, ui: &mut egui::Ui) {
         ui.heading("Календарь");
         ui.label("Локальный календарь событий. Записи хранятся на этом компьютере.");
