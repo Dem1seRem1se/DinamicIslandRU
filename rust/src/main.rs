@@ -1777,11 +1777,10 @@ impl DynamicIslandApp {
                                             }
                                         });
                                     });
-                                ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(76, 52, 133))
                                     .corner_radius(CornerRadius::same(15))
                                     .inner_margin(egui::Margin::symmetric(7, 6))
-                                    .show(ui, |ui| {
+                                    .show(&mut columns[2], |ui| {
                                         ui.set_width(inner(focus_outer));
                                         ui.set_max_width(inner(focus_outer));
                                         ui.label(egui::RichText::new("ФОКУС").size(9.0).strong().color(Color32::from_white_alpha(205)));
