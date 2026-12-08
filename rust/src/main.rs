@@ -661,14 +661,14 @@ fn show_island_tabs(
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for tab in tabs.iter() {
-                    let is_selected = selected == *tab;
-                    if ui.selectable_label(is_selected, tab).clicked() {
+                for tab in tabs.clone() {
+                    let is_selected = selected == tab;
+                    if ui.selectable_label(is_selected, &tab).clicked() {
                         selected = tab.clone();
                         if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
                     }
                     if is_selected && tabs.len() > 1 && ui.small_button("×").on_hover_text("Убрать вкладку").clicked() {
-                        tabs.retain(|item| item != tab);
+                        tabs.retain(|item| item != &tab);
                         selected = tabs.first().cloned().unwrap_or_else(|| "Обзор".to_owned());
                         if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
                         changed = true;
@@ -1669,7 +1669,7 @@ impl DynamicIslandApp {
             let size = island_ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
                 .unwrap_or(Vec2::new(660.0, 420.0));
             let minimal = size.x < 400.0;
-            let compact = !minimal && size.x < 760.0;
+            let compact = !minimal && size.x < 560.0;
             let compact_expanded = compact && size.y > 120.0;
             let mut return_to_app = false;
             let mut resize_to: Option<Vec2> = None;
