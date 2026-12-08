@@ -1918,15 +1918,6 @@ impl DynamicIslandApp {
                             });
 
                                 });
-                            if compact_expanded {
-                                ui.add_space(5.0);
-                                if let Ok(mut design) = island_design.lock() {
-                                    if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
-                                        &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
-                                        let _ = save_design(&design);
-                                    }
-                                }
-                            }
                             ui.add_space(8.0);
                             if let Ok(mut design) = island_design.lock() {
                                 if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
