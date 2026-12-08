@@ -1549,7 +1549,7 @@ impl DynamicIslandApp {
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([660.0, 240.0])
+            .with_inner_size([660.0, 340.0])
             .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
@@ -1565,7 +1565,7 @@ impl DynamicIslandApp {
             }
 
             let size = island_ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                .unwrap_or(Vec2::new(660.0, 240.0));
+                .unwrap_or(Vec2::new(660.0, 340.0));
             let minimal = size.x < 400.0;
             let compact = !minimal && size.x < 760.0;
             let mut return_to_app = false;
@@ -1619,7 +1619,7 @@ impl DynamicIslandApp {
                                 ui.label(egui::RichText::new(Local::now().format("%a %d %b").to_string().to_uppercase())
                                     .size(10.0).strong().color(Color32::from_rgb(185, 192, 204)));
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 240.0)); }
+                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 340.0)); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
                                 });
@@ -1696,6 +1696,12 @@ impl DynamicIslandApp {
                                 });
                             });
 
+                            // Keep the header and status strip fixed while allowing the dashboard cards to scroll.
+                            egui::ScrollArea::vertical()
+                                .id_salt("island-dashboard-content")
+                                .max_height(245.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
                             ui.add_space(5.0);
                             // Allocate the three cards from the actual inner width.
                             // Widths below are content widths; frame margins are accounted for separately.
@@ -1807,6 +1813,7 @@ impl DynamicIslandApp {
                                     });
                             });
 
+                                });
                             ui.add_space(7.0);
                             egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
                                 .corner_radius(CornerRadius { nw: 0, ne: 0, sw: 24, se: 24 })
