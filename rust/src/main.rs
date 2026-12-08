@@ -2518,6 +2518,10 @@ impl DynamicIslandApp {
                                         if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
                                             let _ = media_commands.send(MediaCommand::Next);
                                         }
+                                    });
+                                    // Keep the track timer on its own row below the transport controls.
+                                    // This prevents the time label from colliding with the previous/play/next buttons.
+                                    ui.horizontal(|ui| {
                                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                             ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
                                                 format_media_time(media.duration_secs))).size(10.0).monospace().color(text_muted));
