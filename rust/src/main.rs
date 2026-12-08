@@ -96,7 +96,7 @@ struct DesignSettings {
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
-    // Cohesive graphite / midnight visual system with a restrained accent.
+    // Apple-inspired macOS dark appearance: quiet surfaces, soft separators and restrained system-blue accents.
     ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     let family = if design.font_family == "Моноширинный" {
@@ -107,29 +107,29 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
     style.visuals.dark_mode = true;
     style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 249));
-    style.visuals.panel_fill = Color32::from_rgb(12, 16, 24);
-    style.visuals.window_fill = Color32::from_rgb(19, 25, 36);
-    style.visuals.extreme_bg_color = Color32::from_rgb(9, 13, 20);
-    style.visuals.faint_bg_color = Color32::from_rgb(25, 33, 47);
-    style.visuals.text_edit_bg_color = Some(Color32::from_rgb(17, 24, 36));
-    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(20, 28, 41);
+    style.visuals.panel_fill = Color32::from_rgb(24, 25, 28);
+    style.visuals.window_fill = Color32::from_rgb(35, 36, 40);
+    style.visuals.extreme_bg_color = Color32::from_rgb(17, 18, 21);
+    style.visuals.faint_bg_color = Color32::from_rgb(43, 45, 50);
+    style.visuals.text_edit_bg_color = Some(Color32::from_rgb(29, 30, 34));
+    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(37, 38, 42);
     style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(205, 216, 232));
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(27, 37, 53);
+    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 50, 56);
     style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(222, 230, 242));
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(39, 57, 82);
+    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(62, 67, 78);
     style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, Color32::WHITE);
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(35, 91, 145);
+    style.visuals.widgets.active.bg_fill = Color32::from_rgb(0, 105, 218);
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
-    style.visuals.selection.bg_fill = Color32::from_rgb(37, 105, 173);
+    style.visuals.selection.bg_fill = Color32::from_rgb(0, 105, 218);
     style.visuals.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(105) };
-    style.visuals.window_corner_radius = CornerRadius::same(18);
-    style.visuals.menu_corner_radius = CornerRadius::same(12);
+    style.visuals.window_corner_radius = CornerRadius::same(16);
+    style.visuals.menu_corner_radius = CornerRadius::same(10);
     style.visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
-    style.spacing.item_spacing = Vec2::new(11.0, 10.0);
-    style.spacing.button_padding = Vec2::new(13.0, 8.0);
+    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
+    style.spacing.button_padding = Vec2::new(12.0, 7.0);
     style.spacing.indent = 20.0;
     ctx.set_style_of(egui::Theme::Dark, style);
 }
@@ -882,13 +882,16 @@ impl DynamicIslandApp {
 
         ui.vertical(|ui| {
             ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new("DYNAMIC ISLAND")
-                    .size(12.0)
-                    .strong()
-                    .color(Color32::from_rgb(126, 145, 171)),
-            );
-            ui.add_space(18.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("◉").size(20.0).color(Color32::from_rgb(0, 122, 255)));
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("Dynamic Island").size(14.0).strong().color(Color32::WHITE));
+                    ui.label(egui::RichText::new("RU · Рабочее пространство").size(10.0).color(Color32::from_rgb(145, 146, 152)));
+                });
+            });
+            ui.add_space(22.0);
+            ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(137, 139, 147)));
+            ui.add_space(8.0);
 
             for page in pages {
                 let selected = self.active_page == page;
@@ -904,16 +907,12 @@ impl DynamicIslandApp {
                             }),
                     )
                     .fill(if selected {
-                        Color32::from_rgb(35, 67, 105)
+                        Color32::from_rgb(0, 83, 171)
                     } else {
                         Color32::TRANSPARENT
                     })
-                    .stroke(if selected {
-                        Stroke::new(1.0, Color32::from_rgb(77, 156, 255))
-                    } else {
-                        Stroke::NONE
-                    })
-                    .corner_radius(CornerRadius::same(12)),
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(9)),
                 );
 
                 if response.clicked() {
@@ -936,8 +935,8 @@ impl DynamicIslandApp {
         ui.add_space(24.0);
 
         egui::Frame::default()
-            .fill(Color32::from_rgb(20, 27, 39))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(42, 55, 74)))
+            .fill(Color32::from_rgb(38, 39, 44))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(58, 59, 65)))
             .corner_radius(CornerRadius::same(18))
             .inner_margin(22.0)
             .show(ui, |ui| {
@@ -1577,7 +1576,7 @@ impl DynamicIslandApp {
                     painter.rect_stroke(
                         glass_rect.shrink(0.65),
                         capsule_radius,
-                        Stroke::new(1.0, Color32::from_white_alpha(76)),
+                        Stroke::new(1.0, Color32::from_white_alpha(92)),
                         StrokeKind::Inside,
                     );
                     painter.line_segment(
@@ -1719,8 +1718,8 @@ impl eframe::App for DynamicIslandApp {
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(10, 14, 22))
-                    .inner_margin(egui::Margin::symmetric(28, 20)),
+                    .fill(Color32::from_rgb(28, 29, 33))
+                    .inner_margin(egui::Margin::symmetric(28, 18)),
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1758,8 +1757,8 @@ impl eframe::App for DynamicIslandApp {
             .resizable(false)
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(14, 19, 29))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(29, 39, 55)))
+                    .fill(Color32::from_rgb(34, 35, 39))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(55, 56, 62)))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ui, |ui| self.show_sidebar(ui));
@@ -1767,7 +1766,7 @@ impl eframe::App for DynamicIslandApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(10, 14, 22))
+                    .fill(Color32::from_rgb(28, 29, 33))
                     .inner_margin(egui::Margin::same(28)),
             )
             .show(ui, |ui| {
