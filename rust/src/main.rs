@@ -17,8 +17,8 @@ use eframe::egui::{
     StrokeKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
 };
 
-const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
-const APP_VERSION: &str = "0.1.0-alpha.3";
+const APP_TITLE: &str = "Dynamic Island RU";
+const APP_VERSION: &str = "0.2.0";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -2077,6 +2077,17 @@ impl DynamicIslandApp {
                     };
                 }
             });
+        });
+
+        ui.add_space(12.0);
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("О ПРОГРАММЕ").size(10.0).strong().color(accent));
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Dynamic Island RU").size(16.0).strong().color(Color32::WHITE));
+            ui.label(format!("Версия: {}", APP_VERSION));
+            ui.label("Автор проекта: Dem1seRem1se");
+            ui.hyperlink_to("Исходный код на GitHub", "https://github.com/Dem1seRem1se/DinamicIslandRU");
+            ui.label("Лицензия: MIT");
         });
 
         if !self.settings_status.is_empty() {
