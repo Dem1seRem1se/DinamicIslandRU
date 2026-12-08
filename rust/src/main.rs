@@ -170,57 +170,79 @@ enum IslandIcon {
     Waveform,
 }
 
-fn island_icon_button(ui: &mut egui::Ui, icon: IslandIcon, tooltip: &str) -> bool {
+struct IslandIconTextures {
+    previous: egui::TextureHandle,
+    play: egui::TextureHandle,
+    pause: egui::TextureHandle,
+    next: egui::TextureHandle,
+    equalizer: egui::TextureHandle,
+}
+
+const MEDIA_ICON_SHEET: &[u8] = include_bytes!("../../assets/media-player-icons-thin-line-style-media-player-icons-thin-line-style-designers-design-all-kinds-works-169170126 копия.png");
+
+fn load_media_icon(ctx: &egui::Context, source: &image::DynamicImage, name: &str, x: u32, y: u32) -> egui::TextureHandle {
+    let mut crop = image::imageops::crop_imm(source, x, y, 320, 281).to_image();
+    for pixel in crop.pixels_mut() {
+        let [r, g, b, _] = pixel.0;
+        let luminance = (r as u16 + g as u16 + b as u16) / 3;
+        let alpha = (255u16.saturating_sub(luminance)).min(245) as u8;
+        *pixel = image::Rgba([255, 255, 255, alpha]);
+    }
+    let color_image = egui::ColorImage::from_rgba_unmultiplied(
+        [crop.width() as usize, crop.height() as usize],
+        crop.as_raw(),
+    );
+    ctx.load_texture(name, color_image, egui::TextureOptions::LINEAR)
+}
+
+impl IslandIconTextures {
+    fn new(ctx: &egui::Context) -> Option<Self> {
+        let source = image::load_from_memory(MEDIA_ICON_SHEET).ok()?;
+        if source.width() < 1600 || source.height() < 1690 { return None; }
+        Some(Self {
+            previous: load_media_icon(ctx, &source, "island-media-previous", 0, 281),
+            play: load_media_icon(ctx, &source, "island-media-play", 640, 281),
+            pause: load_media_icon(ctx, &source, "island-media-pause", 320, 563),
+            next: load_media_icon(ctx, &source, "island-media-next", 1280, 281),
+            equalizer: load_media_icon(ctx, &source, "island-media-equalizer", 960, 1126),
+        })
+    }
+
+    fn get(&self, icon: IslandIcon) -> Option<&egui::TextureHandle> {
+        match icon {
+            IslandIcon::Previous => Some(&self.previous),
+            IslandIcon::Play => Some(&self.play),
+            IslandIcon::Pause => Some(&self.pause),
+            IslandIcon::Next => Some(&self.next),
+            IslandIcon::Waveform => Some(&self.equalizer),
+            IslandIcon::Return => None,
+        }
+    }
+}
+
+fn island_icon_button(ui: &mut egui::Ui, icon: IslandIcon, icons: Option<&IslandIconTextures>, tooltip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     let painter = ui.painter();
-    let foreground = if response.hovered() {
-        Color32::WHITE
-    } else {
-        Color32::from_rgb(205, 216, 232)
-    };
+    let foreground = if response.hovered() { Color32::WHITE } else { Color32::from_rgb(205, 216, 232) };
     let background = if response.hovered() {
         Color32::from_rgba_unmultiplied(77, 156, 255, 62)
     } else {
         Color32::from_rgba_unmultiplied(255, 255, 255, 14)
     };
     painter.circle_filled(rect.center(), 14.0, background);
-    let center = rect.center();
-    let stroke = Stroke::new(1.8, foreground);
-    match icon {
-        IslandIcon::Return => {
-            painter.line_segment([Pos2::new(center.x + 6.0, center.y), Pos2::new(center.x - 5.0, center.y)], stroke);
-            painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y - 5.0)], stroke);
-            painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y + 5.0)], stroke);
-        }
-        IslandIcon::Previous => {
-            painter.line_segment([Pos2::new(center.x - 8.0, center.y - 6.0), Pos2::new(center.x - 8.0, center.y + 6.0)], stroke);
-            painter.add(egui::Shape::convex_polygon(
-                vec![Pos2::new(center.x + 6.0, center.y - 7.0), Pos2::new(center.x - 3.0, center.y), Pos2::new(center.x + 6.0, center.y + 7.0)],
-                foreground, Stroke::NONE,
-            ));
-        }
-        IslandIcon::Play => {
-            painter.add(egui::Shape::convex_polygon(
-                vec![Pos2::new(center.x - 4.0, center.y - 7.0), Pos2::new(center.x + 7.0, center.y), Pos2::new(center.x - 4.0, center.y + 7.0)],
-                foreground, Stroke::NONE,
-            ));
-        }
-        IslandIcon::Pause => {
-            painter.rect_filled(egui::Rect::from_center_size(Pos2::new(center.x - 3.0, center.y), Vec2::new(3.0, 13.0)), 1.0, foreground);
-            painter.rect_filled(egui::Rect::from_center_size(Pos2::new(center.x + 3.0, center.y), Vec2::new(3.0, 13.0)), 1.0, foreground);
-        }
-        IslandIcon::Next => {
-            painter.line_segment([Pos2::new(center.x + 8.0, center.y - 6.0), Pos2::new(center.x + 8.0, center.y + 6.0)], stroke);
-            painter.add(egui::Shape::convex_polygon(
-                vec![Pos2::new(center.x - 6.0, center.y - 7.0), Pos2::new(center.x + 3.0, center.y), Pos2::new(center.x - 6.0, center.y + 7.0)],
-                foreground, Stroke::NONE,
-            ));
-        }
-        IslandIcon::Waveform => {
-            for (offset, height) in [(-6.0, 7.0), (-2.0, 13.0), (2.0, 9.0), (6.0, 5.0)] {
-                painter.line_segment([Pos2::new(center.x + offset, center.y - height * 0.5), Pos2::new(center.x + offset, center.y + height * 0.5)], Stroke::new(2.0, foreground));
-            }
-        }
+    if let Some(texture) = icons.and_then(|set| set.get(icon)) {
+        painter.image(
+            texture.id(),
+            rect.shrink(7.0),
+            egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            foreground,
+        );
+    } else if matches!(icon, IslandIcon::Return) {
+        let center = rect.center();
+        let stroke = Stroke::new(1.8, foreground);
+        painter.line_segment([Pos2::new(center.x + 6.0, center.y), Pos2::new(center.x - 5.0, center.y)], stroke);
+        painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y - 5.0)], stroke);
+        painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y + 5.0)], stroke);
     }
     response.on_hover_text(tooltip).clicked()
 }
@@ -755,7 +777,7 @@ struct DynamicIslandApp {
     selected_media_index: usize,
     media_selection_pending: bool,
     media_artwork_texture: Option<egui::TextureHandle>,
-    media_artwork_key: String,
+    media_artwork_key: String,\n    island_icon_textures: Option<IslandIconTextures>,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -803,7 +825,7 @@ impl DynamicIslandApp {
             selected_media_index: 0,
             media_selection_pending: false,
             media_artwork_texture: None,
-            media_artwork_key: String::new(),
+            media_artwork_key: String::new(),\n            island_icon_textures: IslandIconTextures::new(&cc.egui_ctx),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -1458,7 +1480,7 @@ impl DynamicIslandApp {
         let island_position = Arc::clone(&self.island_position);
         let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
-        let artwork_texture = self.media_artwork_texture.clone();
+        let artwork_texture = self.media_artwork_texture.clone();\n        let island_icons = self.island_icon_textures.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1536,7 +1558,7 @@ impl DynamicIslandApp {
                                     if let Some(texture) = &artwork_texture {
                                         ui.add(egui::Image::new((texture.id(), Vec2::splat(48.0))).corner_radius(8.0));
                                     } else {
-                                        let _ = island_icon_button(ui, IslandIcon::Waveform, "Музыка");
+                                        let _ = island_icon_button(ui, IslandIcon::Waveform, island_icons.as_ref(), "Музыка");
                                     }
                                     ui.vertical(|ui| {
                                         ui.label(
@@ -1558,7 +1580,7 @@ impl DynamicIslandApp {
                                         );
                                     });
                                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if island_icon_button(ui, IslandIcon::Return, "Вернуться в приложение") {
+                                        if island_icon_button(ui, IslandIcon::Return, island_icons.as_ref(), "Вернуться в приложение") {
                                             is_open.store(false, Ordering::SeqCst);
                                             return_to_app = true;
                                         }
@@ -1580,15 +1602,15 @@ impl DynamicIslandApp {
                                             format_media_time(media.position_secs),
                                             format_media_time(media.duration_secs)
                                         )).size(9.0).color(Color32::from_rgb(145, 160, 182)));
-                                        if island_icon_button(ui, IslandIcon::Previous, "Предыдущий трек") {
+                                        if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
                                             let _ = media_commands.send(MediaCommand::Previous);
                                         }
-                                        if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                        if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play }, island_icons.as_ref(),
                                             if media.is_playing { "Пауза" } else { "Воспроизвести" })
                                         {
                                             let _ = media_commands.send(MediaCommand::TogglePlayPause);
                                         }
-                                        if island_icon_button(ui, IslandIcon::Next, "Следующий трек") {
+                                        if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
                                             let _ = media_commands.send(MediaCommand::Next);
                                         }
                                     });
