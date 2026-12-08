@@ -96,8 +96,7 @@ struct DesignSettings {
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
-    // Selecting the dark style is separate from registering it; without this,
-    // Windows system-theme preference could keep the light/default style active.
+    // Cohesive graphite / midnight visual system with a restrained accent.
     ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     let family = if design.font_family == "Моноширинный" {
@@ -107,22 +106,31 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     };
     style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
     style.visuals.dark_mode = true;
-    style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 250));
-    style.visuals.panel_fill = Color32::from_rgb(13, 18, 27);
-    style.visuals.window_fill = Color32::from_rgb(22, 29, 41);
-    style.visuals.extreme_bg_color = Color32::from_rgb(24, 32, 46);
-    style.visuals.faint_bg_color = Color32::from_rgb(29, 39, 55);
-    style.visuals.text_edit_bg_color = Some(Color32::from_rgb(28, 38, 54));
-    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(25, 34, 48);
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(220, 229, 242));
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(37, 50, 69);
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(230, 237, 247));
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(49, 75, 108);
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.2, Color32::WHITE);
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(39, 94, 151);
+    style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 249));
+    style.visuals.panel_fill = Color32::from_rgb(12, 16, 24);
+    style.visuals.window_fill = Color32::from_rgb(19, 25, 36);
+    style.visuals.extreme_bg_color = Color32::from_rgb(9, 13, 20);
+    style.visuals.faint_bg_color = Color32::from_rgb(25, 33, 47);
+    style.visuals.text_edit_bg_color = Some(Color32::from_rgb(17, 24, 36));
+    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(20, 28, 41);
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(205, 216, 232));
+    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(27, 37, 53);
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(222, 230, 242));
+    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(39, 57, 82);
+    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, Color32::WHITE);
+    style.visuals.widgets.active.bg_fill = Color32::from_rgb(35, 91, 145);
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
-    style.visuals.selection.bg_fill = Color32::from_rgb(40, 100, 164);
-    style.spacing.item_spacing = Vec2::new(9.0, 8.0);
+    style.visuals.selection.bg_fill = Color32::from_rgb(37, 105, 173);
+    style.visuals.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(105) };
+    style.visuals.window_corner_radius = CornerRadius::same(18);
+    style.visuals.menu_corner_radius = CornerRadius::same(12);
+    style.visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
+    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
+    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
+    style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
+    style.spacing.item_spacing = Vec2::new(11.0, 10.0);
+    style.spacing.button_padding = Vec2::new(13.0, 8.0);
+    style.spacing.indent = 20.0;
     ctx.set_style_of(egui::Theme::Dark, style);
 }
 
@@ -1569,12 +1577,12 @@ impl DynamicIslandApp {
                     painter.rect_stroke(
                         glass_rect.shrink(0.65),
                         capsule_radius,
-                        Stroke::new(1.25, Color32::from_white_alpha(48)),
+                        Stroke::new(1.0, Color32::from_white_alpha(76)),
                         StrokeKind::Inside,
                     );
                     painter.line_segment(
                         [Pos2::new(glass_rect.left() + radius as f32, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - radius as f32, glass_rect.top() + 1.0)],
-                        Stroke::new(1.0, Color32::from_white_alpha(42)),
+                        Stroke::new(1.0, Color32::from_white_alpha(62)),
                     );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
                         ui.add_space(4.0);
@@ -1711,8 +1719,8 @@ impl eframe::App for DynamicIslandApp {
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(11, 14, 20))
-                    .inner_margin(egui::Margin::symmetric(24, 18)),
+                    .fill(Color32::from_rgb(10, 14, 22))
+                    .inner_margin(egui::Margin::symmetric(28, 20)),
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1750,16 +1758,17 @@ impl eframe::App for DynamicIslandApp {
             .resizable(false)
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(15, 20, 29))
-                    .inner_margin(egui::Margin::same(14)),
+                    .fill(Color32::from_rgb(14, 19, 29))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(29, 39, 55)))
+                    .inner_margin(egui::Margin::same(16)),
             )
             .show(ui, |ui| self.show_sidebar(ui));
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(11, 14, 20))
-                    .inner_margin(egui::Margin::same(24)),
+                    .fill(Color32::from_rgb(10, 14, 22))
+                    .inner_margin(egui::Margin::same(28)),
             )
             .show(ui, |ui| {
                 if self.active_page == "Главная" {
