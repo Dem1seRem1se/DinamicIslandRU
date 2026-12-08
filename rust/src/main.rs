@@ -1836,7 +1836,7 @@ impl DynamicIslandApp {
                             egui::ScrollArea::vertical()
                                 .id_salt("island-dashboard-content")
                                 .max_height(cards_max_height)
-                                .auto_shrink([false, false])
+                                .auto_shrink([false, true])
                                 .show(ui, |ui| {
                             ui.add_space(5.0);
                             // Allocate the three cards from the actual inner width.
