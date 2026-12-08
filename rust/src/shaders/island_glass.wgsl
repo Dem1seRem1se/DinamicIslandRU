@@ -37,7 +37,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let centered = in.uv * 2.0 - vec2<f32>(1.0);
     let aspect = params.resolution.x / max(params.resolution.y, 1.0);
     let p = vec2<f32>(centered.x * aspect, centered.y);
-    let half_size = vec2<f32>(max(aspect - 0.025, 0.01), 0.94);
+    let half_size = vec2<f32>(aspect, 1.0);
     let d = rounded_box_distance(p, half_size, clamp(params.radius, 0.02, 0.9));
     let aa = max(fwidth(d), 0.001);
     let body = 1.0 - smoothstep(-aa, aa, d);
