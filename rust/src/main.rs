@@ -1829,7 +1829,7 @@ impl DynamicIslandApp {
                             });
 
                             // Reserve room for the tab strip and footer so neither is clipped at 660×420.
-                            let cards_max_height = (ui.available_height() - 150.0).clamp(120.0, 245.0);
+                            let cards_max_height = (ui.available_height() - 190.0).clamp(130.0, 190.0);
                             egui::ScrollArea::vertical()
                                 .id_salt("island-dashboard-content")
                                 .max_height(cards_max_height)
@@ -1840,7 +1840,7 @@ impl DynamicIslandApp {
                             // Widths below are content widths; frame margins are accounted for separately.
                             let available = ui.available_width().max(1.0);
                             let gap = 5.0;
-                            let side_outer = ((available - gap * 2.0) * 0.225).clamp(104.0, 132.0);
+                            let side_outer = ((available - gap * 2.0) * 0.21).clamp(112.0, 140.0);
                             let center_outer = (available - side_outer * 2.0 - gap * 2.0).max(180.0);
                             let side_margin = 5.0;
                             let center_margin = 6.0;
@@ -1855,7 +1855,7 @@ impl DynamicIslandApp {
                                     .show(ui, |ui| {
                                         ui.set_width(left_width);
                                         ui.set_max_width(left_width);
-                                        ui.set_min_height(112.0);
+                                        ui.set_min_height(164.0);
                                         ui.label(egui::RichText::new("ЗАДАЧИ").size(11.0).strong().color(Color32::from_white_alpha(210)));
                                         ui.add_space(5.0);
                                         let task = tasks.iter().find(|task| !task.completed);
@@ -1874,54 +1874,54 @@ impl DynamicIslandApp {
                                     .show(ui, |ui| {
                                         ui.set_width(center_width);
                                         ui.set_max_width(center_width);
-                                        ui.set_min_height(132.0);
+                                        ui.set_min_height(164.0);
                                         ui.label(egui::RichText::new("СЕЙЧАС ИГРАЕТ").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(7.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(76.0))).corner_radius(CornerRadius::same(18)));
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(64.0))).corner_radius(CornerRadius::same(14)));
                                             } else {
-                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::hover());
-                                                ui.painter().rect_filled(rect, 18.0, Color32::from_rgb(30, 94, 143));
+                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
+                                                ui.painter().rect_filled(rect, 14.0, Color32::from_rgb(30, 94, 143));
                                                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "♫",
-                                                    egui::FontId::proportional(34.0), Color32::from_white_alpha(210));
+                                                    egui::FontId::proportional(30.0), Color32::from_white_alpha(210));
                                             }
-                                            ui.add_space(10.0);
+                                            ui.add_space(8.0);
                                             ui.vertical(|ui| {
-                                                ui.set_max_width((center_width - 110.0).max(90.0));
-                                                ui.add_space(7.0);
+                                                ui.set_max_width((center_width - 84.0).max(100.0));
+                                                ui.add_space(3.0);
                                                 ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() { media.title.as_str() }
-                                                    else { "Нет активного воспроизведения" }).size(11.0).strong().color(Color32::WHITE));
+                                                    else { "Нет активного воспроизведения" }).size(12.0).strong().color(Color32::WHITE));
                                                 ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() { media.artist.as_str() }
                                                     else if media.has_session { media.source_app.as_str() } else { "Запустите музыку в любом приложении" })
                                                     .size(10.0).color(Color32::from_white_alpha(220)));
-                                                ui.add_space(6.0);
-                                                if media.has_session {
-                                                    ui.horizontal(|ui| {
-                                                        if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
-                                                            let _ = media_commands.send(MediaCommand::Previous);
-                                                        }
-                                                        if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                                            island_icons.as_ref(), "Воспроизведение / пауза") {
-                                                            let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                                        }
-                                                        if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
-                                                            let _ = media_commands.send(MediaCommand::Next);
-                                                        }
-                                                        ui.add_space(10.0);
-                                                        ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
-                                                            format_media_time(media.duration_secs))).size(11.0).monospace().color(Color32::from_white_alpha(210)));
-                                                    });
-                                                    let progress = if media.duration_secs > 0 { media.position_secs as f32 / media.duration_secs as f32 } else { 0.0 };
-                                                    let (bar, _) = ui.allocate_exact_size(Vec2::new((center_width - 110.0).max(90.0), 5.0), Sense::hover());
-                                                    ui.painter().rect_filled(bar, 3.0, Color32::from_white_alpha(65));
-                                                    ui.painter().rect_filled(egui::Rect::from_min_size(bar.min,
-                                                        Vec2::new(bar.width() * progress.clamp(0.0, 1.0), 5.0)), 3.0, Color32::from_rgb(222, 239, 255));
-                                                } else {
-                                                    ui.label(egui::RichText::new(&media.status).size(11.0).color(Color32::from_white_alpha(180)));
-                                                }
                                             });
                                         });
+                                        ui.add_space(6.0);
+                                        if media.has_session {
+                                            ui.horizontal(|ui| {
+                                                if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
+                                                    let _ = media_commands.send(MediaCommand::Previous);
+                                                }
+                                                if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                                    island_icons.as_ref(), "Воспроизведение / пауза") {
+                                                    let _ = media_commands.send(MediaCommand::TogglePlayPause);
+                                                }
+                                                if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
+                                                    let _ = media_commands.send(MediaCommand::Next);
+                                                }
+                                                ui.add_space(8.0);
+                                                ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
+                                                    format_media_time(media.duration_secs))).size(10.0).monospace().color(Color32::from_white_alpha(210)));
+                                            });
+                                            let progress = if media.duration_secs > 0 { media.position_secs as f32 / media.duration_secs as f32 } else { 0.0 };
+                                            let (bar, _) = ui.allocate_exact_size(Vec2::new(center_width.max(80.0), 5.0), Sense::hover());
+                                            ui.painter().rect_filled(bar, 3.0, Color32::from_white_alpha(65));
+                                            ui.painter().rect_filled(egui::Rect::from_min_size(bar.min,
+                                                Vec2::new(bar.width() * progress.clamp(0.0, 1.0), 5.0)), 3.0, Color32::from_rgb(222, 239, 255));
+                                        } else {
+                                            ui.label(egui::RichText::new(&media.status).size(10.0).color(Color32::from_white_alpha(180)));
+                                        }
                                     });
                                 ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(76, 51, 137))
@@ -1932,10 +1932,10 @@ impl DynamicIslandApp {
                                         ui.set_max_width(right_width);
                                         ui.set_min_height(132.0);
                                         ui.label(egui::RichText::new("ФОКУС").size(11.0).strong().color(Color32::from_white_alpha(215)));
-                                        ui.add_space(28.0);
+                                        ui.add_space(12.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
                                             .size(21.0).strong().monospace().color(Color32::WHITE));
-                                        ui.label(egui::RichText::new(if focus_running { "Сессия выполняется" } else { "Готов к работе" })
+                                        ui.label(egui::RichText::new(if focus_running { "В работе" } else { "Не запущен" })
                                             .size(12.0).color(Color32::from_white_alpha(225)));
                                         ui.add_space(12.0);
                                         let progress = if focus_total > 0.0 { (1.0 - focus_remaining / focus_total).clamp(0.0, 1.0) as f32 } else { 0.0 };
