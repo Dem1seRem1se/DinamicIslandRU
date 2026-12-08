@@ -185,6 +185,12 @@ enum MediaCommand {
     Next,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum FocusCommand {
+    Toggle,
+    Reset,
+}
+
 
 #[derive(Clone, Copy)]
 enum IslandIcon {
@@ -1165,7 +1171,8 @@ fn show_island_tabs(
                         glass_text(ui, "Запланированных событий нет", 12.0, text_muted, false);
                     }
                     for event in upcoming.into_iter().take(2) {
-                        glass_text(ui, format!("{} · {}  {}", event.date, event.time, event.title), 12.0, text_muted, false);
+                        ui.label(egui::RichText::new(format!("{} · {}  {}", event.date, event.time, event.title))
+                            .size(12.0).color(text_muted));
                     }
                 }
                 "Фокус" => {
@@ -1313,7 +1320,15 @@ fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Opti
             if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный GitHub Release.".to_owned()); }
             if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Проверьте права доступа.".to_owned()); }
             let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
-            let release = data.as_array().and_then(|items| items.first()).ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
+            // Ignore drafts and prefer a stable release. The API can return a
+            // prerelease first; treating it as the installed update caused confusing
+            // "new version" notices for beta testers.
+            let releases = data.as_array().ok_or_else(|| "GitHub вернул некорректный список релизов.".to_owned())?;
+            let release = releases.iter()
+                .find(|item| !item["draft"].as_bool().unwrap_or(false)
+                    && !item["prerelease"].as_bool().unwrap_or(false))
+                .or_else(|| releases.iter().find(|item| !item["draft"].as_bool().unwrap_or(false)))
+                .ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
             let tag = release["tag_name"].as_str().unwrap_or("unknown").to_owned();
             let name = release["name"].as_str().map(str::to_owned).unwrap_or_else(|| tag.clone());
             let url = release["html_url"].as_str().unwrap_or("https://github.com");
@@ -1545,6 +1560,7 @@ struct DynamicIslandApp {
     focus_remaining_secs: f64,
     focus_running: bool,
     focus_last_tick: Instant,
+    focus_command: Arc<Mutex<Option<FocusCommand>>>,
     focus_status: String,
     media_snapshot: Arc<Mutex<MediaSnapshot>>,
     media_commands: std::sync::mpsc::Sender<MediaCommand>,
@@ -1560,6 +1576,7 @@ struct DynamicIslandApp {
     update_notification_dismissed: Arc<Mutex<Option<String>>>,
     update_exit_requested: Arc<AtomicBool>,
     settings_status: String,
+    confirm_widget_reset: bool,
     last_update_check: Instant,
     #[cfg(windows)]
     tray_icon: Option<tray_icon::TrayIcon>,
@@ -1601,6 +1618,7 @@ impl DynamicIslandApp {
             focus_remaining_secs: focus_total_secs,
             focus_running: false,
             focus_last_tick: Instant::now(),
+            focus_command: Arc::new(Mutex::new(None)),
             focus_status: "Настройте длительность и начните рабочую сессию".to_owned(),
             media_snapshot,
             media_commands,
@@ -1616,6 +1634,7 @@ impl DynamicIslandApp {
             update_notification_dismissed: Arc::new(Mutex::new(None)),
             update_exit_requested: Arc::new(AtomicBool::new(false)),
             settings_status: String::new(),
+            confirm_widget_reset: false,
             last_update_check: Instant::now(),
             #[cfg(windows)]
             tray_icon,
@@ -2198,6 +2217,9 @@ impl DynamicIslandApp {
     }
 
     fn show_island_builder(&mut self, ui: &mut egui::Ui) {
+        // Persist every actual edit, not only clicks on the two save buttons.
+        // This prevents a tester from losing a rearrangement when navigating away.
+        let original_design = serde_json::to_vec(&self.design).ok();
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Конструктор острова",
             "Соберите собственный вид: порядок карточек, виджеты и оформление", accent);
@@ -2296,9 +2318,20 @@ impl DynamicIslandApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("По умолчанию").clicked() {
-                    self.design.island_widgets = default_island_widgets();
-                    self.design.hidden_island_widgets.clear();
+                if !self.confirm_widget_reset {
+                    if ui.button("Сбросить виджеты").on_hover_text("Вернуть стандартный набор карточек и их порядок").clicked() {
+                        self.confirm_widget_reset = true;
+                    }
+                } else {
+                    ui.label("Точно вернуть стандартный набор?");
+                    if ui.button("Подтвердить сброс").clicked() {
+                        self.design.island_widgets = default_island_widgets();
+                        self.design.hidden_island_widgets.clear();
+                        self.confirm_widget_reset = false;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        self.confirm_widget_reset = false;
+                    }
                 }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new("Сохранить конфигурацию").fill(accent)).clicked() {
@@ -2353,6 +2386,14 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new(&self.settings_status).size(11.0).color(Color32::from_rgb(145, 210, 170)));
             }
         });
+
+        let current_design = serde_json::to_vec(&self.design).ok();
+        if current_design != original_design {
+            self.settings_status = match save_design(&self.design) {
+                Ok(()) => "Изменения конструктора автоматически сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить настройки: {error}"),
+            };
+        }
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui) {
@@ -2468,6 +2509,7 @@ impl DynamicIslandApp {
         let focus_remaining = self.focus_remaining_secs;
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
+        let focus_command = Arc::clone(&self.focus_command);
         let island_tab_state = Arc::clone(&self.island_tab_state);
         let island_tabs = Arc::clone(&self.island_tabs);
         let island_design = Arc::new(Mutex::new(self.design.clone()));
@@ -2579,49 +2621,74 @@ impl DynamicIslandApp {
                             });
                         });
                         ui.add_space(2.0);
-                        let total = ui.available_width();
-                        let gap = 8.0;
-                        let unit = ((total - gap * 2.0) / 3.8).floor();
-                        let mid = (total - gap * 2.0 - unit * 2.0).floor();
+                        let total = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(72.0));
+                        let gap = glass_design.card_spacing.clamp(4.0, 16.0);
+                        let compact_widgets = glass_design.island_widgets.iter()
+                            .filter(|name| !glass_design.hidden_island_widgets.contains(name))
+                            .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
+                            .cloned().collect::<Vec<_>>();
+                        let compact_count = compact_widgets.len().max(1);
+                        let compact_width = (((total - gap * compact_count.saturating_sub(1) as f32)
+                            / compact_count as f32).max(72.0)).min(total);
                         let card_h = 60.0;
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            glass_card(ui, warm, 18, 8, unit, card_h, |ui| {
-                                glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
-                                glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                    12.0, text_main, true);
-                            });
-                            glass_card(ui, cool, 18, 8, mid, card_h, |ui| {
-                                let text_w = (mid - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
-                                ui.horizontal(|ui| {
-                                    if let Some(texture) = &artwork_texture {
-                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(36.0))).corner_radius(CornerRadius::same(10)));
-                                    } else {
-                                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                                        ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(22));
-                                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
-                                            FontId::proportional(18.0), Color32::from_white_alpha(210));
-                                    }
-                                    ui.vertical(|ui| {
-                                        ui.set_width(text_w);
-                                        glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
-                                            else { "Музыка не играет".to_owned() }, 12.0, text_main, true);
-                                        glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                            else if media.has_session { media.source_app.clone() }
-                                            else { "Ожидание".to_owned() }, 10.0, text_muted, false);
-                                    });
-                                    if media.has_session && island_icon_button(ui,
-                                        if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                        island_icons.as_ref(), "Воспроизведение / пауза") {
-                                        let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                    }
-                                });
-                            });
-                            glass_card(ui, violet, 18, 8, unit, card_h, |ui| {
-                                glass_text(ui, "ФОКУС", 9.0, text_muted, true);
-                                ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
-                                    .size(16.0).strong().monospace().color(text_main));
-                            });
+                            for widget in &compact_widgets {
+                                match widget.as_str() {
+                                    "Задачи" => glass_card(ui, warm, 18, 8, compact_width, card_h, |ui| {
+                                        glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
+                                        glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                            12.0, text_main, true);
+                                    }),
+                                    "Музыка" => glass_card(ui, cool, 18, 8, compact_width, card_h, |ui| {
+                                        let text_w = (compact_width - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
+                                        ui.horizontal(|ui| {
+                                            if let Some(texture) = &artwork_texture {
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(36.0))).corner_radius(CornerRadius::same(10)));
+                                            } else {
+                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                                                ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(22));
+                                                ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
+                                                    FontId::proportional(18.0), Color32::from_white_alpha(210));
+                                            }
+                                            ui.vertical(|ui| {
+                                                ui.set_width(text_w);
+                                                glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
+                                                    else { "Музыка не играет".to_owned() }, 12.0, text_main, true);
+                                                glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
+                                                    else if media.has_session { media.source_app.clone() }
+                                                    else { "Ожидание".to_owned() }, 10.0, text_muted, false);
+                                            });
+                                            if media.has_session && island_icon_button(ui,
+                                                if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                                island_icons.as_ref(), "Воспроизведение / пауза") {
+                                                let _ = media_commands.send(MediaCommand::TogglePlayPause);
+                                            }
+                                        });
+                                    }),
+                                    "Фокус" => glass_card(ui, violet, 18, 8, compact_width, card_h, |ui| {
+                                        glass_text(ui, "ФОКУС", 9.0, text_muted, true);
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
+                                                .size(15.0).strong().monospace().color(text_main));
+                                            if ui.small_button(if focus_running { "Ⅱ" } else { "▶" })
+                                                .on_hover_text(if focus_running { "Пауза таймера" } else { "Запустить таймер" }).clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Toggle);
+                                                }
+                                                root_ctx.request_repaint();
+                                            }
+                                            if ui.small_button("↺").on_hover_text("Сбросить таймер").clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Reset);
+                                                }
+                                                root_ctx.request_repaint();
+                                            }
+                                        });
+                                    }),
+                                    _ => {}
+                                }
+                            }
                         });
                         if compact_expanded {
                             ui.add_space(6.0);
@@ -2667,7 +2734,9 @@ impl DynamicIslandApp {
                             .collect();
                         let gap = glass_design.card_spacing.clamp(4.0, 24.0);
                         let count = visible_widgets.len().max(1);
-                        let card_width = ((ui.available_width() - gap * (count.saturating_sub(1)) as f32) / count as f32).max(110.0);
+                        let available_card_width = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(110.0));
+                        let card_width = (((available_card_width - gap * (count.saturating_sub(1)) as f32)
+                            / count as f32).max(110.0)).min(available_card_width);
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
                             for widget in &visible_widgets {
@@ -2729,11 +2798,25 @@ impl DynamicIslandApp {
                                     }),
                                     "Фокус" => glass_card(ui, violet, 24, 14, card_width, 134.0, |ui| {
                                         card_label(ui, "ФОКУС", violet, text_muted);
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
                                             .size(26.0).strong().monospace().color(text_main));
-                                        glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 11.0, text_muted, false);
-                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            if ui.small_button(if focus_running { "Ⅱ Пауза" } else { "▶ Старт" }).clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Toggle);
+                                                }
+                                                root_ctx.request_repaint();
+                                            }
+                                            if ui.small_button("↺ Сброс").clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Reset);
+                                                }
+                                                root_ctx.request_repaint();
+                                            }
+                                        });
+                                        glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 10.0, text_muted, false);
+                                        ui.add_space(4.0);
                                         glass_progress(ui, card_width - 28.0, focus_fraction, violet);
                                     }),
                                     _ => {}
@@ -2778,6 +2861,36 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
+        if let Ok(mut pending) = self.focus_command.lock() {
+            if let Some(command) = pending.take() {
+                match command {
+                    FocusCommand::Toggle => {
+                        if self.focus_remaining_secs <= 0.0 {
+                            self.focus_remaining_secs = self.focus_total_secs;
+                        }
+                        self.focus_running = !self.focus_running;
+                    }
+                    FocusCommand::Reset => {
+                        self.focus_running = false;
+                        self.focus_remaining_secs = self.focus_total_secs;
+                    }
+                }
+                self.focus_last_tick = Instant::now();
+            }
+        }
+        let now = Instant::now();
+        if self.focus_running {
+            let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
+            self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
+            self.focus_last_tick = now;
+            if self.focus_remaining_secs <= 0.0 {
+                self.focus_running = false;
+                self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
+            }
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else {
+            self.focus_last_tick = now;
+        }
         if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
             if let Ok(mut status) = self.update_status.lock() {
                 *status = "Автоматически проверяю GitHub…".to_owned();
@@ -2803,17 +2916,6 @@ impl eframe::App for DynamicIslandApp {
         }
         let now = Instant::now();
         self.sync_media_artwork(&ctx);
-        if self.focus_running {
-            let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
-            self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
-            self.focus_last_tick = now;
-            if self.focus_remaining_secs <= 0.0 {
-                self.focus_running = false;
-                self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
-            }
-        } else {
-            self.focus_last_tick = now;
-        }
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
