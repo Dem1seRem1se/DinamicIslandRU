@@ -1,6 +1,6 @@
 #define AppName "Dynamic Island RU"
 #ifndef AppVersion
-  #define AppVersion "0.1.0-alpha.1"
+  #define AppVersion "0.1.0-alpha.3"
 #endif
 #define AppPublisher "Dem1seRem1se"
 #define AppExeName "DynamicIslandRU.exe"
@@ -24,7 +24,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 Uninstallable=yes
 
