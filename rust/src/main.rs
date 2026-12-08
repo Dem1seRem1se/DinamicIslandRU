@@ -2242,7 +2242,7 @@ impl DynamicIslandApp {
                     if !self.design.island_widgets.iter().any(|name| name == &widget) {
                         self.design.island_widgets.push(widget.clone());
                     }
-                } else if !self.design.hidden_island_widgets.iter().any(|name| name == widget) {
+                } else if !self.design.hidden_island_widgets.iter().any(|name| name == &widget) {
                     self.design.hidden_island_widgets.push(widget.to_owned());
                 }
             }
@@ -2253,7 +2253,7 @@ impl DynamicIslandApp {
                     self.design.hidden_island_widgets.clear();
                 }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Сохранить конфигурацию").fill(accent).clicked() {
+                    if ui.add(egui::Button::new("Сохранить конфигурацию").fill(accent)).clicked() {
                         self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
                         self.settings_status = match save_design(&self.design) {
                             Ok(()) => "Конфигурация острова сохранена".to_owned(),
@@ -2294,7 +2294,7 @@ impl DynamicIslandApp {
                     });
             });
             ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
-            if ui.button("Применить и сохранить всё оформление").fill(accent).clicked() {
+            if ui.add(egui::Button::new("Применить и сохранить всё оформление").fill(accent)).clicked() {
                 apply_app_style(ui.ctx(), &self.design);
                 self.settings_status = match save_design(&self.design) {
                     Ok(()) => "Оформление острова сохранено".to_owned(),
@@ -2432,7 +2432,7 @@ impl DynamicIslandApp {
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([660.0 * glass_design.island_scale.clamp(0.8, 1.2), 344.0 * glass_design.island_scale.clamp(0.8, 1.2)])
+            .with_inner_size([660.0 * island_design.lock().map(|d| d.island_scale).unwrap_or(1.0).clamp(0.8, 1.2), 344.0 * island_design.lock().map(|d| d.island_scale).unwrap_or(1.0).clamp(0.8, 1.2)])
             .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
