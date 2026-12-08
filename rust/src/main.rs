@@ -786,6 +786,7 @@ struct DynamicIslandApp {
     active_page: String,
     island_open: Arc<AtomicBool>,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
+    island_tab_state: Arc<Mutex<String>>,
     design: DesignSettings,
     data: AppData,
     task_input: String,
@@ -835,6 +836,7 @@ impl DynamicIslandApp {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
             island_position: Arc::new(Mutex::new(load_island_position())),
+            island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             design,
             data,
             task_input: String::new(),
@@ -1541,6 +1543,7 @@ impl DynamicIslandApp {
         let focus_remaining = self.focus_remaining_secs;
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
+        let island_tab_state = Arc::clone(&self.island_tab_state);
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1568,6 +1571,7 @@ impl DynamicIslandApp {
                 .unwrap_or(Vec2::new(660.0, 340.0));
             let minimal = size.x < 400.0;
             let compact = !minimal && size.x < 760.0;
+            let compact_expanded = compact && size.y > 120.0;
             let mut return_to_app = false;
             let mut resize_to: Option<Vec2> = None;
             let island_ui_ctx = island_ctx.clone();
@@ -1620,6 +1624,7 @@ impl DynamicIslandApp {
                                     .size(10.0).strong().color(Color32::from_rgb(185, 192, 204)));
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                     if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 340.0)); }
+                                    if ui.button(if compact_expanded { "⌃" } else { "⌄" }).on_hover_text("Развернуть компактный остров").clicked() { resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 164.0 })); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
                                 });
@@ -1814,6 +1819,41 @@ impl DynamicIslandApp {
                             });
 
                                 });
+                            if compact_expanded {
+                                ui.add_space(5.0);
+                                egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
+                                    .corner_radius(CornerRadius::same(14))
+                                    .inner_margin(egui::Margin::symmetric(10, 7))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let mut selected = island_tab_state.lock().map(|v| v.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+                                            for tab in ["Обзор", "Заметки", "Календарь"] {
+                                                if ui.selectable_label(selected == tab, tab).clicked() {
+                                                    selected = tab.to_owned();
+                                                    if let Ok(mut state) = island_tab_state.lock() { *state = selected.clone(); }
+                                                }
+                                            }
+                                            if ui.small_button("+").on_hover_text("Добавить вкладку (настройка в разработке)").clicked() {
+                                                if let Ok(mut state) = island_tab_state.lock() { *state = "Заметки".to_owned(); }
+                                            }
+                                        });
+                                        let selected = island_tab_state.lock().map(|v| v.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+                                        match selected.as_str() {
+                                            "Заметки" => {
+                                                ui.label(egui::RichText::new("Заметки").strong());
+                                                ui.label(egui::RichText::new("Откройте раздел «Заметки» в приложении, чтобы редактировать записи.").size(10.0).color(Color32::GRAY));
+                                            }
+                                            "Календарь" => {
+                                                ui.label(egui::RichText::new("Календарь").strong());
+                                                ui.label(egui::RichText::new("События и планы доступны в основном приложении.").size(10.0).color(Color32::GRAY));
+                                            }
+                                            _ => {
+                                                ui.label(egui::RichText::new("Быстрый обзор").strong());
+                                                ui.label(egui::RichText::new(format!("Задач: {} · Фокус: {}", tasks.len(), format_duration(focus_remaining.ceil() as u64))).size(10.0).color(Color32::GRAY));
+                                            }
+                                        }
+                                    });
+                            }
                             ui.add_space(7.0);
                             egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
                                 .corner_radius(CornerRadius { nw: 0, ne: 0, sw: 24, se: 24 })
