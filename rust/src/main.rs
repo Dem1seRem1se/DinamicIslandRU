@@ -170,7 +170,8 @@ enum IslandIcon {
     Waveform,
 }
 
-#[derive(Clone)]\nstruct IslandIconTextures {
+#[derive(Clone)]
+struct IslandIconTextures {
     previous: egui::TextureHandle,
     play: egui::TextureHandle,
     pause: egui::TextureHandle,
@@ -777,7 +778,8 @@ struct DynamicIslandApp {
     selected_media_index: usize,
     media_selection_pending: bool,
     media_artwork_texture: Option<egui::TextureHandle>,
-    media_artwork_key: String,\n    island_icon_textures: Option<IslandIconTextures>,
+    media_artwork_key: String,
+    island_icon_textures: Option<IslandIconTextures>,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -825,7 +827,8 @@ impl DynamicIslandApp {
             selected_media_index: 0,
             media_selection_pending: false,
             media_artwork_texture: None,
-            media_artwork_key: String::new(),\n            island_icon_textures: IslandIconTextures::new(&cc.egui_ctx),
+            media_artwork_key: String::new(),
+            island_icon_textures: IslandIconTextures::new(&cc.egui_ctx),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -1480,7 +1483,8 @@ impl DynamicIslandApp {
         let island_position = Arc::clone(&self.island_position);
         let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
-        let artwork_texture = self.media_artwork_texture.clone();\n        let island_icons = self.island_icon_textures.clone();
+        let artwork_texture = self.media_artwork_texture.clone();
+        let island_icons = self.island_icon_textures.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
