@@ -1399,25 +1399,28 @@ impl DynamicIslandApp {
             }
 
             let mut return_to_app = false;
+            // Clone the egui context handle so viewport commands inside the UI closure
+            // do not conflict with CentralPanel::show's mutable borrow.
+            let island_ui_ctx = island_ctx.clone();
             egui::CentralPanel::default()
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
                 .show(island_ctx, |ui| {
                     let glass_rect = ui.available_rect_before_wrap().shrink2(Vec2::new(8.0, 5.0));
                     let drag_response = ui.interact(glass_rect, egui::Id::new("island-drag-surface"), Sense::click_and_drag());
                     if drag_response.drag_started() {
-                        island_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                        island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
                     }
                     if drag_response.drag_stopped() {
-                        if let Some(rect) = island_ctx.input(|input| input.viewport().outer_rect) {
+                        if let Some(rect) = island_ui_ctx.input(|input| input.viewport().outer_rect) {
                             let position = [rect.min.x, rect.min.y];
                             save_island_position(position);
                             if let Ok(mut stored) = island_position.lock() { *stored = Some(position); }
                         }
                     }
                     let hovered = ui.rect_contains_pointer(glass_rect);
-                    let expanded = island_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
+                    let expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
                     let expanded_height = 142.0 + 54.0 * expanded;
-                    island_ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(500.0, expanded_height)));
+                    island_ui_ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(500.0, expanded_height)));
                     let painter = ui.painter();
                     let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
                     let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
