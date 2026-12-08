@@ -15,6 +15,10 @@
 
 The WGPU renderer is selected explicitly. eframe is used as the integration layer so we can build the application UI and native windows without first maintaining a custom event loop and egui renderer. It still uses WGPU; it is not the OpenGL/Glow backend.
 
+## Visual direction
+
+The Rust UI is moving toward a restrained graphite / midnight desktop aesthetic: clear text hierarchy, consistent rounded controls, calm blue interaction states and selective glass treatment. The floating island remains the primary expressive surface; the rest of the app uses quieter solid surfaces for readability. Native Windows region clipping is still used for the island silhouette, so edge quality must be checked on real Windows displays at multiple DPI scales.
+
 ## Current prototype
 
 - Russian-language application shell with navigation for the eight planned sections.
