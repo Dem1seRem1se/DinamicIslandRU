@@ -122,3 +122,8 @@ The floating island is initially placed near the top-center of the primary monit
 ## macOS-inspired interface refresh — 2026-12-08
 
 The Rust prototype now has a refreshed navigation sidebar, a redesigned home dashboard with shortcuts, and a dedicated Now Playing music surface with larger artwork and playback controls. The progress bar remains display-only; seeking was not introduced. The media polling/interpolation implementation, persisted data formats and paths, and app version `0.1.0-alpha.1` were left unchanged. CI and a manual Windows runtime review are required for final validation.
+
+
+## Dashboard layout refinement — 2026-12-08
+
+The full island dashboard now allocates more horizontal space to the Now Playing card, separates track metadata from playback controls, and places the progress indicator across the card width. Side cards use balanced widths and matching heights. The scroll area was shortened to preserve room for the tab strip and footer. Media timing, playback commands, persisted data formats and app version 0.1.0-alpha.1 were not changed. Manual Windows runtime validation is still required.
