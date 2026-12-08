@@ -7,7 +7,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 # Dynamic Island RU — Rust / WGPU prototype
 
 **Branch:** `rust/wgpu-prototype`  
-**Prototype version:** `0.1.0-alpha.2`  
+**Prototype version:** `0.1.0-alpha.3`  
 **Status:** early interactive prototype; not a replacement for Python 0.2.0.
 
 ## Technology
