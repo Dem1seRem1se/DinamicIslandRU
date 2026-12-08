@@ -137,3 +137,8 @@ The full and compact island dashboards now use independent egui columns so one c
 ## Island tabs and dashboard spacing — 2026-12-08
 
 The island tab list now lives in shared application state instead of being recreated from the original settings on every floating-viewport frame. Added/removed tabs are persisted to `settings.json` and restored on the next launch. The full dashboard card area now shrinks to its content height to reduce the excessive blank gap before the tab strip. The minimal capsule and media timer logic were not changed. Windows runtime validation is still required.
+
+
+## Windows settings persistence and compact columns — 2026-12-08
+
+Fixed settings persistence on Windows: `std::fs::rename` does not replace an existing destination file there, which prevented updated island tabs from being saved. Settings are now written directly after serialization. Compact column sizing now accounts for egui's actual inter-column spacing and prevents card contents from forcing columns wider. The minimal capsule and media timer were not changed. Manual Windows validation is required.
