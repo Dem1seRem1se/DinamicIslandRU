@@ -8,7 +8,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 **Branch:** `rust/wgpu-prototype`  
 **Prototype version:** `0.1.0-alpha.3`  
-**Status:** early interactive prototype; not a replacement for Python 0.2.0.
+**Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Technology
 
@@ -52,6 +52,10 @@ Windows system tray is connected: closing the main window hides it instead of te
 
 The first Cargo build downloads dependencies from crates.io. The resulting executable is `target\\release\\dynamic-island-ru.exe`.
 
+## Статус реализации
+
+Ветка `rust/wgpu-prototype` — единственная поддерживаемая версия Dynamic Island RU. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
+
 ## Data safety
 
 The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Import from the Python app will be an explicit, one-way migration step.
@@ -75,7 +79,7 @@ Implemented controls: accent color, glass opacity, glow strength and corner radi
 
 ## In-app updater
 
-The source repository is public. A distributed client must never embed a GitHub personal-access token or any shared secret. The release channel must be selected before automatic downloads are enabled. The intended flow is: check a version manifest; show release notes and file size; download to staging; verify SHA-256 and publisher signature; ask a small external updater helper to replace the executable after the app exits; keep the previous binary for rollback; relaunch and confirm the new version. A versioned archive and manifest will support future sidecar assets.
+The source repository is public. All active development and releases are maintained on `rust/wgpu-prototype`; the legacy Python branch `main` is no longer developed. A distributed client must never embed a GitHub personal-access token or any shared secret. The release channel must be selected before automatic downloads are enabled. The intended flow is: check a version manifest; show release notes and file size; download to staging; verify SHA-256 and publisher signature; ask a small external updater helper to replace the executable after the app exits; keep the previous binary for rollback; relaunch and confirm the new version. A versioned archive and manifest will support future sidecar assets.
 
 
 ## Windows startup and GitHub release checks
