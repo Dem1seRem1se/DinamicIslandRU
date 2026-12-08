@@ -518,9 +518,6 @@ fn glass_card(
             ui.set_min_width(inner_width);
             ui.set_max_width(inner_width);
             ui.set_min_height(inner_height);
-            if outer_height > 0.0 {
-                ui.set_max_height(inner_height);
-            }
             ui.set_clip_rect(ui.max_rect());
             add_contents(ui);
         })
@@ -1342,14 +1339,15 @@ fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Opti
 fn show_update_notification(
     ctx: &egui::Context,
     assets_state: &Arc<Mutex<Option<UpdateAssets>>>,
-    dismissed: &Arc<AtomicBool>,
+    dismissed_tag: &Arc<Mutex<Option<String>>>,
 ) {
-    if dismissed.load(Ordering::SeqCst) {
-        return;
-    }
     let info = assets_state.lock().ok().and_then(|state| state.clone())
         .filter(|info| info.update_available);
     let Some(info) = info else { return; };
+    let already_dismissed = dismissed_tag.lock().map(|tag| tag.as_deref() == Some(info.tag.as_str())).unwrap_or(false);
+    if already_dismissed {
+        return;
+    }
 
     egui::Area::new(egui::Id::new("dynamic-island-update-notification"))
         .order(egui::Order::Foreground)
@@ -1371,7 +1369,9 @@ fn show_update_notification(
                                 .size(10.0).color(Color32::from_rgb(180, 193, 211)));
                         });
                         if ui.button("×").on_hover_text("Скрыть уведомление").clicked() {
-                            dismissed.store(true, Ordering::SeqCst);
+                            if let Ok(mut tag) = dismissed_tag.lock() {
+                                *tag = Some(info.tag.clone());
+                            }
                         }
                     });
                 });
@@ -1535,7 +1535,7 @@ struct DynamicIslandApp {
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
     update_assets: Arc<Mutex<Option<UpdateAssets>>>,
-    update_notification_dismissed: Arc<AtomicBool>,
+    update_notification_dismissed: Arc<Mutex<Option<String>>>,
     update_exit_requested: Arc<AtomicBool>,
     settings_status: String,
     last_update_check: Instant,
@@ -1591,7 +1591,7 @@ impl DynamicIslandApp {
             github_token_input: String::new(),
             update_status,
             update_assets,
-            update_notification_dismissed: Arc::new(AtomicBool::new(false)),
+            update_notification_dismissed: Arc::new(Mutex::new(None)),
             update_exit_requested: Arc::new(AtomicBool::new(false)),
             settings_status: String::new(),
             last_update_check: Instant::now(),
