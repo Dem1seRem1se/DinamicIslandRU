@@ -151,3 +151,17 @@ Integrated the Liquid Glass UI implementation from `Дополнение/rust/sr
 ## Main application Liquid Glass styling
 
 The main Rust application now shares the floating island's Liquid Glass visual language: translucent graphite/navy surfaces, subtle bright rims, accent-aware interactive controls and consistent spacing. The home hero and quick-access cards use the same glass-card renderer as the island. Navigation, top bar and content workspace use the coordinated palette. This is a presentation-only change; page logic, settings and data storage remain unchanged. Verify the final appearance in the Windows runtime.
+
+## GitHub Releases и распространение Windows
+
+Rust release pipeline находится в `.github/workflows/rust-release.yml`. Push тега вида `v0.1.0-alpha.1` запускает сборку Windows x64 и публикацию GitHub Release с тремя файлами:
+
+- `DynamicIslandRU-Portable-win-x64.zip` — portable-архив с EXE и краткой инструкцией.
+- `DynamicIslandRU-Setup-win-x64.exe` — установщик Inno Setup.
+- `SHA256SUMS.txt` — SHA-256 контрольные суммы обоих пакетов.
+
+Установщик описан в `rust/installer/DynamicIslandRU.iss` и устанавливает приложение в `%LOCALAPPDATA%\\Programs\\DynamicIslandRU-Rust` без обязательного повышения прав. Пользовательские данные и настройки остаются в `%APPDATA%\\DynamicIslandRU-Rust`, вне каталога установки. Удаление приложения не должно удалять эту папку с пользовательскими данными.
+
+Для первого релиза сначала необходимо проверить Windows release workflow, затем согласовать версию, создать соответствующий тег и отправить его в GitHub. Сам тег и публикация релиза не создаются автоматически из текущей ветки.
+
+Встроенная проверка GitHub Releases уже сравнивает SemVer при запуске и периодически. На текущем этапе она только сообщает о найденной версии: загрузка пакета, проверка SHA-256 и автоматическая установка ещё не подключены.
