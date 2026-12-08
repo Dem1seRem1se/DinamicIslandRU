@@ -185,6 +185,12 @@ enum MediaCommand {
     Next,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum FocusCommand {
+    Toggle,
+    Reset,
+}
+
 
 #[derive(Clone, Copy)]
 enum IslandIcon {
@@ -1165,7 +1171,8 @@ fn show_island_tabs(
                         glass_text(ui, "Запланированных событий нет", 12.0, text_muted, false);
                     }
                     for event in upcoming.into_iter().take(2) {
-                        glass_text(ui, format!("{} · {}  {}", event.date, event.time, event.title), 12.0, text_muted, false);
+                        ui.label(egui::RichText::new(format!("{} · {}  {}", event.date, event.time, event.title))
+                            .size(12.0).color(text_muted));
                     }
                 }
                 "Фокус" => {
@@ -1553,6 +1560,7 @@ struct DynamicIslandApp {
     focus_remaining_secs: f64,
     focus_running: bool,
     focus_last_tick: Instant,
+    focus_command: Arc<Mutex<Option<FocusCommand>>>,
     focus_status: String,
     media_snapshot: Arc<Mutex<MediaSnapshot>>,
     media_commands: std::sync::mpsc::Sender<MediaCommand>,
@@ -1609,6 +1617,7 @@ impl DynamicIslandApp {
             focus_remaining_secs: focus_total_secs,
             focus_running: false,
             focus_last_tick: Instant::now(),
+            focus_command: Arc::new(Mutex::new(None)),
             focus_status: "Настройте длительность и начните рабочую сессию".to_owned(),
             media_snapshot,
             media_commands,
@@ -2487,6 +2496,7 @@ impl DynamicIslandApp {
         let focus_remaining = self.focus_remaining_secs;
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
+        let focus_command = Arc::clone(&self.focus_command);
         let island_tab_state = Arc::clone(&self.island_tab_state);
         let island_tabs = Arc::clone(&self.island_tabs);
         let island_design = Arc::new(Mutex::new(self.design.clone()));
@@ -2759,11 +2769,23 @@ impl DynamicIslandApp {
                                     }),
                                     "Фокус" => glass_card(ui, violet, 24, 14, card_width, 134.0, |ui| {
                                         card_label(ui, "ФОКУС", violet, text_muted);
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
                                             .size(26.0).strong().monospace().color(text_main));
-                                        glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 11.0, text_muted, false);
-                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            if ui.small_button(if focus_running { "Ⅱ Пауза" } else { "▶ Старт" }).clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Toggle);
+                                                }
+                                            }
+                                            if ui.small_button("↺ Сброс").clicked() {
+                                                if let Ok(mut command) = focus_command.lock() {
+                                                    *command = Some(FocusCommand::Reset);
+                                                }
+                                            }
+                                        });
+                                        glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 10.0, text_muted, false);
+                                        ui.add_space(4.0);
                                         glass_progress(ui, card_width - 28.0, focus_fraction, violet);
                                     }),
                                     _ => {}
@@ -2830,6 +2852,23 @@ impl eframe::App for DynamicIslandApp {
         if close_requested && tray_available && !self.quit_requested {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+        if let Ok(mut pending) = self.focus_command.lock() {
+            if let Some(command) = pending.take() {
+                match command {
+                    FocusCommand::Toggle => {
+                        if self.focus_remaining_secs <= 0.0 {
+                            self.focus_remaining_secs = self.focus_total_secs;
+                        }
+                        self.focus_running = !self.focus_running;
+                    }
+                    FocusCommand::Reset => {
+                        self.focus_running = false;
+                        self.focus_remaining_secs = self.focus_total_secs;
+                    }
+                }
+                self.focus_last_tick = Instant::now();
+            }
         }
         let now = Instant::now();
         self.sync_media_artwork(&ctx);
