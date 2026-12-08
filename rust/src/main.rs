@@ -1550,7 +1550,7 @@ impl DynamicIslandApp {
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
             .with_inner_size([780.0, 300.0])
-            .with_min_inner_size([190.0, 56.0])
+            .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
             .with_always_on_top();
@@ -1708,12 +1708,12 @@ impl DynamicIslandApp {
                                     .corner_radius(CornerRadius { nw: 22, ne: 0, sw: 22, se: 0 })
                                     .inner_margin(egui::Margin::symmetric(12, 14))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(left_width, 190.0));
+                                        ui.set_min_size(Vec2::new(left_width, 170.0));
                                         ui.label(egui::RichText::new("ЗАДАЧИ").size(11.0).strong().color(Color32::from_white_alpha(210)));
                                         ui.add_space(28.0);
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(if task.is_some() { "В работе" } else { "Свободно" })
-                                            .size(26.0).strong().color(Color32::WHITE));
+                                            .size(21.0).strong().color(Color32::WHITE));
                                         ui.label(egui::RichText::new(task.map(|t| t.title.as_str()).unwrap_or("Нет активных задач"))
                                             .size(14.0).color(Color32::from_white_alpha(235)));
                                         ui.add_space(10.0);
@@ -1725,7 +1725,7 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(22, 83, 135))
                                     .corner_radius(CornerRadius::same(0)).inner_margin(egui::Margin::symmetric(14, 14))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(center_width, 190.0));
+                                        ui.set_min_size(Vec2::new(center_width, 170.0));
                                         ui.label(egui::RichText::new("СЕЙЧАС ИГРАЕТ").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(18.0);
                                         ui.horizontal(|ui| {
@@ -1776,11 +1776,11 @@ impl DynamicIslandApp {
                                 ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(76, 51, 137))
                                     .corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 })
-                                    .inner_margin(egui::Margin::symmetric(22, 20))
+                                    .inner_margin(egui::Margin::symmetric(12, 14))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(right_width, 190.0));
+                                        ui.set_min_size(Vec2::new(right_width, 170.0));
                                         ui.label(egui::RichText::new("ФОКУС").size(11.0).strong().color(Color32::from_white_alpha(215)));
-                                        ui.add_space(65.0);
+                                        ui.add_space(28.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
                                             .size(26.0).strong().monospace().color(Color32::WHITE));
                                         ui.label(egui::RichText::new(if focus_running { "Сессия выполняется" } else { "Готов к работе" })
