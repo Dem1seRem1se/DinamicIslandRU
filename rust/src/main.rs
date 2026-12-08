@@ -2621,15 +2621,15 @@ impl DynamicIslandApp {
                             });
                         });
                         ui.add_space(2.0);
-                        let total = ui.available_width();
+                        let total = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(72.0));
                         let gap = glass_design.card_spacing.clamp(4.0, 16.0);
                         let compact_widgets = glass_design.island_widgets.iter()
                             .filter(|name| !glass_design.hidden_island_widgets.contains(name))
                             .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
                             .cloned().collect::<Vec<_>>();
                         let compact_count = compact_widgets.len().max(1);
-                        let compact_width = ((total - gap * compact_count.saturating_sub(1) as f32)
-                            / compact_count as f32).max(72.0);
+                        let compact_width = (((total - gap * compact_count.saturating_sub(1) as f32)
+                            / compact_count as f32).max(72.0)).min(total);
                         let card_h = 60.0;
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
@@ -2734,7 +2734,9 @@ impl DynamicIslandApp {
                             .collect();
                         let gap = glass_design.card_spacing.clamp(4.0, 24.0);
                         let count = visible_widgets.len().max(1);
-                        let card_width = ((ui.available_width() - gap * (count.saturating_sub(1)) as f32) / count as f32).max(110.0);
+                        let available_card_width = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(110.0));
+                        let card_width = (((available_card_width - gap * (count.saturating_sub(1)) as f32)
+                            / count as f32).max(110.0)).min(available_card_width);
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
                             for widget in &visible_widgets {
