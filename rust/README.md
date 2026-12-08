@@ -4,10 +4,10 @@
 
 The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×420; the expanded compact mode is 460×220. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. The expanded compact panel (460×220) and full panel (660×420) share a configurable built-in tab bar: Overview, Notes, Calendar, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
 
-# Dynamic Island RU — Rust / WGPU prototype
+# Dynamic Island RU — Rust / WGPU
 
 **Branch:** `rust/wgpu-prototype`  
-**Prototype version:** `0.1.0-alpha.3`  
+**Version:** `0.2.0`  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -187,3 +187,10 @@ Windows-сборка использует именованный системн�
 ### Защита от повторного запуска и прозрачность
 
 В Windows одновременно работает только один экземпляр Rust-приложения: повторные запуски блокируются системным mutex до создания окон и значка трея. Настройка непрозрачности острова действует в диапазоне 25–100%; значение сохраняется в пользовательском `settings.json`.
+
+
+## Авторство и лицензия
+
+- Автор проекта: **Dem1seRem1se**.
+- Исходный код: https://github.com/Dem1seRem1se/DinamicIslandRU
+- Лицензия: MIT.

@@ -18,8 +18,8 @@ use eframe::egui::{
     StrokeKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
 };
 
-const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
-const APP_VERSION: &str = "0.1.0-alpha.3";
+const APP_TITLE: &str = "Dynamic Island RU";
+const APP_VERSION: &str = "0.2.0";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -557,6 +557,40 @@ fn glass_card(
         ),
     ];
     ui.painter().set(slot, egui::Shape::Vec(shapes));
+}
+
+
+/// Shared page heading used by the workspace sections.
+fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, accent: Color32) {
+    ui.vertical(|ui| {
+        ui.label(egui::RichText::new(eyebrow.to_uppercase()).size(10.0).strong().color(accent));
+        ui.label(egui::RichText::new(title).size(27.0).strong().color(Color32::WHITE));
+        ui.label(egui::RichText::new(subtitle).size(12.0).color(Color32::from_rgb(158, 170, 188)));
+    });
+    ui.add_space(16.0);
+}
+
+/// Main-window panel: use a stable graphite glass surface rather than the island's
+/// fully translucent overlay (the main window has no backdrop blur behind its widgets).
+fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let frame = egui::Frame::default()
+        .fill(Color32::from_rgb(39, 46, 58))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(42)))
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(egui::Margin::same(pad));
+    let response = frame.show(ui, add_contents).response;
+    let rect = response.rect;
+    let inset = 16.0_f32.min(rect.width() * 0.2);
+    ui.painter().line_segment(
+        [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
+        Stroke::new(1.0, Color32::from_white_alpha(72)),
+    );
+    ui.painter().rect_stroke(
+        rect.shrink(2.0),
+        CornerRadius::same(16),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 28)),
+        StrokeKind::Inside,
+    );
 }
 
 fn glass_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, size: f32) -> bool {
@@ -1522,95 +1556,142 @@ impl DynamicIslandApp {
     }
 
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
             ("⌂", "Главная"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
             ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
-            egui::Frame::default().fill(Color32::from_rgb(39, 40, 44))
-                .corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::symmetric(12, 14))
+            egui::Frame::default()
+                .fill(Color32::from_rgb(27, 35, 49))
+                .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 125)))
+                .corner_radius(CornerRadius::same(16))
+                .inner_margin(egui::Margin::same(13))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("◉").size(25.0).color(Color32::from_rgb(10, 132, 255)));
+                        ui.label(egui::RichText::new("◉").size(29.0).strong().color(accent));
                         ui.vertical(|ui| {
-                            ui.label(egui::RichText::new("Dynamic Island").size(14.0).strong().color(Color32::WHITE));
-                            ui.label(egui::RichText::new("RU · Пространство").size(10.0).color(Color32::from_rgb(157, 159, 166)));
+                            ui.label(egui::RichText::new("Dynamic Island").size(15.0).strong().color(Color32::WHITE));
+                            ui.label(egui::RichText::new("RU  /  WORKSPACE").size(9.0).strong().color(Color32::from_rgb(145, 164, 190)));
                         });
                     });
                 });
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 141, 148)));
+            ui.add_space(18.0);
+            ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 151, 170)));
             ui.add_space(9.0);
             for (symbol, page) in pages {
                 let selected = self.active_page == page;
-                let response = ui.add_sized([190.0, 40.0],
-                    egui::Button::new(egui::RichText::new(format!("  {symbol}     {page}")).size(13.5)
-                        .color(if selected { Color32::WHITE } else { Color32::from_rgb(190, 191, 198) }))
-                    .fill(if selected { Color32::from_rgb(48, 105, 177) } else { Color32::TRANSPARENT })
-                    .stroke(if selected { Stroke::new(0.5, Color32::from_rgb(83, 139, 207)) } else { Stroke::NONE })
-                    .corner_radius(CornerRadius::same(10)));
-                if response.clicked() { self.active_page = page.to_owned(); }
+                let selected_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 225);
+                let selected_stroke = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 255);
+                let response = ui.add_sized(
+                    [190.0, 46.0],
+                    egui::Button::new(
+                        egui::RichText::new(format!("  {symbol}     {page}"))
+                            .size(14.0)
+                            .strong()
+                            .color(if selected { Color32::WHITE } else { Color32::from_rgb(190, 198, 210) }),
+                    )
+                    .fill(if selected { selected_fill } else { Color32::TRANSPARENT })
+                    .stroke(if selected { Stroke::new(1.2, selected_stroke) } else { Stroke::NONE })
+                    .corner_radius(CornerRadius::same(12)),
+                );
+                if response.clicked() {
+                    self.active_page = page.to_owned();
+                }
             }
             ui.with_layout(Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.label(egui::RichText::new(format!("Версия {}", APP_VERSION)).size(10.0).color(Color32::from_rgb(115, 117, 125)));
+                ui.label(egui::RichText::new(format!("●  ВЕРСИЯ {}", APP_VERSION)).size(9.0).strong().color(Color32::from_rgb(115, 145, 175)));
             });
         });
     }
+
     fn show_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("ДОБРО ПОЖАЛОВАТЬ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-                ui.label(egui::RichText::new("Рабочее пространство").size(28.0).strong().color(Color32::WHITE));
-                ui.label(egui::RichText::new("Всё необходимое — в одном месте").size(13.0).color(Color32::from_rgb(158, 160, 168)));
+                ui.label(egui::RichText::new("ВАШЕ ПРОСТРАНСТВО").size(10.0).strong().color(accent));
+                ui.label(egui::RichText::new("Рабочее пространство").size(30.0).strong().color(Color32::WHITE));
+                ui.label(egui::RichText::new("Управляйте задачами, временем и музыкой").size(13.0).color(Color32::from_rgb(158, 170, 188)));
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(12.0).color(Color32::from_rgb(158, 160, 168)));
+                ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(12.0).color(Color32::from_rgb(158, 170, 188)));
             });
         });
-        ui.add_space(22.0);
-        let glass_width = ui.available_width();
-        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        glass_card(ui, accent, 20, 22, glass_width, 156.0, |ui| {
+        ui.add_space(20.0);
+
+        let hero_width = ui.available_width();
+        egui::Frame::default()
+            .fill(Color32::from_rgb(23, 39, 61))
+            .stroke(Stroke::new(1.5, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 210)))
+            .corner_radius(CornerRadius::same(22))
+            .inner_margin(egui::Margin::same(22))
+            .show(ui, |ui| {
+                ui.set_min_width((hero_width - 44.0).max(300.0));
+                ui.set_min_height(168.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("ВАШ ЦЕНТР УПРАВЛЕНИЯ").size(9.0).strong().color(Color32::from_rgb(10, 132, 255)));
-                        ui.add_space(5.0);
-                        ui.label(egui::RichText::new("Dynamic Island RU").size(22.0).strong().color(Color32::WHITE));
-                        ui.label(egui::RichText::new("Музыка, время и рабочие инструменты — всегда под рукой").size(12.0).color(Color32::from_rgb(168, 170, 178)));
-                        ui.add_space(14.0);
-                        if ui.add_sized([205.0, 38.0], egui::Button::new("Открыть остров  ↗")
-                            .fill(Color32::from_rgb(10, 132, 255)).stroke(Stroke::NONE).corner_radius(10.0)).clicked() {
+                        ui.label(egui::RichText::new("DYNAMIC ISLAND  /  CONTROL CENTER").size(9.0).strong().color(accent));
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new("Всё под контролем.").size(27.0).strong().color(Color32::WHITE));
+                        ui.label(egui::RichText::new("Ваши инструменты всегда на расстоянии одного нажатия.")
+                            .size(12.0).color(Color32::from_rgb(181, 194, 212)));
+                        ui.add_space(18.0);
+                        if ui.add_sized([210.0, 42.0], egui::Button::new(
+                            egui::RichText::new("ОТКРЫТЬ ОСТРОВ  ↗").strong().color(Color32::WHITE))
+                            .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(90)))
+                            .corner_radius(CornerRadius::same(12))).clicked() {
                             self.island_open.store(true, Ordering::SeqCst);
                             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                         }
                     });
-                    ui.add_space(12.0);
+                    ui.add_space(20.0);
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "СИСТЕМА АКТИВНА");
                     });
                 });
             });
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(10.0).strong().color(Color32::from_rgb(139, 141, 148)));
+
+        ui.add_space(22.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(11.0).strong().color(Color32::WHITE));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Выберите инструмент").size(10.0).color(Color32::from_rgb(130, 146, 167)));
+        });
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            let shortcuts = [("☑", "Задачи", "Планируйте дела"), ("▤", "Заметки", "Записывайте идеи"), ("◷", "Фокус", "Время концентрации"), ("♫", "Музыка", "Управление плеером")];
+            let shortcuts = [
+                ("☑", "Задачи", "Планирование дел"),
+                ("▤", "Заметки", "Идеи и записи"),
+                ("◷", "Фокус", "Время концентрации"),
+                ("♫", "Музыка", "Управление плеером"),
+            ];
             for (symbol, page, subtitle) in shortcuts {
-                glass_card(ui, accent, 16, 14, 150.0, 112.0, |ui| {
-                        ui.set_min_width(122.0);
-                        ui.label(egui::RichText::new(symbol).size(20.0).color(Color32::from_rgb(10, 132, 255)));
-                        ui.add_space(5.0);
-                        ui.label(egui::RichText::new(page).strong().color(Color32::WHITE));
-                        ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 155, 163)));
-                        if ui.interact(ui.min_rect(), egui::Id::new(("home-shortcut", page)), Sense::click()).clicked() {
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(31, 42, 58))
+                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105)))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(egui::Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_min_width(132.0);
+                        ui.set_min_height(96.0);
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(symbol).size(23.0).strong().color(accent));
+                            ui.add_space(4.0);
+                            ui.label(egui::RichText::new("↗").size(12.0).color(Color32::from_rgb(130, 146, 167)));
+                        });
+                        ui.add_space(7.0);
+                        ui.label(egui::RichText::new(page).size(14.0).strong().color(Color32::WHITE));
+                        ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 165, 182)));
+                        let rect = ui.min_rect();
+                        if ui.interact(rect, egui::Id::new(("home-shortcut", page)), Sense::click()).clicked() {
                             self.active_page = page.to_owned();
                         }
                     });
             }
         });
-        ui.add_space(20.0);
-        ui.label(egui::RichText::new("О СИСТЕМЕ").size(10.0).strong().color(Color32::from_rgb(139, 141, 148)));
+        ui.add_space(22.0);
+        ui.label(egui::RichText::new("ТЕХНОЛОГИИ ПРОЕКТА").size(10.0).strong().color(Color32::from_rgb(139, 151, 170)));
         ui.add_space(9.0);
         ui.horizontal_wrapped(|ui| {
             info_card(ui, "Графический движок", "WGPU");
@@ -1619,25 +1700,24 @@ impl DynamicIslandApp {
         });
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Экспериментальная версия · некоторые возможности зависят от Windows и подключённых приложений.")
-            .size(10.0).color(Color32::from_rgb(119, 121, 129)));
+            .size(10.0).color(Color32::from_rgb(119, 131, 148)));
     }
+
     fn show_tasks(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Задачи");
-        ui.label(
-            egui::RichText::new("Личный список дел · данные сохраняются на этом компьютере")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(14.0);
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ПЛАНИРОВАНИЕ", "Задачи", "Личный список дел · данные сохраняются на этом компьютере", accent);
 
         let mut add_requested = false;
-        ui.horizontal(|ui| {
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.task_input)
-                    .hint_text("Новая задача…")
-                    .desired_width(440.0),
-            );
-            add_requested = ui.button("Добавить").clicked()
-                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+        glass_panel(ui, accent, 14, |ui| {
+            ui.horizontal(|ui| {
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.task_input)
+                        .hint_text("Новая задача…")
+                        .desired_width(ui.available_width().max(180.0) - 100.0),
+                );
+                add_requested = ui.button("Добавить").clicked()
+                    || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            });
         });
 
         if add_requested {
@@ -1665,7 +1745,7 @@ impl DynamicIslandApp {
                 ui.label("Пока задач нет. Добавьте первую задачу выше.");
             }
             for (index, task) in self.data.tasks.iter_mut().enumerate() {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                glass_panel(ui, accent, 10, |ui| {
                     ui.horizontal(|ui| {
                         if ui.checkbox(&mut task.completed, "").changed() {
                             changed = true;
@@ -1707,25 +1787,23 @@ impl DynamicIslandApp {
     }
 
     fn show_notes(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Заметки");
-        ui.label(
-            egui::RichText::new("Блокнот приложения · сохранение выполняется по кнопке")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(14.0);
-        ui.add(
-            egui::TextEdit::multiline(&mut self.data.notes)
-                .desired_width(f32::INFINITY)
-                .desired_rows(20)
-                .hint_text("Запишите здесь важную информацию…"),
-        );
-        ui.add_space(10.0);
-        if ui.button("Сохранить заметки").clicked() {
-            self.data_status = match save_app_data(&self.data) {
-                Ok(()) => "Заметки сохранены".to_owned(),
-                Err(error) => format!("Не удалось сохранить заметки: {error}"),
-            };
-        }
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ЗАПИСИ", "Заметки", "Блокнот приложения · сохранение выполняется по кнопке", accent);
+        glass_panel(ui, accent, 16, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.data.notes)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(20)
+                    .hint_text("Запишите здесь важную информацию…"),
+            );
+            ui.add_space(10.0);
+            if ui.button("Сохранить заметки").clicked() {
+                self.data_status = match save_app_data(&self.data) {
+                    Ok(()) => "Заметки сохранены".to_owned(),
+                    Err(error) => format!("Не удалось сохранить заметки: {error}"),
+                };
+            }
+        });
         if !self.data_status.is_empty() {
             ui.add_space(8.0);
             ui.label(
@@ -1737,14 +1815,10 @@ impl DynamicIslandApp {
     }
 
     fn show_focus(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Фокус");
-        ui.label(
-            egui::RichText::new("Таймер концентрации · время отсчитывается независимо от открытого раздела")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(18.0);
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "КОНЦЕНТРАЦИЯ", "Фокус", "Таймер продолжает отсчёт независимо от открытого раздела", accent);
 
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        glass_panel(ui, accent, 18, |ui| {
             ui.set_min_width(480.0);
             ui.vertical_centered(|ui| {
                 ui.add_space(12.0);
@@ -1857,6 +1931,7 @@ impl DynamicIslandApp {
     }
 
     fn show_music(&mut self, ui: &mut egui::Ui) {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
         if self.media_selection_pending && media.selected_session_index == self.selected_media_index { self.media_selection_pending = false; }
         if media.sessions.is_empty() { self.selected_media_index = 0; self.media_selection_pending = false; }
@@ -1864,13 +1939,10 @@ impl DynamicIslandApp {
         else if !self.media_selection_pending { self.selected_media_index = media.selected_session_index; }
         let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
 
-        ui.label(egui::RichText::new("МУЗЫКА").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-        ui.label(egui::RichText::new("Сейчас играет").size(28.0).strong().color(Color32::WHITE));
-        ui.label(egui::RichText::new("Управление воспроизведением на этом устройстве").size(13.0).color(Color32::from_rgb(158, 160, 168)));
-        ui.add_space(20.0);
+        page_header(ui, "МЕДИА", "Музыка", "Управление воспроизведением на этом устройстве", accent);
 
         if media.sessions.len() > 1 {
-            egui::Frame::default().fill(Color32::from_rgb(37, 39, 44)).corner_radius(CornerRadius::same(12)).inner_margin(12.0).show(ui, |ui| {
+            glass_panel(ui, accent, 12, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(Color32::from_rgb(145, 147, 155)));
                     let mut selected_index = self.selected_media_index;
@@ -1892,10 +1964,7 @@ impl DynamicIslandApp {
             ui.add_space(12.0);
         }
 
-        egui::Frame::default().fill(Color32::from_rgb(37, 39, 44))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
-            .corner_radius(CornerRadius::same(22)).inner_margin(egui::Margin::same(24))
-            .show(ui, |ui| {
+        glass_panel(ui, accent, 22, |ui| {
                 ui.vertical_centered(|ui| {
                     if let Some(texture) = &self.media_artwork_texture {
                         ui.add(egui::Image::new((texture.id(), Vec2::splat(148.0))).corner_radius(18.0));
@@ -1944,10 +2013,9 @@ impl DynamicIslandApp {
             .size(10.0).color(Color32::from_rgb(125, 127, 135)));
     }
     fn show_calendar(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Календарь");
-        ui.label("Локальный календарь событий. Записи хранятся на этом компьютере.");
-        ui.add_space(12.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ПЛАНИРОВАНИЕ", "Календарь", "Локальные события · записи хранятся на этом компьютере", accent);
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Выбранная дата");
             ui.horizontal(|ui| {
                 ui.label("Дата (ГГГГ-ММ-ДД)");
@@ -1961,7 +2029,7 @@ impl DynamicIslandApp {
             }
         });
         ui.add_space(10.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Новое событие");
             ui.horizontal(|ui| {
                 ui.label("Время");
@@ -1996,7 +2064,7 @@ impl DynamicIslandApp {
             for (index, event) in self.data.calendar_events.iter().enumerate() {
                 if event.date != self.calendar_date { continue; }
                 found = true;
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                glass_panel(ui, accent, 10, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(&event.time).strong().color(Color32::from_rgb(120, 185, 255)));
                         ui.vertical(|ui| {
@@ -2022,21 +2090,22 @@ impl DynamicIslandApp {
     }
 
     fn show_system(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Система");
-        ui.label("Сведения о среде выполнения и состоянии компонентов приложения.");
-        ui.add_space(12.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "СОСТОЯНИЕ", "Система", "Сведения о среде выполнения и состоянии компонентов приложения", accent);
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Устройство и операционная система");
+            ui.add_space(6.0);
             ui.label(format!("ОС: {} {}", std::env::consts::OS, std::env::consts::ARCH));
             ui.label(format!("Семейство ОС: {}", if cfg!(windows) { "Windows" } else if cfg!(target_os = "linux") { "Linux" } else if cfg!(target_os = "macos") { "macOS" } else { "другая" }));
             ui.label(format!("Версия приложения: {}", APP_VERSION));
-            ui.label(format!("Графический интерфейс: egui / eframe 0.38 · WGPU"));
+            ui.label("Графический интерфейс: egui / eframe 0.38 · WGPU");
             ui.label(format!("Время работы приложения: {}", format_duration(self.app_started_at.elapsed().as_secs())));
         });
         ui.add_space(10.0);
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Состояние компонентов");
+            ui.add_space(6.0);
             ui.label(format!("Системный трей: {}", if cfg!(windows) { "поддерживается Windows" } else { "недоступен на этой платформе" }));
             ui.label(format!("Медиасеансы: {}", if media.has_session { "активен" } else { "ожидание / нет активного сеанса" }));
             ui.label(format!("Статус медиаслужбы: {}", media.status));
@@ -2044,149 +2113,148 @@ impl DynamicIslandApp {
             ui.label(format!("Плавающий остров: {}", if self.island_open.load(Ordering::SeqCst) { "открыт" } else { "закрыт" }));
         });
         ui.add_space(10.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Хранилище");
+            ui.add_space(6.0);
             ui.label(format!("Данные: {}", app_data_path().display()));
             ui.label(format!("Настройки: {}", settings_path().display()));
             if ui.button("Обновить сведения").clicked() {
                 self.system_status = format!("Обновлено: {}", Local::now().format("%d.%m.%Y %H:%M:%S"));
             }
-            if !self.system_status.is_empty() { ui.label(&self.system_status); }
+            if !self.system_status.is_empty() {
+                ui.label(&self.system_status);
+            }
         });
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         let update_repaint_ctx = ui.ctx().clone();
-        ui.label(egui::RichText::new("НАСТРОЙКИ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-        ui.label(egui::RichText::new("Персонализация").size(28.0).strong().color(Color32::WHITE));
-        ui.label(egui::RichText::new("Внешний вид и поведение Dynamic Island RU").size(13.0).color(Color32::from_rgb(158, 160, 168)));
-        ui.add_space(18.0);
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Настройки", "Внешний вид, поведение приложения и обновления", accent);
 
-        egui::Frame::default()
-            .fill(Color32::from_rgb(37, 39, 44))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
-            .corner_radius(CornerRadius::same(16))
-            .inner_margin(egui::Margin::same(18))
-            .show(ui, |ui| {
-                ui.label(egui::RichText::new("ВНЕШНИЙ ВИД").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label("Цвет акцента");
-                    let mut accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-                    if ui.color_edit_button_srgba(&mut accent).changed() {
-                        self.design.accent = [accent.r(), accent.g(), accent.b()];
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ВНЕШНИЙ ВИД").size(10.0).strong().color(accent));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label("Цвет акцента");
+                let mut color = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+                if ui.color_edit_button_srgba(&mut color).changed() {
+                    self.design.accent = [color.r(), color.g(), color.b()];
+                }
+                ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b()))
+                    .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+            });
+            ui.add_space(6.0);
+            ui.add(egui::Slider::new(&mut self.design.opacity, 0.05..=1.0)
+                .text("Непрозрачность фона острова").step_by(0.01).show_value(true));
+            ui.label(egui::RichText::new(format!("Прозрачность фона: {:.0}%", (1.0 - self.design.opacity.clamp(0.05, 1.0)) * 100.0))
+                .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+            ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
+            ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label("Семейство шрифта");
+                egui::ComboBox::from_id_salt("design-font-family")
+                    .selected_text(&self.design.font_family)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.design.font_family, "Стандартный".to_owned(), "Стандартный");
+                        ui.selectable_value(&mut self.design.font_family, "Моноширинный".to_owned(), "Моноширинный");
+                    });
+            });
+            ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
+            ui.add_space(10.0);
+            if ui.add_sized([190.0, 36.0], egui::Button::new("Сохранить оформление")
+                .fill(accent).stroke(Stroke::NONE).corner_radius(10.0)).clicked() {
+                apply_app_style(ui.ctx(), &self.design);
+                self.settings_status = match save_design(&self.design) {
+                    Ok(()) => "Настройки оформления сохранены".to_owned(),
+                    Err(error) => format!("Не удалось сохранить оформление: {error}"),
+                };
+            }
+        });
+
+        ui.add_space(12.0);
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
+            ui.add_space(8.0);
+            let mut autostart = self.autostart;
+            if ui.checkbox(&mut autostart, "Запускать приложение вместе с Windows").changed() {
+                match set_autostart(autostart) {
+                    Ok(()) => {
+                        self.autostart = autostart;
+                        self.settings_status = if autostart { "Автозапуск включён".to_owned() } else { "Автозапуск выключен".to_owned() };
                     }
-                    ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", accent.r(), accent.g(), accent.b()))
-                        .size(11.0).color(Color32::from_rgb(158, 160, 168)));
-                });
-                ui.add_space(6.0);
-                ui.add(egui::Slider::new(&mut self.design.opacity, 0.05..=1.0)
-                    .text("Непрозрачность фона острова")
-                    .step_by(0.01)
-                    .show_value(true));
-                ui.label(egui::RichText::new(format!("Прозрачность фона: {:.0}%", (1.0 - self.design.opacity.clamp(0.05, 1.0)) * 100.0))
-                    .size(11.0).color(Color32::from_rgb(158, 160, 168)));
-                ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
-                ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
+                    Err(error) => self.settings_status = format!("Не удалось изменить автозапуск: {error}"),
+                }
+            }
+        });
+
+        ui.add_space(12.0);
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ОБНОВЛЕНИЯ").size(10.0).strong().color(accent));
+            ui.add_space(8.0);
+            let status = self.update_status.lock().map(|value| value.clone()).unwrap_or_else(|_| "Статус проверки недоступен".to_owned());
+            ui.label(egui::RichText::new(status).size(11.0).color(Color32::from_rgb(170, 182, 199)));
+            if ui.button("Проверить обновления").clicked() {
+                if let Ok(mut value) = self.update_status.lock() {
+                    *value = "Проверяю GitHub…".to_owned();
+                }
+                check_github_release(Arc::clone(&self.update_status), Arc::clone(&self.update_assets));
+                self.settings_status = "Проверка обновлений запущена".to_owned();
+            }
+            let assets = self.update_assets.lock().ok().and_then(|value| value.clone());
+            if let Some(info) = assets.filter(|info| info.update_available) {
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label("Семейство шрифта");
-                    egui::ComboBox::from_id_salt("design-font-family")
-                        .selected_text(&self.design.font_family)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.design.font_family, "Стандартный".to_owned(), "Стандартный");
-                            ui.selectable_value(&mut self.design.font_family, "Моноширинный".to_owned(), "Моноширинный");
-                        });
-                });
-                ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
-                ui.add_space(10.0);
-                if ui.add_sized([190.0, 36.0], egui::Button::new("Сохранить оформление")
-                    .fill(Color32::from_rgb(10, 132, 255)).stroke(Stroke::NONE).corner_radius(10.0)).clicked() {
-                    apply_app_style(ui.ctx(), &self.design);
-                    self.settings_status = match save_design(&self.design) {
-                        Ok(()) => "Настройки оформления сохранены".to_owned(),
-                        Err(error) => format!("Не удалось сохранить оформление: {error}"),
+                ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(126, 190, 156)));
+                if let (Some(url), Some(checksums)) = (info.installer_url.clone(), info.checksums_url.clone()) {
+                    if ui.button("Скачать и запустить установщик").clicked() {
+                        download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
+                    }
+                } else {
+                    ui.label("Установщик отсутствует в этом релизе.");
+                }
+                if let (Some(url), Some(checksums)) = (info.portable_url.clone(), info.checksums_url.clone()) {
+                    if ui.button("Скачать portable-обновление").clicked() {
+                        download_verified_update(url, "DynamicIslandRU-Portable-win-x64.zip", checksums, Arc::clone(&self.update_status), false, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
+                    }
+                } else {
+                    ui.label("Portable-архив отсутствует в этом релизе.");
+                }
+            }
+            ui.add_space(8.0);
+            ui.label("Токен GitHub (необязательно, хранится в защищённом хранилище Windows)");
+            ui.add(egui::TextEdit::singleline(&mut self.github_token_input)
+                .password(true).desired_width(f32::INFINITY).hint_text("Вставьте токен с доступом Contents: Read"));
+            ui.horizontal(|ui| {
+                if ui.button("Сохранить токен").clicked() {
+                    self.settings_status = match save_github_token(&self.github_token_input) {
+                        Ok(()) => {
+                            self.github_token_input.clear();
+                            "Токен GitHub сохранён в системном хранилище".to_owned()
+                        }
+                        Err(error) => format!("Не удалось сохранить токен: {error}"),
+                    };
+                }
+                if ui.button("Удалить токен").clicked() {
+                    self.github_token_input.clear();
+                    self.settings_status = match save_github_token("") {
+                        Ok(()) => "Токен GitHub удалён из системного хранилища".to_owned(),
+                        Err(error) => format!("Не удалось удалить токен: {error}"),
                     };
                 }
             });
+        });
 
         ui.add_space(12.0);
-        egui::Frame::default()
-            .fill(Color32::from_rgb(37, 39, 44))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
-            .corner_radius(CornerRadius::same(16))
-            .inner_margin(egui::Margin::same(18))
-            .show(ui, |ui| {
-                ui.label(egui::RichText::new("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-                ui.add_space(8.0);
-                let mut autostart = self.autostart;
-                if ui.checkbox(&mut autostart, "Запускать приложение вместе с Windows").changed() {
-                    match set_autostart(autostart) {
-                        Ok(()) => {
-                            self.autostart = autostart;
-                            self.settings_status = if autostart { "Автозапуск включён".to_owned() } else { "Автозапуск выключен".to_owned() };
-                        }
-                        Err(error) => self.settings_status = format!("Не удалось изменить автозапуск: {error}"),
-                    }
-                }
-            });
-
-        ui.add_space(12.0);
-        egui::Frame::default()
-            .fill(Color32::from_rgb(37, 39, 44))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
-            .corner_radius(CornerRadius::same(16))
-            .inner_margin(egui::Margin::same(18))
-            .show(ui, |ui| {
-                ui.label(egui::RichText::new("ОБНОВЛЕНИЯ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-                ui.add_space(8.0);
-                let status = self.update_status.lock().map(|value| value.clone()).unwrap_or_else(|_| "Статус проверки недоступен".to_owned());
-                ui.label(egui::RichText::new(status).size(11.0).color(Color32::from_rgb(170, 182, 199)));
-                if ui.button("Проверить обновления").clicked() {
-                    if let Ok(mut value) = self.update_status.lock() { *value = "Проверяю GitHub…".to_owned(); }
-                    check_github_release(Arc::clone(&self.update_status), Arc::clone(&self.update_assets));
-                    self.settings_status = "Проверка обновлений запущена".to_owned();
-                }
-                let assets = self.update_assets.lock().ok().and_then(|value| value.clone());
-                if let Some(info) = assets.filter(|info| info.update_available) {
-                    ui.add_space(8.0);
-                    ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(126, 190, 156)));
-                    if let (Some(url), Some(checksums)) = (info.installer_url.clone(), info.checksums_url.clone()) {
-                        if ui.button("Скачать и запустить установщик").clicked() {
-                            download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
-                        }
-                    } else { ui.label("Установщик отсутствует в этом релизе."); }
-                    if let (Some(url), Some(checksums)) = (info.portable_url.clone(), info.checksums_url.clone()) {
-                        if ui.button("Скачать portable-обновление").clicked() {
-                            download_verified_update(url, "DynamicIslandRU-Portable-win-x64.zip", checksums, Arc::clone(&self.update_status), false, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
-                        }
-                    } else { ui.label("Portable-архив отсутствует в этом релизе."); }
-                }
-                ui.add_space(8.0);
-                ui.label("Токен GitHub (необязательно, хранится в защищённом хранилище Windows)");
-                ui.add(egui::TextEdit::singleline(&mut self.github_token_input)
-                    .password(true)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Вставьте токен с доступом Contents: Read"));
-                ui.horizontal(|ui| {
-                    if ui.button("Сохранить токен").clicked() {
-                        self.settings_status = match save_github_token(&self.github_token_input) {
-                            Ok(()) => {
-                                self.github_token_input.clear();
-                                "Токен GitHub сохранён в системном хранилище".to_owned()
-                            }
-                            Err(error) => format!("Не удалось сохранить токен: {error}"),
-                        };
-                    }
-                    if ui.button("Удалить токен").clicked() {
-                        self.github_token_input.clear();
-                        self.settings_status = match save_github_token("") {
-                            Ok(()) => "Токен GitHub удалён из системного хранилища".to_owned(),
-                            Err(error) => format!("Не удалось удалить токен: {error}"),
-                        };
-                    }
-                });
-            });
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("О ПРОГРАММЕ").size(10.0).strong().color(accent));
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Dynamic Island RU").size(16.0).strong().color(Color32::WHITE));
+            ui.label(format!("Версия: {}", APP_VERSION));
+            ui.label("Автор проекта: Dem1seRem1se");
+            ui.hyperlink_to("Исходный код на GitHub", "https://github.com/Dem1seRem1se/DinamicIslandRU");
+            ui.label("Лицензия: MIT");
+        });
 
         if !self.settings_status.is_empty() {
             ui.add_space(10.0);
