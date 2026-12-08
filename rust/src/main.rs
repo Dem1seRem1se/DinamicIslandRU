@@ -950,7 +950,7 @@ impl DynamicIslandApp {
                 egui::Frame::default().fill(Color32::from_rgb(38, 40, 45))
                     .stroke(Stroke::new(1.0, Color32::from_rgb(59, 61, 68)))
                     .corner_radius(CornerRadius::same(14)).inner_margin(14.0).show(ui, |ui| {
-                        ui.set_min_width(142.0);
+                        ui.set_min_width(105.0);
                         ui.label(egui::RichText::new(symbol).size(20.0).color(Color32::from_rgb(10, 132, 255)));
                         ui.add_space(5.0);
                         ui.label(egui::RichText::new(page).strong().color(Color32::WHITE));
@@ -1638,7 +1638,7 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(24, 86, 137))
                                     .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(300.0);
+                                        ui.set_min_width(245.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
                                                 ui.add(egui::Image::new((texture.id(), Vec2::splat(42.0))).corner_radius(CornerRadius::same(9)));
@@ -1661,7 +1661,7 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(76, 52, 133))
                                     .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(125.0);
+                                        ui.set_min_width(100.0);
                                         ui.label(egui::RichText::new("ФОКУС").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
                                             .size(19.0).strong().monospace().color(Color32::WHITE));
