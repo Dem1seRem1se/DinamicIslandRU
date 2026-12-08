@@ -257,14 +257,16 @@ fn island_icon_button(ui: &mut egui::Ui, icon: IslandIcon, icons: Option<&Island
 }
 
 #[cfg(windows)]
-fn apply_island_window_region(height_points: f32, pixels_per_point: f32) {
+fn apply_island_window_region(width_points: f32, height_points: f32, radius_points: f32, pixels_per_point: f32) {
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicI32, AtomicUsize};
+    static LAST_REGION_WIDTH: AtomicI32 = AtomicI32::new(0);
     static LAST_REGION_HEIGHT: AtomicI32 = AtomicI32::new(0);
     static LAST_WINDOW_HANDLE: AtomicUsize = AtomicUsize::new(0);
 
-    let width = (480.0 * pixels_per_point).round().max(1.0) as i32;
-    let height = (height_points * pixels_per_point).round().clamp(1.0, 144.0 * pixels_per_point) as i32;
+    let width = (width_points * pixels_per_point).round().max(1.0) as i32;
+    let height = (height_points * pixels_per_point).round().max(1.0) as i32;
+    let radius = (radius_points * pixels_per_point).round().clamp(2.0, height as f32) as i32;
     let title: Vec<u16> = "Dynamic Island RU · Остров".encode_utf16().chain(std::iter::once(0)).collect();
 
     #[link(name = "user32")]
@@ -283,15 +285,15 @@ fn apply_island_window_region(height_points: f32, pixels_per_point: f32) {
         if hwnd.is_null() { return; }
         let hwnd_key = hwnd as usize;
         if LAST_WINDOW_HANDLE.load(Ordering::Relaxed) == hwnd_key
+            && LAST_REGION_WIDTH.load(Ordering::Relaxed) == width
             && LAST_REGION_HEIGHT.load(Ordering::Relaxed) == height
         {
             return;
         }
-        let corner = height.max(2);
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner);
+        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
         if region.is_null() { return; }
         if SetWindowRgn(hwnd, region, 1) != 0 {
-            // Windows owns the region after a successful SetWindowRgn call.
+            LAST_REGION_WIDTH.store(width, Ordering::Relaxed);
             LAST_REGION_HEIGHT.store(height, Ordering::Relaxed);
             LAST_WINDOW_HANDLE.store(hwnd_key, Ordering::Relaxed);
         } else {
@@ -301,7 +303,7 @@ fn apply_island_window_region(height_points: f32, pixels_per_point: f32) {
 }
 
 #[cfg(not(windows))]
-fn apply_island_window_region(_height_points: f32, _pixels_per_point: f32) {}
+fn apply_island_window_region(_width_points: f32, _height_points: f32, _radius_points: f32, _pixels_per_point: f32) {}
 
 fn format_media_time(seconds: u64) -> String {
     let minutes = seconds / 60;
@@ -1532,30 +1534,32 @@ impl DynamicIslandApp {
 
         let is_open = Arc::clone(&self.island_open);
         let root_ctx = ctx.clone();
-        let design = self.design.clone();
         let island_position = Arc::clone(&self.island_position);
         let media_state = Arc::clone(&self.media_snapshot);
         let media_commands = self.media_commands.clone();
         let artwork_texture = self.media_artwork_texture.clone();
         let island_icons = self.island_icon_textures.clone();
+        let tasks = self.data.tasks.clone();
+        let focus_remaining = self.focus_remaining_secs;
+        let focus_running = self.focus_running;
+        let focus_total = self.focus_total_secs;
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let initial_position = saved_position.map(Pos2::from)
-            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 500.0) * 0.5).max(0.0), 24.0));
+            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 1120.0) * 0.5).max(0.0), 0.0));
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([480.0, 144.0])
-            .with_min_inner_size([480.0, 144.0])
+            .with_inner_size([1120.0, 500.0])
+            .with_min_inner_size([900.0, 440.0])
             .with_resizable(false)
             .with_decorations(false)
             .with_always_on_top();
 
         ctx.show_viewport_deferred(viewport_id, builder, move |island_ctx, _class| {
             let media = media_state.lock().map(|state| state.clone()).unwrap_or_default();
-            let close_requested =
-                island_ctx.input(|input| input.viewport().close_requested());
+            let close_requested = island_ctx.input(|input| input.viewport().close_requested());
 
             if close_requested {
                 is_open.store(false, Ordering::SeqCst);
@@ -1564,161 +1568,228 @@ impl DynamicIslandApp {
             }
 
             let mut return_to_app = false;
-            let mut expanded = 0.0_f32;
-            // Clone the egui context handle so viewport commands inside the UI closure
-            // do not conflict with CentralPanel::show's mutable borrow.
             let island_ui_ctx = island_ctx.clone();
             egui::CentralPanel::default()
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
                 .show(island_ctx, |ui| {
-                    let viewport_rect = ui.available_rect_before_wrap();
-                    let hovered = ui.rect_contains_pointer(viewport_rect);
-                    expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
-                    let visible_height = 78.0 + 54.0 * expanded;
+                    let panel_rect = ui.available_rect_before_wrap();
                     let pixels_per_point = island_ui_ctx.input(|input| input.viewport().native_pixels_per_point).unwrap_or(1.0);
-                    apply_island_window_region(visible_height, pixels_per_point);
-                    let glass_rect = viewport_rect;
-                    let drag_response = ui.interact(glass_rect, egui::Id::new("island-drag-surface"), Sense::click_and_drag());
-                    if drag_response.drag_started() {
-                        island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                    }
-                    if drag_response.drag_stopped() {
-                        if let Some(rect) = island_ui_ctx.input(|input| input.viewport().outer_rect) {
-                            let position = [rect.min.x, rect.min.y];
-                            save_island_position(position);
-                            if let Ok(mut stored) = island_position.lock() { *stored = Some(position); }
-                        }
-                    }
+                    apply_island_window_region(1120.0, 500.0, 30.0, pixels_per_point);
+
                     let painter = ui.painter();
-                    let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
-                    // Match the drawn capsule radius to the native rounded window region.
-                    // An inset, antialiased outline softens the visible edge without
-                    // reintroducing a transparent WGPU window or its black silhouette.
-                    let radius = (visible_height * 0.5).round().clamp(38.0, 66.0) as u8;
-                    let capsule_radius = CornerRadius::same(radius);
-                    painter.rect_filled(
-                        glass_rect,
-                        capsule_radius,
-                        Color32::from_rgb(10, 14, 22),
-                    );
-                    painter.rect_stroke(
-                        glass_rect.shrink(0.65),
-                        capsule_radius,
-                        Stroke::new(1.0, Color32::from_white_alpha(92)),
-                        StrokeKind::Inside,
-                    );
+                    painter.rect_filled(panel_rect, CornerRadius::same(30), Color32::from_rgba_unmultiplied(25, 27, 31, 246));
+                    painter.rect_stroke(panel_rect.shrink(0.6), CornerRadius::same(30),
+                        Stroke::new(1.0, Color32::from_white_alpha(42)), StrokeKind::Inside);
                     painter.line_segment(
-                        [Pos2::new(glass_rect.left() + radius as f32, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - radius as f32, glass_rect.top() + 1.0)],
-                        Stroke::new(1.0, Color32::from_white_alpha(62)),
+                        [Pos2::new(panel_rect.left() + 34.0, panel_rect.top() + 1.0),
+                         Pos2::new(panel_rect.right() - 34.0, panel_rect.top() + 1.0)],
+                        Stroke::new(1.0, Color32::from_white_alpha(72)),
                     );
-                    ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
-                        ui.add_space(7.0);
-                        egui::Frame::default()
-                            .fill(Color32::from_rgb(17, 19, 24))
-                            .stroke(Stroke::new(1.0, Color32::from_white_alpha(34)))
-                            .corner_radius(CornerRadius::same(28))
-                            .inner_margin(egui::Margin::symmetric(18, 5))
-                            .show(ui, |ui| {
-                                ui.set_min_width(436.0);
-                                ui.horizontal(|ui| {
-                                    // Album art is the visual anchor, as in the macOS Now Playing surface.
-                                    if let Some(texture) = &artwork_texture {
-                                        ui.add(egui::Image::new((texture.id(), Vec2::splat(48.0)))
-                                            .corner_radius(egui::CornerRadius::same(11)));
+
+                    ui.with_layout(Layout::top_down(egui::Align::Min), |ui| {
+                        ui.add_space(17.0);
+                        ui.horizontal(|ui| {
+                            let header_rect = ui.available_rect_before_wrap();
+                            let drag = ui.interact(
+                                egui::Rect::from_min_size(header_rect.min, Vec2::new(760.0, 32.0)),
+                                egui::Id::new("island-dashboard-drag"),
+                                Sense::click_and_drag(),
+                            );
+                            if drag.drag_started() {
+                                island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                            }
+                            if drag.drag_stopped() {
+                                if let Some(rect) = island_ui_ctx.input(|input| input.viewport().outer_rect) {
+                                    let position = [rect.min.x, rect.min.y];
+                                    save_island_position(position);
+                                    if let Ok(mut stored) = island_position.lock() { *stored = Some(position); }
+                                }
+                            }
+                            ui.label(egui::RichText::new(Local::now().format("%a %d %b").to_string().to_uppercase())
+                                .size(12.0).strong().color(Color32::from_rgb(184, 190, 201)));
+                            ui.add_space(8.0);
+                            ui.label(egui::RichText::new("·").size(14.0).color(Color32::from_rgb(112, 119, 130)));
+                            ui.label(egui::RichText::new("DYNAMIC ISLAND RU").size(10.0).strong()
+                                .color(Color32::from_rgb(125, 137, 157)));
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button("×").on_hover_text("Закрыть панель").clicked() {
+                                    is_open.store(false, Ordering::SeqCst);
+                                    return_to_app = true;
+                                }
+                                ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string())
+                                    .size(17.0).strong().monospace().color(Color32::from_rgb(238, 241, 247)));
+                            });
+                        });
+
+                        ui.add_space(16.0);
+                        let available = ui.available_width();
+                        let gap = 5.0;
+                        let left_width = (available * 0.205).clamp(190.0, 230.0);
+                        let right_width = left_width;
+                        let center_width = (available - left_width - right_width - gap * 2.0).max(420.0);
+
+                        ui.horizontal(|ui| {
+                            // Left card: current task / activity.
+                            egui::Frame::default()
+                                .fill(Color32::from_rgb(118, 57, 28))
+                                .corner_radius(CornerRadius { nw: 22, ne: 0, sw: 22, se: 0 })
+                                .inner_margin(egui::Margin::symmetric(22, 20))
+                                .show(ui, |ui| {
+                                    ui.set_min_size(Vec2::new(left_width, 345.0));
+                                    ui.label(egui::RichText::new("ЗАДАЧИ").size(11.0).strong()
+                                        .color(Color32::from_white_alpha(210)));
+                                    ui.add_space(115.0);
+                                    let next_task = tasks.iter().find(|task| !task.completed);
+                                    ui.label(egui::RichText::new(if next_task.is_some() { "В работе" } else { "Свободно" })
+                                        .size(26.0).strong().color(Color32::WHITE));
+                                    if let Some(task) = next_task {
+                                        ui.label(egui::RichText::new(&task.title).size(14.0)
+                                            .color(Color32::from_white_alpha(235)));
                                     } else {
-                                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                                        ui.painter().rect_filled(rect, 11.0, Color32::from_rgb(37, 43, 55));
-                                        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER,
-                                            "♫", egui::FontId::proportional(25.0), accent);
+                                        ui.label(egui::RichText::new("Нет активных задач").size(13.0)
+                                            .color(Color32::from_white_alpha(220)));
                                     }
+                                    ui.add_space(10.0);
+                                    ui.label(egui::RichText::new(format!("Выполнено: {} / {}", 
+                                        tasks.iter().filter(|task| task.completed).count(), tasks.len()))
+                                        .size(11.0).color(Color32::from_white_alpha(200)));
+                                });
 
-                                    ui.add_space(9.0);
-                                    ui.vertical(|ui| {
-                                        ui.add_space(5.0);
-                                        ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() {
-                                            media.title.as_str()
-                                        } else if media.has_session {
-                                            "Сейчас воспроизводится"
+                            ui.add_space(gap);
+                            // Center card: actual Windows media session and artwork.
+                            egui::Frame::default()
+                                .fill(Color32::from_rgb(24, 76, 119))
+                                .corner_radius(CornerRadius::same(0))
+                                .inner_margin(egui::Margin::symmetric(24, 20))
+                                .show(ui, |ui| {
+                                    ui.set_min_size(Vec2::new(center_width, 345.0));
+                                    ui.label(egui::RichText::new("СЕЙЧАС ИГРАЕТ").size(11.0).strong()
+                                        .color(Color32::from_white_alpha(215)));
+                                    ui.add_space(28.0);
+                                    ui.horizontal(|ui| {
+                                        if let Some(texture) = &artwork_texture {
+                                            ui.add(egui::Image::new((texture.id(), Vec2::splat(206.0)))
+                                                .corner_radius(CornerRadius::same(18)));
                                         } else {
-                                            "Dynamic Island RU"
-                                        }).size(13.0).strong().color(Color32::from_rgb(248, 249, 252)));
-                                        ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() {
-                                            media.artist.as_str()
-                                        } else if media.has_session {
-                                            media.source_app.as_str()
-                                        } else {
-                                            "Ожидание воспроизведения"
-                                        }).size(10.5).color(Color32::from_rgb(153, 160, 173)));
-                                    });
-
-                                    ui.add_space(4.0);
-                                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if island_icon_button(ui, IslandIcon::Return, island_icons.as_ref(), "Вернуться в приложение") {
-                                            is_open.store(false, Ordering::SeqCst);
-                                            return_to_app = true;
+                                            let (rect, _) = ui.allocate_exact_size(Vec2::splat(206.0), Sense::hover());
+                                            ui.painter().rect_filled(rect, 18.0, Color32::from_rgb(30, 94, 143));
+                                            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER,
+                                                "♫", egui::FontId::proportional(76.0), Color32::from_white_alpha(210));
                                         }
-                                        ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string())
-                                            .size(15.0).strong().monospace().color(Color32::from_rgb(220, 224, 232)));
-                                        if media.has_session && island_icon_button(
-                                            ui,
-                                            if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                            island_icons.as_ref(),
-                                            if media.is_playing { "Пауза" } else { "Воспроизвести" },
-                                        ) {
-                                            let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                        }
+                                        ui.add_space(18.0);
+                                        ui.vertical(|ui| {
+                                            ui.add_space(42.0);
+                                            ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() {
+                                                media.title.as_str()
+                                            } else { "Нет активного воспроизведения" })
+                                                .size(29.0).strong().color(Color32::WHITE));
+                                            ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() {
+                                                media.artist.as_str()
+                                            } else if media.has_session { media.source_app.as_str() } else { "Запустите музыку в любом приложении" })
+                                                .size(16.0).color(Color32::from_white_alpha(220)));
+                                            ui.add_space(20.0);
+                                            if media.has_session {
+                                                ui.horizontal(|ui| {
+                                                    if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
+                                                        let _ = media_commands.send(MediaCommand::Previous);
+                                                    }
+                                                    if island_icon_button(ui,
+                                                        if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                                        island_icons.as_ref(),
+                                                        if media.is_playing { "Пауза" } else { "Воспроизвести" }) {
+                                                        let _ = media_commands.send(MediaCommand::TogglePlayPause);
+                                                    }
+                                                    if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
+                                                        let _ = media_commands.send(MediaCommand::Next);
+                                                    }
+                                                    ui.add_space(10.0);
+                                                    ui.label(egui::RichText::new(format!("{} / {}",
+                                                        format_media_time(media.position_secs), format_media_time(media.duration_secs)))
+                                                        .size(11.0).monospace().color(Color32::from_white_alpha(210)));
+                                                });
+                                                let progress = if media.duration_secs > 0 {
+                                                    media.position_secs as f32 / media.duration_secs as f32
+                                                } else { 0.0 };
+                                                let (bar, _) = ui.allocate_exact_size(Vec2::new((center_width - 270.0).max(180.0), 5.0), Sense::hover());
+                                                ui.painter().rect_filled(bar, 3.0, Color32::from_white_alpha(65));
+                                                ui.painter().rect_filled(
+                                                    egui::Rect::from_min_size(bar.min, Vec2::new(bar.width() * progress.clamp(0.0, 1.0), 5.0)),
+                                                    3.0, Color32::from_rgb(222, 239, 255));
+                                            } else {
+                                                ui.label(egui::RichText::new(&media.status).size(11.0)
+                                                    .color(Color32::from_white_alpha(180)));
+                                            }
+                                        });
                                     });
                                 });
 
-                                if expanded > 0.15 {
-                                    ui.add_space(7.0);
-                                    ui.separator();
-                                    ui.add_space(3.0);
-                                    ui.horizontal(|ui| {
-                                        if media.has_session {
-                                            let elapsed = format_media_time(media.position_secs);
-                                            let remaining = format_media_time(media.duration_secs.saturating_sub(media.position_secs));
-                                            ui.label(egui::RichText::new(elapsed).size(9.0).monospace()
-                                                .color(Color32::from_rgb(145, 153, 168)));
-                                            let progress = if media.duration_secs > 0 {
-                                                media.position_secs as f32 / media.duration_secs as f32
-                                            } else { 0.0 };
-                                            let bar_width = 205.0;
-                                            let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(bar_width, 5.0), Sense::hover());
-                                            ui.painter().rect_filled(bar_rect, 3.0, Color32::from_rgb(57, 61, 70));
-                                            let filled = egui::Rect::from_min_size(bar_rect.min,
-                                                Vec2::new(bar_width * progress.clamp(0.0, 1.0), 5.0));
-                                            ui.painter().rect_filled(filled, 3.0, accent);
-                                            ui.label(egui::RichText::new(format!("-{remaining}")).size(9.0).monospace()
-                                                .color(Color32::from_rgb(145, 153, 168)));
-                                            ui.add_space(5.0);
-                                            if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
-                                                let _ = media_commands.send(MediaCommand::Previous);
-                                            }
-                                            if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
-                                                let _ = media_commands.send(MediaCommand::Next);
-                                            }
-                                        } else {
-                                            ui.label(egui::RichText::new(&media.status).size(10.0)
-                                                .color(Color32::from_rgb(153, 160, 173)));
+                            ui.add_space(gap);
+                            // Right card: focus timer.
+                            egui::Frame::default()
+                                .fill(Color32::from_rgb(65, 43, 116))
+                                .corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 })
+                                .inner_margin(egui::Margin::symmetric(22, 20))
+                                .show(ui, |ui| {
+                                    ui.set_min_size(Vec2::new(right_width, 345.0));
+                                    ui.label(egui::RichText::new("ФОКУС").size(11.0).strong()
+                                        .color(Color32::from_white_alpha(215)));
+                                    ui.add_space(115.0);
+                                    ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
+                                        .size(39.0).strong().monospace().color(Color32::WHITE));
+                                    ui.label(egui::RichText::new(if focus_running { "Сессия выполняется" } else { "Готов к работе" })
+                                        .size(14.0).color(Color32::from_white_alpha(225)));
+                                    ui.add_space(12.0);
+                                    let progress = if focus_total > 0.0 {
+                                        (1.0 - focus_remaining / focus_total).clamp(0.0, 1.0) as f32
+                                    } else { 0.0 };
+                                    let (bar, _) = ui.allocate_exact_size(Vec2::new(right_width - 44.0, 5.0), Sense::hover());
+                                    ui.painter().rect_filled(bar, 3.0, Color32::from_white_alpha(55));
+                                    ui.painter().rect_filled(
+                                        egui::Rect::from_min_size(bar.min, Vec2::new(bar.width() * progress, 5.0)),
+                                        3.0, Color32::from_white_alpha(235));
+                                });
+                        });
+
+                        ui.add_space(12.0);
+                        egui::Frame::default()
+                            .fill(Color32::from_rgb(34, 36, 41))
+                            .corner_radius(CornerRadius { nw: 0, ne: 0, sw: 24, se: 24 })
+                            .inner_margin(egui::Margin::symmetric(28, 12))
+                            .show(ui, |ui| {
+                                ui.set_min_width(available - 4.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new("+").size(23.0).color(Color32::from_rgb(174, 181, 193)));
+                                    ui.add_space(24.0);
+                                    for (glyph, name) in [
+                                        ("⌂", "Главная"), ("✳", "Задачи"), ("♫", "Музыка"),
+                                        ("◷", "Фокус"), ("☾", "Календарь"), ("▤", "Заметки"),
+                                        ("⌘", "Система"), ("⚙", "Настройки"),
+                                    ] {
+                                        let selected = name == "Главная";
+                                        let button = egui::Button::new(egui::RichText::new(format!("{glyph}  {name}"))
+                                            .size(12.0).color(if selected { Color32::WHITE } else { Color32::from_rgb(185, 190, 201) }))
+                                            .fill(if selected { Color32::from_rgb(75, 82, 94) } else { Color32::TRANSPARENT })
+                                            .stroke(Stroke::NONE).corner_radius(18.0);
+                                        let _ = ui.add(button);
+                                    }
+                                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.button("Вернуться в приложение").clicked() {
+                                            is_open.store(false, Ordering::SeqCst);
+                                            return_to_app = true;
                                         }
                                     });
-                                }
+                                });
                             });
                     });
                 });
 
             if return_to_app {
-                // Restore the main window first; closing the WGPU child viewport
-                // beforehand could leave the user waiting for native teardown.
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
                 island_ctx.send_viewport_cmd(ViewportCommand::Close);
             }
 
-            island_ctx.request_repaint_after(if expanded > 0.0 && expanded < 1.0 {
-                Duration::from_millis(16)
-            } else if media.has_session {
+            island_ctx.request_repaint_after(if media.has_session || focus_running {
                 Duration::from_millis(250)
             } else {
                 Duration::from_secs(1)
