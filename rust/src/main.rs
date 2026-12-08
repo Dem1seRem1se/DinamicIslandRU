@@ -153,7 +153,6 @@ enum MediaCommand {
     TogglePlayPause,
     Previous,
     Next,
-    Seek(u64),
 }
 
 fn format_media_time(seconds: u64) -> String {
@@ -333,26 +332,6 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                             MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
                             MediaCommand::Previous => session.TrySkipPreviousAsync(),
                             MediaCommand::Next => session.TrySkipNextAsync(),
-                            MediaCommand::Seek(seconds) => {
-                                match session.GetTimelineProperties() {
-                                    Ok(timeline) => {
-                                        let start = timeline.StartTime().map(|value| value.duration).unwrap_or(0);
-                                        let end = timeline.EndTime().map(|value| value.duration).unwrap_or(start);
-                                        let duration = (end - start).max(0);
-                                        let requested = start.saturating_add(
-                                            (seconds.min((duration / TICKS_PER_SECOND) as u64) as i64)
-                                                .saturating_mul(TICKS_PER_SECOND),
-                                        ).clamp(start, start.saturating_add(duration));
-                                        session.TryChangePlaybackPositionAsync(requested)
-                                    }
-                                    Err(error) => {
-                                        if let Ok(mut state) = shared.lock() {
-                                            state.status = format!("Не удалось получить временную шкалу: {error}");
-                                        }
-                                        continue;
-                                    }
-                                }
-                            }
                             MediaCommand::SelectSession(_) => continue,
                         };
                         match command_result {
@@ -640,8 +619,6 @@ struct DynamicIslandApp {
     media_commands: std::sync::mpsc::Sender<MediaCommand>,
     selected_media_index: usize,
     media_selection_pending: bool,
-    seek_target_secs: u64,
-    seek_track_key: String,
     media_artwork_texture: Option<egui::TextureHandle>,
     media_artwork_key: String,
     autostart: bool,
@@ -690,8 +667,6 @@ impl DynamicIslandApp {
             media_commands,
             selected_media_index: 0,
             media_selection_pending: false,
-            seek_target_secs: 0,
-            seek_track_key: String::new(),
             media_artwork_texture: None,
             media_artwork_key: String::new(),
             autostart: get_autostart(),
@@ -1127,7 +1102,6 @@ impl DynamicIslandApp {
         if media.sessions.is_empty() {
             self.selected_media_index = 0;
             self.media_selection_pending = false;
-            self.seek_target_secs = 0;
         } else if self.selected_media_index >= media.sessions.len() {
             self.selected_media_index = media.selected_session_index.min(media.sessions.len() - 1);
             self.media_selection_pending = false;
@@ -1135,12 +1109,6 @@ impl DynamicIslandApp {
             self.selected_media_index = media.selected_session_index;
         }
         let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
-        let track_key = format!("{}|{}", selected.source_app, selected.title);
-        if self.seek_track_key != track_key {
-            self.seek_target_secs = selected.position_secs;
-            self.seek_track_key = track_key;
-        }
-
         ui.heading("Музыка");
         ui.label(
             egui::RichText::new("Управление системными медиасеансами Windows · совместимые плееры и браузеры")
@@ -1166,7 +1134,6 @@ impl DynamicIslandApp {
                     });
                 if selected_index != self.selected_media_index {
                     self.selected_media_index = selected_index;
-                    self.seek_target_secs = selected.position_secs;
                     self.media_selection_pending = true;
                     let _ = self.media_commands.send(MediaCommand::SelectSession(selected_index));
                 }
@@ -1211,21 +1178,6 @@ impl DynamicIslandApp {
                     ui.label(egui::RichText::new(format!("-{}", format_media_time(remaining))).size(11.0).color(Color32::from_rgb(145, 162, 186)));
                 });
             });
-            if selected.duration_secs > 0 {
-                self.seek_target_secs = self.seek_target_secs.min(selected.duration_secs);
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::Slider::new(&mut self.seek_target_secs, 0..=selected.duration_secs)
-                            .show_value(false)
-                            .text("Позиция"),
-                    );
-                    if ui.button("Перейти").clicked() {
-                        let _ = self.media_commands.send(MediaCommand::Seek(self.seek_target_secs));
-                    }
-                });
-            } else {
-                ui.label(egui::RichText::new("Перемотка недоступна: плеер не сообщил длительность трека").size(11.0).color(Color32::from_rgb(145, 162, 186)));
-            }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(media.has_session, |ui| {
@@ -1380,8 +1332,8 @@ impl DynamicIslandApp {
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([500.0, 142.0])
-            .with_min_inner_size([420.0, 128.0])
+            .with_inner_size([480.0, 144.0])
+            .with_min_inner_size([480.0, 144.0])
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(true)
@@ -1405,7 +1357,13 @@ impl DynamicIslandApp {
             egui::CentralPanel::default()
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
                 .show(island_ctx, |ui| {
-                    let glass_rect = ui.available_rect_before_wrap().shrink2(Vec2::new(8.0, 5.0));
+                    let viewport_rect = ui.available_rect_before_wrap();
+                    let hovered = ui.rect_contains_pointer(viewport_rect);
+                    let expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
+                    let glass_rect = egui::Rect::from_min_size(
+                        Pos2::new(viewport_rect.center().x - 232.0, viewport_rect.top() + 6.0),
+                        Vec2::new(464.0, 76.0 + 54.0 * expanded),
+                    );
                     let drag_response = ui.interact(glass_rect, egui::Id::new("island-drag-surface"), Sense::click_and_drag());
                     if drag_response.drag_started() {
                         island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
@@ -1417,48 +1375,26 @@ impl DynamicIslandApp {
                             if let Ok(mut stored) = island_position.lock() { *stored = Some(position); }
                         }
                     }
-                    let hovered = ui.rect_contains_pointer(glass_rect);
-                    let expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
-                    let expanded_height = 142.0 + 54.0 * expanded;
-                    island_ui_ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(500.0, expanded_height)));
                     let painter = ui.painter();
                     let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
                     let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
-                    for layer in (1..=3).rev() {
-                        let spread = layer as f32 * 1.2;
-                        let alpha = (design.glow * 10.0 / layer as f32).clamp(0.0, 18.0) as u8;
-                        painter.rect_filled(
-                            glass_rect.expand(spread),
-                            CornerRadius::same(radius.saturating_add(spread as u8)),
-                            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha),
-                        );
-                    }
+                    // Draw one clean capsule. Extra glow layers and nested outlines
+                    // produced dark corner artifacts in the transparent WGPU viewport.
                     painter.rect_filled(
                         glass_rect,
                         CornerRadius::same(radius),
-                        Color32::from_rgba_unmultiplied(7, 10, 17, (design.opacity * 248.0) as u8),
-                    );
-                    painter.rect_filled(
-                        glass_rect.shrink(2.0),
-                        CornerRadius::same(radius.saturating_sub(2)),
-                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16),
-                    );
-                    painter.rect_stroke(
-                        glass_rect,
-                        CornerRadius::same(radius),
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 145)),
-                        StrokeKind::Inside,
+                        Color32::from_rgba_unmultiplied(10, 14, 22, (design.opacity * 255.0).clamp(0.0, 255.0) as u8),
                     );
                     painter.line_segment(
-                        [Pos2::new(glass_rect.left() + 34.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 34.0, glass_rect.top() + 1.0)],
-                        Stroke::new(1.0, Color32::from_white_alpha(90)),
+                        [Pos2::new(glass_rect.left() + 36.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 36.0, glass_rect.top() + 1.0)],
+                        Stroke::new(1.0, Color32::from_white_alpha(42)),
                     );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
-                        ui.add_space(5.0);
+                        ui.add_space(4.0);
                         egui::Frame::default()
                             .fill(Color32::TRANSPARENT)
                             .stroke(Stroke::NONE)
-                            .inner_margin(egui::Margin::symmetric(16, 5))
+                            .inner_margin(egui::Margin::symmetric(14, 3))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     if let Some(texture) = &artwork_texture {
@@ -1530,9 +1466,11 @@ impl DynamicIslandApp {
                 });
 
             if return_to_app {
-                island_ctx.send_viewport_cmd(ViewportCommand::Close);
+                // Restore the main window first; closing the WGPU child viewport
+                // beforehand could leave the user waiting for native teardown.
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                island_ctx.send_viewport_cmd(ViewportCommand::Close);
             }
 
             island_ctx.request_repaint_after(if media.has_session {
@@ -1554,6 +1492,7 @@ impl eframe::App for DynamicIslandApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.process_tray_actions(&ctx);
+        apply_app_style(&ctx, &self.design);
         let close_requested = ctx.input(|input| input.viewport().close_requested());
         #[cfg(windows)]
         let tray_available = self.tray_icon.is_some();
