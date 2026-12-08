@@ -107,14 +107,14 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
     style.visuals.dark_mode = true;
     style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 249));
-    style.visuals.panel_fill = Color32::from_rgb(24, 25, 28);
-    style.visuals.window_fill = Color32::from_rgb(35, 36, 40);
-    style.visuals.extreme_bg_color = Color32::from_rgb(17, 18, 21);
-    style.visuals.faint_bg_color = Color32::from_rgb(43, 45, 50);
+    style.visuals.panel_fill = Color32::from_rgb(28, 29, 32);
+    style.visuals.window_fill = Color32::from_rgb(38, 39, 43);
+    style.visuals.extreme_bg_color = Color32::from_rgb(22, 23, 26);
+    style.visuals.faint_bg_color = Color32::from_rgb(45, 47, 53);
     style.visuals.text_edit_bg_color = Some(Color32::from_rgb(29, 30, 34));
-    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(37, 38, 42);
+    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(40, 41, 46);
     style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(205, 216, 232));
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 50, 56);
+    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(52, 54, 60);
     style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(222, 230, 242));
     style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(62, 67, 78);
     style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, Color32::WHITE);
@@ -128,8 +128,8 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
-    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
-    style.spacing.button_padding = Vec2::new(12.0, 7.0);
+    style.spacing.item_spacing = Vec2::new(12.0, 11.0);
+    style.spacing.button_padding = Vec2::new(14.0, 8.0);
     style.spacing.indent = 20.0;
     ctx.set_style_of(egui::Theme::Dark, style);
 }
@@ -870,58 +870,40 @@ impl DynamicIslandApp {
 
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
         let pages = [
-            "Главная",
-            "Задачи",
-            "Заметки",
-            "Фокус",
-            "Музыка",
-            "Календарь",
-            "Система",
-            "Настройки",
+            ("⌂", "Главная"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
+            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚙", "Настройки"),
         ];
-
         ui.vertical(|ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("◉").size(20.0).color(Color32::from_rgb(0, 122, 255)));
-                ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("Dynamic Island").size(14.0).strong().color(Color32::WHITE));
-                    ui.label(egui::RichText::new("RU · Рабочее пространство").size(10.0).color(Color32::from_rgb(145, 146, 152)));
+            ui.add_space(10.0);
+            egui::Frame::default().fill(Color32::from_rgb(39, 40, 44))
+                .corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::symmetric(12, 14))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("◉").size(25.0).color(Color32::from_rgb(10, 132, 255)));
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new("Dynamic Island").size(14.0).strong().color(Color32::WHITE));
+                            ui.label(egui::RichText::new("RU · Пространство").size(10.0).color(Color32::from_rgb(157, 159, 166)));
+                        });
+                    });
                 });
-            });
-            ui.add_space(22.0);
-            ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(137, 139, 147)));
-            ui.add_space(8.0);
-
-            for page in pages {
+            ui.add_space(24.0);
+            ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 141, 148)));
+            ui.add_space(9.0);
+            for (symbol, page) in pages {
                 let selected = self.active_page == page;
-                let response = ui.add_sized(
-                    [190.0, 42.0],
-                    egui::Button::new(
-                        egui::RichText::new(page)
-                            .size(14.0)
-                            .color(if selected {
-                                Color32::WHITE
-                            } else {
-                                Color32::from_rgb(164, 178, 199)
-                            }),
-                    )
-                    .fill(if selected {
-                        Color32::from_rgb(0, 83, 171)
-                    } else {
-                        Color32::TRANSPARENT
-                    })
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(9)),
-                );
-
-                if response.clicked() {
-                    self.active_page = page.to_owned();
-                }
+                let response = ui.add_sized([190.0, 40.0],
+                    egui::Button::new(egui::RichText::new(format!("  {symbol}     {page}")).size(13.5)
+                        .color(if selected { Color32::WHITE } else { Color32::from_rgb(190, 191, 198) }))
+                    .fill(if selected { Color32::from_rgb(48, 105, 177) } else { Color32::TRANSPARENT })
+                    .stroke(if selected { Stroke::new(0.5, Color32::from_rgb(83, 139, 207)) } else { Stroke::NONE })
+                    .corner_radius(CornerRadius::same(10)));
+                if response.clicked() { self.active_page = page.to_owned(); }
             }
+            ui.with_layout(Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.label(egui::RichText::new(format!("Версия {}", APP_VERSION)).size(10.0).color(Color32::from_rgb(115, 117, 125)));
+            });
         });
     }
-
     fn show_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading(
             egui::RichText::new("Рабочее пространство")
