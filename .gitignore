@@ -1,11 +1,5 @@
-.venv/
-__pycache__/
-*.py[cod]
-build/
-dist/
-dist-installer/
-DynamicIslandRU.spec
 *.log
 
-# Rust prototype
+# Rust build artifacts
 /rust/target/
+/rust/installer/output/
