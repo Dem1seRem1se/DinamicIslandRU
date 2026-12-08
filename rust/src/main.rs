@@ -1064,35 +1064,112 @@ fn save_github_token(token: &str) -> Result<(), String> {
         match entry.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => Ok(()), Err(e) => Err(e.to_string()) }
     } else { entry.set_password(token.trim()).map_err(|e| e.to_string()) }
 }
-fn check_github_release(status: Arc<Mutex<String>>) {
+#[derive(Clone, Debug)]
+struct UpdateAssets {
+    tag: String,
+    update_available: bool,
+    installer_url: Option<String>,
+    portable_url: Option<String>,
+    checksums_url: Option<String>,
+}
+
+fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Option<UpdateAssets>>>) {
     let token = github_token();
     thread::spawn(move || {
-        let result = (|| -> Result<String, String> {
-            let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+        let result = (|| -> Result<(String, UpdateAssets), String> {
+            let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
             let mut req = client.get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10"));
             if let Some(token) = token { req = req.bearer_auth(token); }
             let response = req.send().map_err(|e| format!("Ошибка соединения: {e}"))?;
-            if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный стабильный релиз. Проверьте репозиторий и права токена.".to_owned()); }
-            if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Требуется доступ Contents: Read.".to_owned()); }
+            if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный GitHub Release.".to_owned()); }
+            if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Проверьте права доступа.".to_owned()); }
             let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
-            let release = data.as_array().and_then(|items| items.first())
-                .ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
-            let tag = release["tag_name"].as_str().unwrap_or("версия неизвестна");
-            let name = release["name"].as_str().unwrap_or(tag);
+            let release = data.as_array().and_then(|items| items.first()).ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
+            let tag = release["tag_name"].as_str().unwrap_or("unknown").to_owned();
+            let name = release["name"].as_str().unwrap_or(&tag);
             let url = release["html_url"].as_str().unwrap_or("https://github.com");
             let prerelease = release["prerelease"].as_bool().unwrap_or(false);
-            let comparison = match (
-                semver::Version::parse(APP_VERSION),
-                semver::Version::parse(tag.trim_start_matches('v')),
-            ) {
-                (Ok(current), Ok(latest)) if latest > current => format!("ДОСТУПНО ОБНОВЛЕНИЕ: {tag}"),
-                (Ok(current), Ok(latest)) if latest == current => format!("Установлена последняя версия ({APP_VERSION})"),
-                (Ok(_), Ok(_)) => format!("Текущая версия новее опубликованной ({tag})"),
+            let latest = semver::Version::parse(tag.trim_start_matches('v')).ok();
+            let current = semver::Version::parse(APP_VERSION).ok();
+            let update_available = matches!((&current, &latest), (Some(c), Some(l)) if l > c);
+            let comparison = match (&current, &latest) {
+                (Some(c), Some(l)) if l > c => format!("ДОСТУПНО ОБНОВЛЕНИЕ: {tag}"),
+                (Some(c), Some(l)) if l == c => format!("Установлена последняя версия ({APP_VERSION})"),
+                (Some(_), Some(_)) => format!("Текущая версия новее опубликованной ({tag})"),
                 _ => format!("Найден релиз {tag}; сравнение версий недоступно"),
             };
-            Ok(format!("{comparison} · {} · {name} · {url}", if prerelease { "предварительная сборка" } else { "релиз" }))
+            let mut installer_url = None;
+            let mut portable_url = None;
+            let mut checksums_url = None;
+            if let Some(items) = release["assets"].as_array() {
+                for asset in items {
+                    let asset_name = asset["name"].as_str().unwrap_or("");
+                    let asset_url = asset["browser_download_url"].as_str().map(str::to_owned);
+                    match asset_name {
+                        "DynamicIslandRU-Setup-win-x64.exe" => installer_url = asset_url,
+                        "DynamicIslandRU-Portable-win-x64.zip" => portable_url = asset_url,
+                        "SHA256SUMS.txt" => checksums_url = asset_url,
+                        _ => {}
+                    }
+                }
+            }
+            let info = UpdateAssets { tag, update_available, installer_url, portable_url, checksums_url };
+            Ok((format!("{comparison} · {} · {name} · {url}", if prerelease { "предварительная сборка" } else { "релиз" }), info))
         })();
-        if let Ok(mut state) = status.lock() { *state = result.unwrap_or_else(|e| e); }
+        match result {
+            Ok((message, info)) => {
+                if let Ok(mut state) = status.lock() { *state = message; }
+                if let Ok(mut state) = assets_state.lock() { *state = Some(info); }
+            }
+            Err(error) => {
+                if let Ok(mut state) = status.lock() { *state = error; }
+                if let Ok(mut state) = assets_state.lock() { *state = None; }
+            }
+        }
+    });
+}
+
+fn download_verified_update(url: String, file_name: &'static str, checksums_url: String, status: Arc<Mutex<String>>, launch_installer: bool) {
+    thread::spawn(move || {
+        let result = (|| -> Result<PathBuf, String> {
+            let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(180)).build().map_err(|e| e.to_string())?;
+            if let Ok(mut state) = status.lock() { *state = format!("Загружаю {file_name}…"); }
+            let bytes = client.get(&url).send().map_err(|e| format!("Ошибка загрузки: {e}"))?.error_for_status().map_err(|e| e.to_string())?.bytes().map_err(|e| e.to_string())?;
+            let manifest = client.get(&checksums_url).send().map_err(|e| format!("Не удалось получить SHA-256 манифест: {e}"))?.error_for_status().map_err(|e| e.to_string())?.text().map_err(|e| e.to_string())?;
+            let expected = manifest.lines().find_map(|line| {
+                let mut fields = line.split_whitespace();
+                let hash = fields.next()?;
+                let name = fields.next()?.trim_start_matches('*');
+                if name == file_name { Some(hash.to_ascii_lowercase()) } else { None }
+            }).ok_or_else(|| format!("В SHA256SUMS.txt нет записи для {file_name}"))?;
+            use sha2::{Digest, Sha256};
+            let actual = format!("{:x}", Sha256::digest(&bytes));
+            if actual != expected { return Err("Проверка SHA-256 не пройдена. Файл не будет открыт.".to_owned()); }
+            let directory = std::env::temp_dir().join("DynamicIslandRU-Updates");
+            std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+            let path = directory.join(file_name);
+            std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+            Ok(path)
+        })();
+        match result {
+            Ok(path) => {
+                if launch_installer {
+                    match std::process::Command::new(&path).spawn() {
+                        Ok(_) => if let Ok(mut state) = status.lock() { *state = format!("Проверка SHA-256 пройдена. Установщик {file_name} запущен."); },
+                        Err(error) => if let Ok(mut state) = status.lock() { *state = format!("Файл проверен и сохранён: {}. Не удалось запустить установщик: {error}", path.display()); },
+                    }
+                } else {
+                    let opened = std::process::Command::new("explorer.exe").arg("/select,").arg(&path).spawn();
+                    if let Ok(mut state) = status.lock() {
+                        *state = match opened {
+                            Ok(_) => format!("Проверка SHA-256 пройдена. ZIP сохранён: {}. Закройте приложение и распакуйте EXE из архива поверх старого файла.", path.display()),
+                            Err(error) => format!("ZIP проверен и сохранён: {}. Не удалось открыть Проводник: {error}", path.display()),
+                        };
+                    }
+                }
+            }
+            Err(error) => if let Ok(mut state) = status.lock() { *state = format!("Обновление не выполнено: {error}"); },
+        }
     });
 }
 
@@ -1148,6 +1225,7 @@ struct DynamicIslandApp {
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
+    update_assets: Arc<Mutex<Option<UpdateAssets>>>,
     settings_status: String,
     last_update_check: Instant,
     #[cfg(windows)]
@@ -1163,7 +1241,8 @@ impl DynamicIslandApp {
         apply_app_style(&cc.egui_ctx, &design);
 
         let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
-        check_github_release(Arc::clone(&update_status));
+        let update_assets = Arc::new(Mutex::new(None));
+        check_github_release(Arc::clone(&update_status), Arc::clone(&update_assets));
         let data = load_app_data();
         let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
         let (media_snapshot, media_commands) = start_media_service();
@@ -1199,6 +1278,7 @@ impl DynamicIslandApp {
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
+            update_assets,
             settings_status: String::new(),
             last_update_check: Instant::now(),
             #[cfg(windows)]
@@ -1825,11 +1905,24 @@ impl DynamicIslandApp {
                 let status = self.update_status.lock().map(|value| value.clone()).unwrap_or_else(|_| "Статус проверки недоступен".to_owned());
                 ui.label(egui::RichText::new(status).size(11.0).color(Color32::from_rgb(170, 182, 199)));
                 if ui.button("Проверить обновления").clicked() {
-                    if let Ok(mut value) = self.update_status.lock() {
-                        *value = "Проверяю GitHub…".to_owned();
-                    }
-                    check_github_release(Arc::clone(&self.update_status));
+                    if let Ok(mut value) = self.update_status.lock() { *value = "Проверяю GitHub…".to_owned(); }
+                    check_github_release(Arc::clone(&self.update_status), Arc::clone(&self.update_assets));
                     self.settings_status = "Проверка обновлений запущена".to_owned();
+                }
+                let assets = self.update_assets.lock().ok().and_then(|value| value.clone());
+                if let Some(info) = assets.filter(|info| info.update_available) {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(126, 190, 156)));
+                    if let (Some(url), Some(checksums)) = (info.installer_url.clone(), info.checksums_url.clone()) {
+                        if ui.button("Скачать и запустить установщик").clicked() {
+                            download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true);
+                        }
+                    } else { ui.label("Установщик отсутствует в этом релизе."); }
+                    if let (Some(url), Some(checksums)) = (info.portable_url.clone(), info.checksums_url.clone()) {
+                        if ui.button("Скачать portable-обновление").clicked() {
+                            download_verified_update(url, "DynamicIslandRU-Portable-win-x64.zip", checksums, Arc::clone(&self.update_status), false);
+                        }
+                    } else { ui.label("Portable-архив отсутствует в этом релизе."); }
                 }
                 ui.add_space(8.0);
                 ui.label("Токен GitHub (необязательно, хранится в защищённом хранилище Windows)");
