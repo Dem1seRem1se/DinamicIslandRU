@@ -1159,7 +1159,7 @@ fn download_verified_update(url: String, file_name: &'static str, checksums_url:
                         Err(error) => if let Ok(mut state) = status.lock() { *state = format!("Файл проверен и сохранён: {}. Не удалось запустить установщик: {error}", path.display()); },
                     }
                 } else {
-                    let opened = std::process::Command::new("explorer.exe").arg("/select,").arg(&path).spawn();
+                    let opened = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn();
                     if let Ok(mut state) = status.lock() {
                         *state = match opened {
                             Ok(_) => format!("Проверка SHA-256 пройдена. ZIP сохранён: {}. Закройте приложение и распакуйте EXE из архива поверх старого файла.", path.display()),
