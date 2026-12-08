@@ -1,6 +1,6 @@
 [package]
 name = "dynamic-island-ru"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2024"
 description = "Experimental Rust + wgpu implementation of Dynamic Island RU"
 license = "MIT"
