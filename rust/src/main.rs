@@ -95,7 +95,7 @@ struct DesignSettings {
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     let family = if design.font_family == "Моноширинный" {
         egui::FontFamily::Monospace
     } else {
@@ -119,7 +119,7 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
     style.visuals.selection.bg_fill = Color32::from_rgb(40, 100, 164);
     style.spacing.item_spacing = Vec2::new(9.0, 8.0);
-    ctx.set_style(style);
+    ctx.set_style_of(egui::Theme::Dark, style);
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1415,7 +1415,7 @@ impl DynamicIslandApp {
                         }
                     }
                     let hovered = ui.rect_contains_pointer(glass_rect);
-                    let expanded = island_ctx.animate_bool(egui::Id::new("island-expanded"), hovered, 0.20);
+                    let expanded = island_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
                     let expanded_height = 142.0 + 54.0 * expanded;
                     island_ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(500.0, expanded_height)));
                     let painter = ui.painter();
