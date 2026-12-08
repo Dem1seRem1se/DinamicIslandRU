@@ -1715,45 +1715,61 @@ impl DynamicIslandApp {
                         });
                     } else if compact {
                         ui.vertical(|ui| {
-                            ui.add_space(8.0);
+                            ui.add_space(7.0);
                             ui.horizontal(|ui| {
-                                let drag = ui.allocate_response(Vec2::new(16.0, 28.0), Sense::click_and_drag());
+                                let drag = ui.allocate_response(Vec2::new(16.0, 26.0), Sense::click_and_drag());
                                 if drag.drag_started() { island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
                                 ui.label(egui::RichText::new(Local::now().format("%a %d %b").to_string().to_uppercase())
                                     .size(10.0).strong().color(Color32::from_rgb(185, 192, 204)));
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                     if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 420.0)); }
-                                    if ui.button(if compact_expanded { "⌃" } else { "⌄" }).on_hover_text("Развернуть компактный остров").clicked() { resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 164.0 })); }
+                                    if ui.button(if compact_expanded { "⌃" } else { "⌄" })
+                                        .on_hover_text(if compact_expanded { "Свернуть компактный остров" } else { "Развернуть компактный остров" })
+                                        .clicked() { resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 220.0 })); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
                                 });
                             });
                             ui.add_space(3.0);
+                            let row_width = ui.available_width().max(1.0);
+                            let gap = 5.0;
+                            let usable = (row_width - gap * 2.0).max(3.0);
+                            let task_outer = usable * 0.30;
+                            let music_outer = usable * 0.48;
+                            let focus_outer = (usable - task_outer - music_outer).max(1.0);
+                            let inner = |outer: f32| (outer - 14.0).max(1.0);
                             ui.horizontal(|ui| {
                                 egui::Frame::default().fill(Color32::from_rgb(137, 66, 31))
-                                    .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
+                                    .corner_radius(CornerRadius::same(15))
+                                    .inner_margin(egui::Margin::symmetric(7, 6))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(118.0);
+                                        ui.set_width(inner(task_outer));
+                                        ui.set_max_width(inner(task_outer));
                                         ui.label(egui::RichText::new("ЗАДАЧА").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(task.map(|t| t.title.as_str()).unwrap_or("Нет активных задач"))
-                                            .size(11.0).strong().color(Color32::WHITE));
+                                            .size(10.0).strong().color(Color32::WHITE));
                                     });
+                                ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(24, 86, 137))
-                                    .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
+                                    .corner_radius(CornerRadius::same(15))
+                                    .inner_margin(egui::Margin::symmetric(7, 6))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(220.0);
+                                        let content_width = inner(music_outer);
+                                        ui.set_width(content_width);
+                                        ui.set_max_width(content_width);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(42.0))).corner_radius(CornerRadius::same(9)));
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(32.0))).corner_radius(CornerRadius::same(8)));
                                             } else {
-                                                ui.label(egui::RichText::new("♫").size(28.0).color(Color32::WHITE));
+                                                ui.label(egui::RichText::new("♫").size(24.0).color(Color32::WHITE));
                                             }
                                             ui.vertical(|ui| {
+                                                ui.set_max_width((content_width - 76.0).max(48.0));
                                                 ui.label(egui::RichText::new(if media.has_session { media.title.as_str() } else { "Музыка не играет" })
-                                                    .size(12.0).strong().color(Color32::WHITE));
+                                                    .size(10.0).strong().color(Color32::WHITE));
                                                 ui.label(egui::RichText::new(if media.has_session { media.artist.as_str() } else { "Ожидание воспроизведения" })
-                                                    .size(10.0).color(Color32::from_white_alpha(205)));
+                                                    .size(9.0).color(Color32::from_white_alpha(205)));
                                             });
                                             if media.has_session && island_icon_button(ui,
                                                 if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
@@ -1762,15 +1778,27 @@ impl DynamicIslandApp {
                                             }
                                         });
                                     });
+                                ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(76, 52, 133))
-                                    .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
+                                    .corner_radius(CornerRadius::same(15))
+                                    .inner_margin(egui::Margin::symmetric(7, 6))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(86.0);
+                                        ui.set_width(inner(focus_outer));
+                                        ui.set_max_width(inner(focus_outer));
                                         ui.label(egui::RichText::new("ФОКУС").size(9.0).strong().color(Color32::from_white_alpha(205)));
-                                        ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
-                                            .size(19.0).strong().monospace().color(Color32::WHITE));
+                                        ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
+                                            .size(16.0).strong().monospace().color(Color32::WHITE));
                                     });
                             });
+                            if compact_expanded {
+                                ui.add_space(5.0);
+                                if let Ok(mut design) = island_design.lock() {
+                                    if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
+                                        &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                        let _ = save_design(&design);
+                                    }
+                                }
+                            }
                         });
                     } else {
                         ui.with_layout(Layout::top_down(egui::Align::Min), |ui| {
@@ -1800,10 +1828,11 @@ impl DynamicIslandApp {
                                 });
                             });
 
-                            // Keep the header and status strip fixed while allowing the dashboard cards to scroll.
+                            // Reserve room for the tab strip and footer so neither is clipped at 660×420.
+                            let cards_max_height = (ui.available_height() - 150.0).clamp(120.0, 245.0);
                             egui::ScrollArea::vertical()
                                 .id_salt("island-dashboard-content")
-                                .max_height(245.0)
+                                .max_height(cards_max_height)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                             ui.add_space(5.0);
