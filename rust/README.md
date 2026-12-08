@@ -98,3 +98,12 @@ The Music page and floating island use the Windows Global System Media Transport
 - Обновлены `keyring` до 4.2.0 (режим совместимого API `v1`), `reqwest` до 0.13.5 (TLS feature `rustls`), `windows` до 0.101.0 и `winreg` до 0.56.
 - `wgpu` и `naga` оставлены на 30.x: `eframe 0.38.0` использует `egui-wgpu 0.38.0` и `wgpu 30.x`; отдельное обновление на 31.x создало бы несовпадающие поколения графического API. Версии будут повышены вместе с обновлением eframe.
 - Версия приложения остаётся `0.1.0-alpha.1`.
+
+
+## Interface, calendar and system page — 2026-12-08
+
+The global dark theme now uses high-contrast text, panel and input backgrounds, and clearer button states. Settings include a persistent proportional/monospace font-family choice and font size (11–24 pt); legacy settings files load with defaults.
+
+The Calendar page stores dated events with time, title and optional details in the existing Rust app-data JSON file. The System page reports OS/architecture, app version and uptime, media-service state, startup state and data/settings paths.
+
+The floating island is initially placed near the top-center of the primary monitor, supports native drag movement, saves its last position separately, and animates between compact and expanded states on hover. Glow layers were reduced to limit transparent-edge artifacts. Actual corner transparency and interaction behavior still require manual validation on Windows.
