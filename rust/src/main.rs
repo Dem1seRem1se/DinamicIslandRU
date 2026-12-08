@@ -252,7 +252,7 @@ fn paint_vertical_gradient(painter: &egui::Painter, rect: egui::Rect, top: Color
 }
 
 fn paint_island_glass_body(painter: &egui::Painter, rect: egui::Rect, corner: u8, accent: Color32, design: &DesignSettings) {
-    let alpha = (design.opacity.clamp(0.85, 1.0) * 255.0) as u8;
+    let alpha = (design.opacity.clamp(0.25, 1.0) * 255.0) as u8;
     paint_vertical_gradient(
         painter,
         rect,
@@ -1909,7 +1909,7 @@ impl DynamicIslandApp {
                         .size(11.0).color(Color32::from_rgb(158, 160, 168)));
                 });
                 ui.add_space(6.0);
-                ui.add(egui::Slider::new(&mut self.design.opacity, 0.55..=1.0).text("Непрозрачность острова").step_by(0.01));
+                ui.add(egui::Slider::new(&mut self.design.opacity, 0.25..=1.0).text("Непрозрачность острова").step_by(0.01));
                 ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
                 ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
                 ui.add_space(8.0);
