@@ -1568,9 +1568,6 @@ impl DynamicIslandApp {
                 .unwrap_or(Vec2::new(1120.0, 500.0));
             let minimal = size.x < 400.0;
             let compact = !minimal && size.x < 900.0;
-            let target_size = if minimal { Vec2::new(220.0, 58.0) }
-                else if compact { Vec2::new(650.0, 142.0) }
-                else { Vec2::new(1120.0, 500.0) };
             let mut return_to_app = false;
             let mut resize_to: Option<Vec2> = None;
             let island_ui_ctx = island_ctx.clone();
@@ -1604,7 +1601,6 @@ impl DynamicIslandApp {
                                 Color32::from_rgb(89, 190, 255)
                             } else if focus_running { Color32::from_rgb(255, 177, 82) }
                             else { Color32::from_rgb(137, 146, 160) };
-                            ui.painter().circle_filled(ui.cursor().min + Vec2::new(0.0, 0.0), 0.0, Color32::TRANSPARENT);
                             let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
                             ui.painter().circle_filled(dot.center(), 3.5, dot_color);
                             if media.has_session {
@@ -1639,7 +1635,7 @@ impl DynamicIslandApp {
                                         ui.label(egui::RichText::new("ЗАДАЧА").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(task.map(|t| t.title.as_str()).unwrap_or("Нет активных задач"))
-                                            .size(11.0).strong().color(Color32::WHITE).truncate(true));
+                                            .size(11.0).strong().color(Color32::WHITE));
                                     });
                                 egui::Frame::default().fill(Color32::from_rgb(24, 86, 137))
                                     .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
@@ -1655,7 +1651,7 @@ impl DynamicIslandApp {
                                                 ui.label(egui::RichText::new(if media.has_session { media.title.as_str() } else { "Музыка не играет" })
                                                     .size(12.0).strong().color(Color32::WHITE).truncate(true));
                                                 ui.label(egui::RichText::new(if media.has_session { media.artist.as_str() } else { "Ожидание воспроизведения" })
-                                                    .size(10.0).color(Color32::from_white_alpha(205)).truncate(true));
+                                                    .size(10.0).color(Color32::from_white_alpha(205)));
                                             });
                                             if media.has_session && island_icon_button(ui,
                                                 if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
