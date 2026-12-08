@@ -18,7 +18,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU · Rust Prototype";
-const APP_VERSION: &str = "0.1.0-alpha.2";
+const APP_VERSION: &str = "0.1.0-alpha.3";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -1129,7 +1129,7 @@ fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Opti
     });
 }
 
-fn download_verified_update(url: String, file_name: &'static str, checksums_url: String, status: Arc<Mutex<String>>, launch_installer: bool) {
+fn download_verified_update(url: String, file_name: &'static str, checksums_url: String, status: Arc<Mutex<String>>, launch_installer: bool, exit_request: Arc<AtomicBool>, repaint_ctx: egui::Context) {
     thread::spawn(move || {
         let result = (|| -> Result<PathBuf, String> {
             let client = reqwest::blocking::Client::builder().user_agent("DynamicIslandRU-Updater").timeout(Duration::from_secs(180)).build().map_err(|e| e.to_string())?;
@@ -1155,7 +1155,11 @@ fn download_verified_update(url: String, file_name: &'static str, checksums_url:
             Ok(path) => {
                 if launch_installer {
                     match std::process::Command::new(&path).spawn() {
-                        Ok(_) => if let Ok(mut state) = status.lock() { *state = format!("Проверка SHA-256 пройдена. Установщик {file_name} запущен."); },
+                        Ok(_) => {
+                            if let Ok(mut state) = status.lock() { *state = format!("Проверка SHA-256 пройдена. Установщик запущен. Приложение закрывается перед обновлением…"); }
+                            exit_request.store(true, Ordering::SeqCst);
+                            repaint_ctx.request_repaint();
+                        }
                         Err(error) => if let Ok(mut state) = status.lock() { *state = format!("Файл проверен и сохранён: {}. Не удалось запустить установщик: {error}", path.display()); },
                     }
                 } else {
@@ -1226,6 +1230,7 @@ struct DynamicIslandApp {
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
     update_assets: Arc<Mutex<Option<UpdateAssets>>>,
+    update_exit_requested: Arc<AtomicBool>,
     settings_status: String,
     last_update_check: Instant,
     #[cfg(windows)]
@@ -1279,6 +1284,7 @@ impl DynamicIslandApp {
             github_token_input: String::new(),
             update_status,
             update_assets,
+            update_exit_requested: Arc::new(AtomicBool::new(false)),
             settings_status: String::new(),
             last_update_check: Instant::now(),
             #[cfg(windows)]
@@ -1824,6 +1830,7 @@ impl DynamicIslandApp {
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui) {
+        let update_repaint_ctx = ui.ctx().clone();
         ui.label(egui::RichText::new("НАСТРОЙКИ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
         ui.label(egui::RichText::new("Персонализация").size(28.0).strong().color(Color32::WHITE));
         ui.label(egui::RichText::new("Внешний вид и поведение Dynamic Island RU").size(13.0).color(Color32::from_rgb(158, 160, 168)));
@@ -1915,12 +1922,12 @@ impl DynamicIslandApp {
                     ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(126, 190, 156)));
                     if let (Some(url), Some(checksums)) = (info.installer_url.clone(), info.checksums_url.clone()) {
                         if ui.button("Скачать и запустить установщик").clicked() {
-                            download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true);
+                            download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
                         }
                     } else { ui.label("Установщик отсутствует в этом релизе."); }
                     if let (Some(url), Some(checksums)) = (info.portable_url.clone(), info.checksums_url.clone()) {
                         if ui.button("Скачать portable-обновление").clicked() {
-                            download_verified_update(url, "DynamicIslandRU-Portable-win-x64.zip", checksums, Arc::clone(&self.update_status), false);
+                            download_verified_update(url, "DynamicIslandRU-Portable-win-x64.zip", checksums, Arc::clone(&self.update_status), false, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
                         }
                     } else { ui.label("Portable-архив отсутствует в этом релизе."); }
                 }
@@ -2261,11 +2268,13 @@ impl eframe::App for DynamicIslandApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // eframe calls logic while the root window is hidden, allowing tray
         // menu commands to restore it without keeping an invisible UI frame alive.
+        self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.process_update_exit(&ctx);
         self.process_tray_actions(&ctx);
         apply_app_style(&ctx, &self.design);
         let close_requested = ctx.input(|input| input.viewport().close_requested());
@@ -2406,6 +2415,18 @@ impl eframe::App for DynamicIslandApp {
 }
 
 impl DynamicIslandApp {
+    fn process_update_exit(&mut self, ctx: &egui::Context) {
+        if self.update_exit_requested.swap(false, Ordering::SeqCst) {
+            self.quit_requested = true;
+            self.island_open.store(false, Ordering::SeqCst);
+            ctx.send_viewport_cmd_to(
+                ViewportId::from_hash_of("dynamic-island-ru-floating-island"),
+                ViewportCommand::Close,
+            );
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
     fn process_tray_actions(&mut self, ctx: &egui::Context) {
         while let Ok(action) = self.tray_action_rx.try_recv() {
             match action {
