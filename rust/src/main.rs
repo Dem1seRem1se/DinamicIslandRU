@@ -2599,19 +2599,27 @@ impl DynamicIslandApp {
                         });
                         ui.add_space(2.0);
                         let total = ui.available_width();
-                        let gap = 8.0;
-                        let unit = ((total - gap * 2.0) / 3.8).floor();
-                        let mid = (total - gap * 2.0 - unit * 2.0).floor();
+                        let gap = glass_design.card_spacing.clamp(4.0, 16.0);
+                        let compact_widgets = glass_design.island_widgets.iter()
+                            .filter(|name| !glass_design.hidden_island_widgets.contains(name))
+                            .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
+                            .cloned().collect::<Vec<_>>();
+                        let compact_count = compact_widgets.len().max(1);
+                        let compact_width = ((total - gap * compact_count.saturating_sub(1) as f32)
+                            / compact_count as f32).max(72.0);
                         let card_h = 60.0;
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            glass_card(ui, warm, 18, 8, unit, card_h, |ui| {
+                            if compact_widgets.iter().any(|name| name == "Задачи") {
+                            glass_card(ui, warm, 18, 8, compact_width, card_h, |ui| {
                                 glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
                                 glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
                                     12.0, text_main, true);
                             });
-                            glass_card(ui, cool, 18, 8, mid, card_h, |ui| {
-                                let text_w = (mid - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
+                            }
+                            if compact_widgets.iter().any(|name| name == "Музыка") {
+                            glass_card(ui, cool, 18, 8, compact_width, card_h, |ui| {
+                                let text_w = (compact_width - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
                                 ui.horizontal(|ui| {
                                     if let Some(texture) = &artwork_texture {
                                         ui.add(egui::Image::new((texture.id(), Vec2::splat(36.0))).corner_radius(CornerRadius::same(10)));
@@ -2636,11 +2644,14 @@ impl DynamicIslandApp {
                                     }
                                 });
                             });
-                            glass_card(ui, violet, 18, 8, unit, card_h, |ui| {
+                            }
+                            if compact_widgets.iter().any(|name| name == "Фокус") {
+                            glass_card(ui, violet, 18, 8, compact_width, card_h, |ui| {
                                 glass_text(ui, "ФОКУС", 9.0, text_muted, true);
                                 ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
                                     .size(16.0).strong().monospace().color(text_main));
                             });
+                            }
                         });
                         if compact_expanded {
                             ui.add_space(6.0);
