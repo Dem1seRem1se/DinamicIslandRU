@@ -1405,6 +1405,126 @@ impl DynamicIslandApp {
         });
     }
 
+    fn show_settings(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("НАСТРОЙКИ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
+        ui.label(egui::RichText::new("Персонализация").size(28.0).strong().color(Color32::WHITE));
+        ui.label(egui::RichText::new("Внешний вид и поведение Dynamic Island RU").size(13.0).color(Color32::from_rgb(158, 160, 168)));
+        ui.add_space(18.0);
+
+        egui::Frame::default()
+            .fill(Color32::from_rgb(37, 39, 44))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
+            .corner_radius(CornerRadius::same(16))
+            .inner_margin(egui::Margin::same(18))
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new("ВНЕШНИЙ ВИД").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label("Цвет акцента");
+                    let mut accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+                    if ui.color_edit_button_srgba(&mut accent).changed() {
+                        self.design.accent = [accent.r(), accent.g(), accent.b()];
+                    }
+                    ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", accent.r(), accent.g(), accent.b()))
+                        .size(11.0).color(Color32::from_rgb(158, 160, 168)));
+                });
+                ui.add_space(6.0);
+                ui.add(egui::Slider::new(&mut self.design.opacity, 0.55..=1.0).text("Непрозрачность острова").step_by(0.01));
+                ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
+                ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label("Семейство шрифта");
+                    egui::ComboBox::from_id_salt("design-font-family")
+                        .selected_text(&self.design.font_family)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.design.font_family, "Стандартный".to_owned(), "Стандартный");
+                            ui.selectable_value(&mut self.design.font_family, "Моноширинный".to_owned(), "Моноширинный");
+                        });
+                });
+                ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
+                ui.add_space(10.0);
+                if ui.add_sized([190.0, 36.0], egui::Button::new("Сохранить оформление")
+                    .fill(Color32::from_rgb(10, 132, 255)).stroke(Stroke::NONE).corner_radius(10.0)).clicked() {
+                    apply_app_style(ui.ctx(), &self.design);
+                    self.settings_status = match save_design(&self.design) {
+                        Ok(()) => "Настройки оформления сохранены".to_owned(),
+                        Err(error) => format!("Не удалось сохранить оформление: {error}"),
+                    };
+                }
+            });
+
+        ui.add_space(12.0);
+        egui::Frame::default()
+            .fill(Color32::from_rgb(37, 39, 44))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
+            .corner_radius(CornerRadius::same(16))
+            .inner_margin(egui::Margin::same(18))
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
+                ui.add_space(8.0);
+                let mut autostart = self.autostart;
+                if ui.checkbox(&mut autostart, "Запускать приложение вместе с Windows").changed() {
+                    match set_autostart(autostart) {
+                        Ok(()) => {
+                            self.autostart = autostart;
+                            self.settings_status = if autostart { "Автозапуск включён".to_owned() } else { "Автозапуск выключен".to_owned() };
+                        }
+                        Err(error) => self.settings_status = format!("Не удалось изменить автозапуск: {error}"),
+                    }
+                }
+            });
+
+        ui.add_space(12.0);
+        egui::Frame::default()
+            .fill(Color32::from_rgb(37, 39, 44))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
+            .corner_radius(CornerRadius::same(16))
+            .inner_margin(egui::Margin::same(18))
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new("ОБНОВЛЕНИЯ").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
+                ui.add_space(8.0);
+                let status = self.update_status.lock().map(|value| value.clone()).unwrap_or_else(|_| "Статус проверки недоступен".to_owned());
+                ui.label(egui::RichText::new(status).size(11.0).color(Color32::from_rgb(170, 182, 199)));
+                if ui.button("Проверить обновления").clicked() {
+                    if let Ok(mut value) = self.update_status.lock() {
+                        *value = "Проверяю GitHub…".to_owned();
+                    }
+                    check_github_release(Arc::clone(&self.update_status));
+                    self.settings_status = "Проверка обновлений запущена".to_owned();
+                }
+                ui.add_space(8.0);
+                ui.label("Токен GitHub (необязательно, хранится в защищённом хранилище Windows)");
+                ui.add(egui::TextEdit::singleline(&mut self.github_token_input)
+                    .password(true)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Вставьте токен с доступом Contents: Read"));
+                ui.horizontal(|ui| {
+                    if ui.button("Сохранить токен").clicked() {
+                        self.settings_status = match save_github_token(&self.github_token_input) {
+                            Ok(()) => {
+                                self.github_token_input.clear();
+                                "Токен GitHub сохранён в системном хранилище".to_owned()
+                            }
+                            Err(error) => format!("Не удалось сохранить токен: {error}"),
+                        };
+                    }
+                    if ui.button("Удалить токен").clicked() {
+                        self.github_token_input.clear();
+                        self.settings_status = match save_github_token("") {
+                            Ok(()) => "Токен GitHub удалён из системного хранилища".to_owned(),
+                            Err(error) => format!("Не удалось удалить токен: {error}"),
+                        };
+                    }
+                });
+            });
+
+        if !self.settings_status.is_empty() {
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(&self.settings_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
+        }
+    }
+
     fn show_island_viewport(&self, ctx: &egui::Context) {
         if !self.island_open.load(Ordering::SeqCst) {
             return;
