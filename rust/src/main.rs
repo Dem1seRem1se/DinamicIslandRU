@@ -1576,6 +1576,7 @@ struct DynamicIslandApp {
     update_notification_dismissed: Arc<Mutex<Option<String>>>,
     update_exit_requested: Arc<AtomicBool>,
     settings_status: String,
+    confirm_widget_reset: bool,
     last_update_check: Instant,
     #[cfg(windows)]
     tray_icon: Option<tray_icon::TrayIcon>,
@@ -1633,6 +1634,7 @@ impl DynamicIslandApp {
             update_notification_dismissed: Arc::new(Mutex::new(None)),
             update_exit_requested: Arc::new(AtomicBool::new(false)),
             settings_status: String::new(),
+            confirm_widget_reset: false,
             last_update_check: Instant::now(),
             #[cfg(windows)]
             tray_icon,
@@ -2316,9 +2318,20 @@ impl DynamicIslandApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("Сбросить виджеты").on_hover_text("Вернуть стандартный набор карточек и их порядок").clicked() {
-                    self.design.island_widgets = default_island_widgets();
-                    self.design.hidden_island_widgets.clear();
+                if !self.confirm_widget_reset {
+                    if ui.button("Сбросить виджеты").on_hover_text("Вернуть стандартный набор карточек и их порядок").clicked() {
+                        self.confirm_widget_reset = true;
+                    }
+                } else {
+                    ui.label("Точно вернуть стандартный набор?");
+                    if ui.button("Подтвердить сброс").clicked() {
+                        self.design.island_widgets = default_island_widgets();
+                        self.design.hidden_island_widgets.clear();
+                        self.confirm_widget_reset = false;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        self.confirm_widget_reset = false;
+                    }
                 }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new("Сохранить конфигурацию").fill(accent)).clicked() {
