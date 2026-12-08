@@ -1086,7 +1086,7 @@ fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Opti
             let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
             let release = data.as_array().and_then(|items| items.first()).ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
             let tag = release["tag_name"].as_str().unwrap_or("unknown").to_owned();
-            let name = release["name"].as_str().unwrap_or(&tag);
+            let name = release["name"].as_str().map(str::to_owned).unwrap_or_else(|| tag.clone());
             let url = release["html_url"].as_str().unwrap_or("https://github.com");
             let prerelease = release["prerelease"].as_bool().unwrap_or(false);
             let latest = semver::Version::parse(tag.trim_start_matches('v')).ok();
@@ -2292,7 +2292,7 @@ impl eframe::App for DynamicIslandApp {
         }
         if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
             if let Ok(mut status) = self.update_status.lock() { *status = "Автоматически проверяю GitHub…".to_owned(); }
-            check_github_release(Arc::clone(&self.update_status));
+            check_github_release(Arc::clone(&self.update_status), Arc::clone(&self.update_assets));
             self.last_update_check = Instant::now();
         }
 
