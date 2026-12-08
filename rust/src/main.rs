@@ -170,7 +170,7 @@ enum IslandIcon {
     Waveform,
 }
 
-struct IslandIconTextures {
+#[derive(Clone)]\nstruct IslandIconTextures {
     previous: egui::TextureHandle,
     play: egui::TextureHandle,
     pause: egui::TextureHandle,
