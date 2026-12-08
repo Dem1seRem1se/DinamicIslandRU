@@ -1738,11 +1738,11 @@ impl DynamicIslandApp {
                             let music_outer = usable * 0.48;
                             let focus_outer = (usable - task_outer - music_outer).max(1.0);
                             let inner = |outer: f32| (outer - 14.0).max(1.0);
-                            ui.horizontal(|ui| {
+                            ui.columns(3, |columns| {
                                 egui::Frame::default().fill(Color32::from_rgb(137, 66, 31))
                                     .corner_radius(CornerRadius::same(15))
                                     .inner_margin(egui::Margin::symmetric(7, 6))
-                                    .show(ui, |ui| {
+                                    .show(&mut columns[0], |ui| {
                                         ui.set_width(inner(task_outer));
                                         ui.set_max_width(inner(task_outer));
                                         ui.label(egui::RichText::new("ЗАДАЧА").size(9.0).strong().color(Color32::from_white_alpha(205)));
@@ -1750,11 +1750,10 @@ impl DynamicIslandApp {
                                         ui.label(egui::RichText::new(task.map(|t| t.title.as_str()).unwrap_or("Нет активных задач"))
                                             .size(10.0).strong().color(Color32::WHITE));
                                     });
-                                ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(24, 86, 137))
                                     .corner_radius(CornerRadius::same(15))
                                     .inner_margin(egui::Margin::symmetric(7, 6))
-                                    .show(ui, |ui| {
+                                    .show(&mut columns[1], |ui| {
                                         let content_width = inner(music_outer);
                                         ui.set_width(content_width);
                                         ui.set_max_width(content_width);
@@ -1848,11 +1847,11 @@ impl DynamicIslandApp {
                             let right_width = left_width;
                             let center_width = (center_outer - center_margin * 2.0).max(160.0);
 
-                            ui.horizontal(|ui| {
+                            ui.columns(3, |columns| {
                                 egui::Frame::default().fill(Color32::from_rgb(145, 69, 31))
                                     .corner_radius(CornerRadius { nw: 22, ne: 0, sw: 22, se: 0 })
                                     .inner_margin(egui::Margin::symmetric(side_margin as i8, 12))
-                                    .show(ui, |ui| {
+                                    .show(&mut columns[0], |ui| {
                                         ui.set_width(left_width);
                                         ui.set_max_width(left_width);
                                         ui.set_min_height(164.0);
@@ -1868,10 +1867,9 @@ impl DynamicIslandApp {
                                             tasks.iter().filter(|task| task.completed).count(), tasks.len()))
                                             .size(9.0).color(Color32::from_white_alpha(200)));
                                     });
-                                ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(22, 83, 135))
                                     .corner_radius(CornerRadius::same(0)).inner_margin(egui::Margin::symmetric(center_margin as i8, 12))
-                                    .show(ui, |ui| {
+                                    .show(&mut columns[1], |ui| {
                                         ui.set_width(center_width);
                                         ui.set_max_width(center_width);
                                         ui.set_min_height(164.0);
@@ -1923,11 +1921,10 @@ impl DynamicIslandApp {
                                             ui.label(egui::RichText::new(&media.status).size(10.0).color(Color32::from_white_alpha(180)));
                                         }
                                     });
-                                ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(76, 51, 137))
                                     .corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 })
                                     .inner_margin(egui::Margin::symmetric(side_margin as i8, 12))
-                                    .show(ui, |ui| {
+                                    .show(&mut columns[2], |ui| {
                                         ui.set_width(right_width);
                                         ui.set_max_width(right_width);
                                         ui.set_min_height(132.0);
