@@ -84,7 +84,43 @@ fn create_system_tray(_ctx: &egui::Context) -> (Option<()>, std::sync::mpsc::Rec
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct DesignSettings { accent: [u8; 3], opacity: f32, glow: f32, radius: f32 }
+#[serde(default)]
+struct DesignSettings {
+    accent: [u8; 3],
+    opacity: f32,
+    glow: f32,
+    radius: f32,
+    font_family: String,
+    font_size: f32,
+}
+
+fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
+    let mut style = (*ctx.style()).clone();
+    let family = if design.font_family == "Моноширинный" {
+        egui::FontFamily::Monospace
+    } else {
+        egui::FontFamily::Proportional
+    };
+    style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
+    style.visuals.dark_mode = true;
+    style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 250));
+    style.visuals.panel_fill = Color32::from_rgb(13, 18, 27);
+    style.visuals.window_fill = Color32::from_rgb(22, 29, 41);
+    style.visuals.extreme_bg_color = Color32::from_rgb(24, 32, 46);
+    style.visuals.faint_bg_color = Color32::from_rgb(29, 39, 55);
+    style.visuals.text_edit_bg_color = Some(Color32::from_rgb(28, 38, 54));
+    style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(25, 34, 48);
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(220, 229, 242));
+    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(37, 50, 69);
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(230, 237, 247));
+    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(49, 75, 108);
+    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.2, Color32::WHITE);
+    style.visuals.widgets.active.bg_fill = Color32::from_rgb(39, 94, 151);
+    style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
+    style.visuals.selection.bg_fill = Color32::from_rgb(40, 100, 164);
+    style.spacing.item_spacing = Vec2::new(9.0, 8.0);
+    ctx.set_style(style);
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct MediaSessionInfo {
@@ -387,7 +423,24 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
     )
 }
 impl Default for DesignSettings {
-    fn default() -> Self { Self { accent: [77, 156, 255], opacity: 0.94, glow: 0.55, radius: 0.34 } }
+    fn default() -> Self {
+        Self {
+            accent: [77, 156, 255],
+            opacity: 0.94,
+            glow: 0.55,
+            radius: 0.34,
+            font_family: "Стандартный".to_owned(),
+            font_size: 15.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct CalendarEvent {
+    date: String,
+    time: String,
+    title: String,
+    details: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -402,6 +455,8 @@ struct AppData {
     tasks: Vec<TaskItem>,
     notes: String,
     focus_duration_minutes: u32,
+    #[serde(default)]
+    calendar_events: Vec<CalendarEvent>,
 }
 
 impl Default for AppData {
@@ -410,6 +465,7 @@ impl Default for AppData {
             tasks: Vec::new(),
             notes: String::new(),
             focus_duration_minutes: 25,
+            calendar_events: Vec::new(),
         }
     }
 }
@@ -548,6 +604,12 @@ struct DynamicIslandApp {
     design: DesignSettings,
     data: AppData,
     task_input: String,
+    calendar_date: String,
+    calendar_time: String,
+    calendar_title: String,
+    calendar_details: String,
+    system_status: String,
+    app_started_at: Instant,
     data_status: String,
     focus_total_secs: f64,
     focus_remaining_secs: f64,
@@ -576,11 +638,8 @@ struct DynamicIslandApp {
 
 impl DynamicIslandApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = Color32::from_rgb(11, 14, 20);
-        visuals.window_fill = Color32::from_rgb(18, 24, 34);
-        visuals.override_text_color = Some(Color32::from_rgb(232, 238, 248));
-        cc.egui_ctx.set_visuals(visuals);
+        let design = load_design();
+        apply_app_style(&cc.egui_ctx, &design);
 
         let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
         check_github_release(Arc::clone(&update_status));
@@ -591,9 +650,15 @@ impl DynamicIslandApp {
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
-            design: load_design(),
+            design,
             data,
             task_input: String::new(),
+            calendar_date: Local::now().format("%Y-%m-%d").to_string(),
+            calendar_time: "09:00".to_owned(),
+            calendar_title: String::new(),
+            calendar_details: String::new(),
+            system_status: String::new(),
+            app_started_at: Instant::now(),
             data_status: String::new(),
             focus_total_secs,
             focus_remaining_secs: focus_total_secs,
@@ -735,7 +800,18 @@ impl DynamicIslandApp {
         ui.heading("Настройки Dynamic Island RU");
         ui.add_space(12.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.heading("Внешний вид острова");
+            ui.heading("Внешний вид приложения и острова");
+            ui.horizontal(|ui| {
+                ui.label("Семейство шрифта");
+                egui::ComboBox::from_id_salt("font_family")
+                    .selected_text(&self.design.font_family)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.design.font_family, "Стандартный".to_owned(), "Стандартный");
+                        ui.selectable_value(&mut self.design.font_family, "Моноширинный".to_owned(), "Моноширинный");
+                    });
+            });
+            ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта"));
+            apply_app_style(ui.ctx(), &self.design);
             let mut accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
             if egui::color_picker::color_edit_button_srgba(ui, &mut accent, egui::color_picker::Alpha::Opaque).changed() {
                 self.design.accent = [accent.r(), accent.g(), accent.b()];
@@ -743,7 +819,7 @@ impl DynamicIslandApp {
             ui.add(egui::Slider::new(&mut self.design.opacity, 0.35..=1.0).text("Прозрачность"));
             ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.5).text("Свечение"));
             ui.add(egui::Slider::new(&mut self.design.radius, 0.08..=0.48).text("Скругление"));
-            if ui.button("Сохранить дизайн").clicked() {
+            if ui.button("Сохранить оформление").clicked() {
                 self.settings_status = match save_design(&self.design) {
                     Ok(()) => "Дизайн сохранён".to_owned(),
                     Err(e) => format!("Ошибка сохранения: {e}"),
@@ -1151,15 +1227,116 @@ impl DynamicIslandApp {
         ui.label("Доступность переключения, перемотки и метаданных зависит от поддержки системного медиасеанса самим плеером.");
     }
 
-    fn show_placeholder(&self, ui: &mut egui::Ui) {
-        ui.heading(self.active_page.as_str());
+    fn show_calendar(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Календарь");
+        ui.label("Локальный календарь событий. Записи хранятся на этом компьютере.");
         ui.add_space(12.0);
-        ui.label(
-            egui::RichText::new(
-                "Раздел подготовлен в каркасе Rust-версии. Перенос функциональности будет выполняться поэтапно.",
-            )
-            .color(Color32::from_rgb(160, 176, 198)),
-        );
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Выбранная дата");
+            ui.horizontal(|ui| {
+                ui.label("Дата (ГГГГ-ММ-ДД)");
+                ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(150.0));
+                if ui.button("Сегодня").clicked() {
+                    self.calendar_date = Local::now().format("%Y-%m-%d").to_string();
+                }
+            });
+            if chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_err() {
+                ui.colored_label(Color32::LIGHT_RED, "Введите корректную дату в формате ГГГГ-ММ-ДД.");
+            }
+        });
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Новое событие");
+            ui.horizontal(|ui| {
+                ui.label("Время");
+                ui.add(egui::TextEdit::singleline(&mut self.calendar_time).desired_width(85.0).hint_text("ЧЧ:ММ"));
+                ui.label("Название");
+                ui.add(egui::TextEdit::singleline(&mut self.calendar_title).desired_width(280.0).hint_text("Название события"));
+            });
+            ui.add(egui::TextEdit::singleline(&mut self.calendar_details).desired_width(f32::INFINITY).hint_text("Описание (необязательно)"));
+            let valid_date = chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_ok();
+            let valid_time = chrono::NaiveTime::parse_from_str(&self.calendar_time, "%H:%M").is_ok();
+            if ui.add_enabled(valid_date && valid_time && !self.calendar_title.trim().is_empty(), egui::Button::new("Добавить событие")).clicked() {
+                self.data.calendar_events.push(CalendarEvent {
+                    date: self.calendar_date.clone(),
+                    time: self.calendar_time.clone(),
+                    title: self.calendar_title.trim().to_owned(),
+                    details: self.calendar_details.trim().to_owned(),
+                });
+                self.data.calendar_events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
+                self.calendar_title.clear();
+                self.calendar_details.clear();
+                self.data_status = match save_app_data(&self.data) {
+                    Ok(()) => "Событие сохранено".to_owned(),
+                    Err(error) => format!("Событие добавлено, но не сохранено: {error}"),
+                };
+            }
+        });
+        ui.add_space(12.0);
+        ui.heading(format!("События на {}", self.calendar_date));
+        let mut remove = None;
+        let mut found = false;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (index, event) in self.data.calendar_events.iter().enumerate() {
+                if event.date != self.calendar_date { continue; }
+                found = true;
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(&event.time).strong().color(Color32::from_rgb(120, 185, 255)));
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(&event.title).strong());
+                            if !event.details.is_empty() { ui.label(&event.details); }
+                        });
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Удалить").clicked() { remove = Some(index); }
+                        });
+                    });
+                });
+            }
+            if !found { ui.label("На выбранную дату событий пока нет."); }
+        });
+        if let Some(index) = remove {
+            self.data.calendar_events.remove(index);
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Событие удалено".to_owned(),
+                Err(error) => format!("Не удалось сохранить удаление: {error}"),
+            };
+        }
+        if !self.data_status.is_empty() { ui.label(&self.data_status); }
+    }
+
+    fn show_system(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Система");
+        ui.label("Сведения о среде выполнения и состоянии компонентов приложения.");
+        ui.add_space(12.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Устройство и операционная система");
+            ui.label(format!("ОС: {} {}", std::env::consts::OS, std::env::consts::ARCH));
+            ui.label(format!("Семейство ОС: {}", if cfg!(windows) { "Windows" } else if cfg!(target_os = "linux") { "Linux" } else if cfg!(target_os = "macos") { "macOS" } else { "другая" }));
+            ui.label(format!("Версия приложения: {}", APP_VERSION));
+            ui.label(format!("Графический интерфейс: egui / eframe 0.38 · WGPU"));
+            ui.label(format!("Время работы приложения: {}", format_duration(self.app_started_at.elapsed().as_secs())));
+        });
+        ui.add_space(10.0);
+        let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Состояние компонентов");
+            ui.label(format!("Системный трей: {}", if cfg!(windows) { "поддерживается Windows" } else { "недоступен на этой платформе" }));
+            ui.label(format!("Медиасеансы: {}", if media.has_session { "активен" } else { "ожидание / нет активного сеанса" }));
+            ui.label(format!("Статус медиаслужбы: {}", media.status));
+            ui.label(format!("Автозапуск: {}", if self.autostart { "включён" } else { "выключен" }));
+            ui.label(format!("Плавающий остров: {}", if self.island_open.load(Ordering::SeqCst) { "открыт" } else { "закрыт" }));
+        });
+        ui.add_space(10.0);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Хранилище");
+            ui.label(format!("Данные: {}", app_data_path().display()));
+            ui.label(format!("Настройки: {}", settings_path().display()));
+            if ui.button("Обновить сведения").clicked() {
+                self.system_status = format!("Обновлено: {}", Local::now().format("%d.%m.%Y %H:%M:%S"));
+            }
+            if !self.system_status.is_empty() { ui.label(&self.system_status); }
+        });
     }
 
     fn show_island_viewport(&self, ctx: &egui::Context) {
@@ -1174,8 +1351,11 @@ impl DynamicIslandApp {
         let media_commands = self.media_commands.clone();
         let artwork_texture = self.media_artwork_texture.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
+        let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
+        let initial_position = Pos2::new(((monitor_size.x - 500.0) * 0.5).max(0.0), 24.0);
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
+            .with_position(initial_position)
             .with_inner_size([500.0, 142.0])
             .with_min_inner_size([420.0, 128.0])
             .with_resizable(false)
@@ -1199,12 +1379,20 @@ impl DynamicIslandApp {
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT))
                 .show(island_ctx, |ui| {
                     let glass_rect = ui.available_rect_before_wrap().shrink2(Vec2::new(8.0, 5.0));
+                    let drag_response = ui.interact(glass_rect, egui::Id::new("island-drag-surface"), Sense::click_and_drag());
+                    if drag_response.drag_started() {
+                        island_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                    }
+                    let hovered = ui.rect_contains_pointer(glass_rect);
+                    let expanded = island_ctx.animate_bool(egui::Id::new("island-expanded"), hovered, 0.20);
+                    let expanded_height = 142.0 + 54.0 * expanded;
+                    island_ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(500.0, expanded_height)));
                     let painter = ui.painter();
                     let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
                     let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
-                    for layer in (1..=5).rev() {
-                        let spread = layer as f32 * 2.0;
-                        let alpha = (design.glow * 18.0 / layer as f32).clamp(0.0, 30.0) as u8;
+                    for layer in (1..=3).rev() {
+                        let spread = layer as f32 * 1.2;
+                        let alpha = (design.glow * 10.0 / layer as f32).clamp(0.0, 18.0) as u8;
                         painter.rect_filled(
                             glass_rect.expand(spread),
                             CornerRadius::same(radius.saturating_add(spread as u8)),
@@ -1276,7 +1464,7 @@ impl DynamicIslandApp {
                                         );
                                     });
                                 });
-                                if media.has_session {
+                                if media.has_session && expanded > 0.15 {
                                     ui.add_space(3.0);
                                     ui.horizontal(|ui| {
                                         let progress = if media.duration_secs > 0 {
@@ -1300,8 +1488,8 @@ impl DynamicIslandApp {
                                             let _ = media_commands.send(MediaCommand::Next);
                                         }
                                     });
-                                } else {
-                                    ui.label(egui::RichText::new(&media.status).size(9.0).color(Color32::from_rgb(145, 160, 182)));
+                                } else if !media.has_session && expanded > 0.15 {
+                                    ui.label(egui::RichText::new(&media.status).size(9.0).color(Color32::from_rgb(175, 188, 207)));
                                 }
                             });
                     });
@@ -1424,10 +1612,15 @@ impl eframe::App for DynamicIslandApp {
                     self.show_focus(ui);
                 } else if self.active_page == "Музыка" {
                     self.show_music(ui);
+                } else if self.active_page == "Календарь" {
+                    self.show_calendar(ui);
+                } else if self.active_page == "Система" {
+                    self.show_system(ui);
                 } else if self.active_page == "Настройки" {
                     self.show_settings(ui);
                 } else {
-                    self.show_placeholder(ui);
+                    ui.heading(&self.active_page);
+                    ui.label("Раздел не найден.");
                 }
             });
 
