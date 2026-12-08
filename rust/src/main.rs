@@ -1313,7 +1313,15 @@ fn check_github_release(status: Arc<Mutex<String>>, assets_state: Arc<Mutex<Opti
             if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("Не найден опубликованный GitHub Release.".to_owned()); }
             if response.status() == reqwest::StatusCode::UNAUTHORIZED || response.status() == reqwest::StatusCode::FORBIDDEN { return Err("GitHub отклонил токен. Проверьте права доступа.".to_owned()); }
             let data: serde_json::Value = response.error_for_status().map_err(|e| e.to_string())?.json().map_err(|e| e.to_string())?;
-            let release = data.as_array().and_then(|items| items.first()).ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
+            // Ignore drafts and prefer a stable release. The API can return a
+            // prerelease first; treating it as the installed update caused confusing
+            // "new version" notices for beta testers.
+            let releases = data.as_array().ok_or_else(|| "GitHub вернул некорректный список релизов.".to_owned())?;
+            let release = releases.iter()
+                .find(|item| !item["draft"].as_bool().unwrap_or(false)
+                    && !item["prerelease"].as_bool().unwrap_or(false))
+                .or_else(|| releases.iter().find(|item| !item["draft"].as_bool().unwrap_or(false)))
+                .ok_or_else(|| "В репозитории пока нет опубликованных GitHub Releases.".to_owned())?;
             let tag = release["tag_name"].as_str().unwrap_or("unknown").to_owned();
             let name = release["name"].as_str().map(str::to_owned).unwrap_or_else(|| tag.clone());
             let url = release["html_url"].as_str().unwrap_or("https://github.com");
@@ -2198,6 +2206,9 @@ impl DynamicIslandApp {
     }
 
     fn show_island_builder(&mut self, ui: &mut egui::Ui) {
+        // Persist every actual edit, not only clicks on the two save buttons.
+        // This prevents a tester from losing a rearrangement when navigating away.
+        let original_design = serde_json::to_vec(&self.design).ok();
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Конструктор острова",
             "Соберите собственный вид: порядок карточек, виджеты и оформление", accent);
@@ -2296,7 +2307,7 @@ impl DynamicIslandApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("По умолчанию").clicked() {
+                if ui.button("Сбросить виджеты").on_hover_text("Вернуть стандартный набор карточек и их порядок").clicked() {
                     self.design.island_widgets = default_island_widgets();
                     self.design.hidden_island_widgets.clear();
                 }
@@ -2353,6 +2364,14 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new(&self.settings_status).size(11.0).color(Color32::from_rgb(145, 210, 170)));
             }
         });
+
+        let current_design = serde_json::to_vec(&self.design).ok();
+        if current_design != original_design {
+            self.settings_status = match save_design(&self.design) {
+                Ok(()) => "Изменения конструктора автоматически сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить настройки: {error}"),
+            };
+        }
     }
 
     fn show_settings(&mut self, ui: &mut egui::Ui) {
