@@ -1397,39 +1397,45 @@ impl DynamicIslandApp {
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
-            glass_panel(ui, accent, 12, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("◉").size(25.0).color(accent));
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("Dynamic Island").size(14.0).strong().color(Color32::WHITE));
-                        ui.label(egui::RichText::new("RU · Пространство").size(10.0).color(Color32::from_rgb(157, 170, 188)));
+            egui::Frame::default()
+                .fill(Color32::from_rgb(27, 35, 49))
+                .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 125)))
+                .corner_radius(CornerRadius::same(16))
+                .inner_margin(egui::Margin::same(13))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("◉").size(29.0).strong().color(accent));
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new("Dynamic Island").size(15.0).strong().color(Color32::WHITE));
+                            ui.label(egui::RichText::new("RU  /  WORKSPACE").size(9.0).strong().color(Color32::from_rgb(145, 164, 190)));
+                        });
                     });
                 });
-            });
-            ui.add_space(16.0);
+            ui.add_space(18.0);
             ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 151, 170)));
             ui.add_space(9.0);
             for (symbol, page) in pages {
                 let selected = self.active_page == page;
-                let selected_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 48);
-                let selected_stroke = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 110);
+                let selected_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 225);
+                let selected_stroke = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 255);
                 let response = ui.add_sized(
-                    [190.0, 42.0],
+                    [190.0, 46.0],
                     egui::Button::new(
                         egui::RichText::new(format!("  {symbol}     {page}"))
-                            .size(13.5)
+                            .size(14.0)
+                            .strong()
                             .color(if selected { Color32::WHITE } else { Color32::from_rgb(190, 198, 210) }),
                     )
                     .fill(if selected { selected_fill } else { Color32::TRANSPARENT })
-                    .stroke(if selected { Stroke::new(1.0, selected_stroke) } else { Stroke::NONE })
-                    .corner_radius(CornerRadius::same(11)),
+                    .stroke(if selected { Stroke::new(1.2, selected_stroke) } else { Stroke::NONE })
+                    .corner_radius(CornerRadius::same(12)),
                 );
                 if response.clicked() {
                     self.active_page = page.to_owned();
                 }
             }
             ui.with_layout(Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.label(egui::RichText::new(format!("Версия {}", APP_VERSION)).size(10.0).color(Color32::from_rgb(115, 127, 145)));
+                ui.label(egui::RichText::new(format!("●  ВЕРСИЯ {}", APP_VERSION)).size(9.0).strong().color(Color32::from_rgb(115, 145, 175)));
             });
         });
     }
@@ -1438,59 +1444,88 @@ impl DynamicIslandApp {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("ДОБРО ПОЖАЛОВАТЬ").size(10.0).strong().color(accent));
-                ui.label(egui::RichText::new("Рабочее пространство").size(28.0).strong().color(Color32::WHITE));
-                ui.label(egui::RichText::new("Всё необходимое — в одном месте").size(13.0).color(Color32::from_rgb(158, 170, 188)));
+                ui.label(egui::RichText::new("ВАШЕ ПРОСТРАНСТВО").size(10.0).strong().color(accent));
+                ui.label(egui::RichText::new("Рабочее пространство").size(30.0).strong().color(Color32::WHITE));
+                ui.label(egui::RichText::new("Управляйте задачами, временем и музыкой").size(13.0).color(Color32::from_rgb(158, 170, 188)));
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(12.0).color(Color32::from_rgb(158, 170, 188)));
             });
         });
-        ui.add_space(22.0);
-        let glass_width = ui.available_width();
-        glass_panel(ui, accent, 20, |ui| {
-            ui.set_min_width((glass_width - 40.0).max(300.0));
-            ui.set_min_height(116.0);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("ВАШ ЦЕНТР УПРАВЛЕНИЯ").size(9.0).strong().color(accent));
-                    ui.add_space(5.0);
-                    ui.label(egui::RichText::new("Dynamic Island RU").size(22.0).strong().color(Color32::WHITE));
-                    ui.label(egui::RichText::new("Музыка, время и рабочие инструменты — всегда под рукой").size(12.0).color(Color32::from_rgb(168, 180, 196)));
-                    ui.add_space(14.0);
-                    if ui.add_sized([205.0, 38.0], egui::Button::new("Открыть остров  ↗")
-                        .fill(accent).stroke(Stroke::NONE).corner_radius(10.0)).clicked() {
-                        self.island_open.store(true, Ordering::SeqCst);
-                        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-                    }
-                });
-                ui.add_space(12.0);
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "СИСТЕМА АКТИВНА");
+        ui.add_space(20.0);
+
+        let hero_width = ui.available_width();
+        egui::Frame::default()
+            .fill(Color32::from_rgb(23, 39, 61))
+            .stroke(Stroke::new(1.5, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 210)))
+            .corner_radius(CornerRadius::same(22))
+            .inner_margin(egui::Margin::same(22))
+            .show(ui, |ui| {
+                ui.set_min_width((hero_width - 44.0).max(300.0));
+                ui.set_min_height(168.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("DYNAMIC ISLAND  /  CONTROL CENTER").size(9.0).strong().color(accent));
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new("Всё под контролем.").size(27.0).strong().color(Color32::WHITE));
+                        ui.label(egui::RichText::new("Ваши инструменты всегда на расстоянии одного нажатия.")
+                            .size(12.0).color(Color32::from_rgb(181, 194, 212)));
+                        ui.add_space(18.0);
+                        if ui.add_sized([210.0, 42.0], egui::Button::new(
+                            egui::RichText::new("ОТКРЫТЬ ОСТРОВ  ↗").strong().color(Color32::WHITE))
+                            .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(90)))
+                            .corner_radius(CornerRadius::same(12))).clicked() {
+                            self.island_open.store(true, Ordering::SeqCst);
+                            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                        }
+                    });
+                    ui.add_space(20.0);
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "СИСТЕМА АКТИВНА");
+                    });
                 });
             });
+
+        ui.add_space(22.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(11.0).strong().color(Color32::WHITE));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Выберите инструмент").size(10.0).color(Color32::from_rgb(130, 146, 167)));
         });
-        ui.add_space(18.0);
-        ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(10.0).strong().color(Color32::from_rgb(139, 151, 170)));
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
-            let shortcuts = [("☑", "Задачи", "Планируйте дела"), ("▤", "Заметки", "Записывайте идеи"), ("◷", "Фокус", "Время концентрации"), ("♫", "Музыка", "Управление плеером")];
+            let shortcuts = [
+                ("☑", "Задачи", "Планирование дел"),
+                ("▤", "Заметки", "Идеи и записи"),
+                ("◷", "Фокус", "Время концентрации"),
+                ("♫", "Музыка", "Управление плеером"),
+            ];
             for (symbol, page, subtitle) in shortcuts {
-                glass_panel(ui, accent, 14, |ui| {
-                    ui.set_min_width(122.0);
-                    ui.set_min_height(82.0);
-                    ui.label(egui::RichText::new(symbol).size(20.0).color(accent));
-                    ui.add_space(5.0);
-                    ui.label(egui::RichText::new(page).strong().color(Color32::WHITE));
-                    ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 165, 182)));
-                    if ui.interact(ui.min_rect(), egui::Id::new(("home-shortcut", page)), Sense::click()).clicked() {
-                        self.active_page = page.to_owned();
-                    }
-                });
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(31, 42, 58))
+                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105)))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(egui::Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_min_width(132.0);
+                        ui.set_min_height(96.0);
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(symbol).size(23.0).strong().color(accent));
+                            ui.add_space(4.0);
+                            ui.label(egui::RichText::new("↗").size(12.0).color(Color32::from_rgb(130, 146, 167)));
+                        });
+                        ui.add_space(7.0);
+                        ui.label(egui::RichText::new(page).size(14.0).strong().color(Color32::WHITE));
+                        ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 165, 182)));
+                        let rect = ui.min_rect();
+                        if ui.interact(rect, egui::Id::new(("home-shortcut", page)), Sense::click()).clicked() {
+                            self.active_page = page.to_owned();
+                        }
+                    });
             }
         });
-        ui.add_space(18.0);
-        ui.label(egui::RichText::new("О СИСТЕМЕ").size(10.0).strong().color(Color32::from_rgb(139, 151, 170)));
+        ui.add_space(22.0);
+        ui.label(egui::RichText::new("ТЕХНОЛОГИИ ПРОЕКТА").size(10.0).strong().color(Color32::from_rgb(139, 151, 170)));
         ui.add_space(9.0);
         ui.horizontal_wrapped(|ui| {
             info_card(ui, "Графический движок", "WGPU");
