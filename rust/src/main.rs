@@ -95,6 +95,9 @@ struct DesignSettings {
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
+    // Selecting the dark style is separate from registering it; without this,
+    // Windows system-theme preference could keep the light/default style active.
+    ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     let family = if design.font_family == "Моноширинный" {
         egui::FontFamily::Monospace
