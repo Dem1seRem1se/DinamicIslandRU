@@ -397,12 +397,12 @@ struct GlassShaderCallback {
 }
 
 impl GlassShaderCallback {
-    fn new(size: Vec2, design: &DesignSettings, time: f32, target_format: wgpu::TextureFormat) -> Self {
+    fn new(size: Vec2, design: &DesignSettings, time: f32, target_format: wgpu::TextureFormat, corner: u8) -> Self {
         Self {
             params: [
                 size.x.max(1.0), size.y.max(1.0), time,
                 design.opacity.clamp(0.05, 1.0),
-                design.radius.clamp(0.02, 0.9),
+                (corner as f32 * 2.0 / size.y.max(1.0)).clamp(0.02, 0.9),
                 design.glow.clamp(0.0, 1.0),
                 0.0, 0.0,
                 design.accent[0] as f32 / 255.0,
@@ -465,7 +465,7 @@ fn add_island_glass_shader(
     if let Some(target_format) = target_format {
         painter.add(egui_wgpu::Callback::new_paint_callback(
             rect,
-            GlassShaderCallback::new(size, design, time, target_format),
+            GlassShaderCallback::new(size, design, time, target_format, corner),
         ));
     } else {
         // Keep the existing egui glass rendering as a safe fallback if WGPU state
