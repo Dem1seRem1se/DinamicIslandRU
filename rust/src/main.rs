@@ -12,6 +12,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 use chrono::Local;
+use eframe::egui_wgpu::{self, wgpu};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Sense, Stroke,
     StrokeKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
@@ -308,6 +309,169 @@ fn paint_island_glass_body(painter: &egui::Painter, rect: egui::Rect, corner: u8
         [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
         Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 120))),
     );
+}
+
+
+// ── WGPU Liquid Glass shader callback ──────────────────────────────────────
+// Resources are created lazily in each viewport renderer's callback resource map.
+struct GlassRenderResources {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    uniform_buffer: wgpu::Buffer,
+}
+
+fn create_glass_render_resources(
+    device: &wgpu::Device,
+    target_format: wgpu::TextureFormat,
+) -> GlassRenderResources {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("dynamic-island-liquid-glass"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/island_glass.wgsl").into()),
+    });
+    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("dynamic-island-liquid-glass-bind-group-layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: std::num::NonZeroU64::new(64),
+            },
+            count: None,
+        }],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("dynamic-island-liquid-glass-pipeline-layout"),
+        bind_group_layouts: &[Some(&bind_group_layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("dynamic-island-liquid-glass-pipeline"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: target_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("dynamic-island-liquid-glass-uniforms"),
+        size: 64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("dynamic-island-liquid-glass-bind-group"),
+        layout: &bind_group_layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: uniform_buffer.as_entire_binding(),
+        }],
+    });
+    GlassRenderResources { pipeline, bind_group, uniform_buffer }
+}
+
+#[derive(Clone, Copy)]
+struct GlassShaderCallback {
+    // WGSL uniform layout: resolution, time, opacity, radius, glow, padding,
+    // accent vec4 and tint vec4 (16 f32 values / 64 bytes).
+    params: [f32; 16],
+    target_format: wgpu::TextureFormat,
+}
+
+impl GlassShaderCallback {
+    fn new(size: Vec2, design: &DesignSettings, time: f32, target_format: wgpu::TextureFormat) -> Self {
+        Self {
+            params: [
+                size.x.max(1.0), size.y.max(1.0), time,
+                design.opacity.clamp(0.05, 1.0),
+                design.radius.clamp(0.02, 0.9),
+                design.glow.clamp(0.0, 1.0),
+                0.0, 0.0,
+                design.accent[0] as f32 / 255.0,
+                design.accent[1] as f32 / 255.0,
+                design.accent[2] as f32 / 255.0,
+                1.0,
+                0.055, 0.070, 0.105, 1.0,
+            ],
+            target_format,
+        }
+    }
+}
+
+impl egui_wgpu::CallbackTrait for GlassShaderCallback {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _screen_descriptor: &egui_wgpu::ScreenDescriptor,
+        _egui_encoder: &mut wgpu::CommandEncoder,
+        callback_resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        if callback_resources.get::<GlassRenderResources>().is_none() {
+            callback_resources.insert(create_glass_render_resources(device, self.target_format));
+        }
+        if let Some(resources) = callback_resources.get::<GlassRenderResources>() {
+            let mut bytes = Vec::with_capacity(64);
+            for value in self.params {
+                bytes.extend_from_slice(&value.to_ne_bytes());
+            }
+            queue.write_buffer(&resources.uniform_buffer, 0, &bytes);
+        }
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        callback_resources: &egui_wgpu::CallbackResources,
+    ) {
+        if let Some(resources) = callback_resources.get::<GlassRenderResources>() {
+            render_pass.set_pipeline(&resources.pipeline);
+            render_pass.set_bind_group(0, &resources.bind_group, &[]);
+            render_pass.draw(0..6, 0..1);
+        }
+    }
+}
+
+fn add_island_glass_shader(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    size: Vec2,
+    design: &DesignSettings,
+    time: f32,
+    target_format: Option<wgpu::TextureFormat>,
+    corner: u8,
+    accent: Color32,
+) {
+    if let Some(target_format) = target_format {
+        painter.add(egui_wgpu::Callback::new_paint_callback(
+            rect,
+            GlassShaderCallback::new(size, design, time, target_format),
+        ));
+    } else {
+        // Keep the existing egui glass rendering as a safe fallback if WGPU state
+        // is unavailable in a future renderer configuration.
+        paint_island_glass_body(painter, rect, corner, accent, design);
+    }
 }
 
 fn apply_island_glass_style(ui: &mut egui::Ui, accent: Color32) {
@@ -1273,6 +1437,7 @@ struct DynamicIslandApp {
     calendar_details: String,
     system_status: String,
     app_started_at: Instant,
+    glass_target_format: Option<wgpu::TextureFormat>,
     data_status: String,
     focus_total_secs: f64,
     focus_remaining_secs: f64,
@@ -1327,6 +1492,7 @@ impl DynamicIslandApp {
             calendar_details: String::new(),
             system_status: String::new(),
             app_started_at: Instant::now(),
+            glass_target_format: cc.wgpu_render_state.as_ref().map(|state| state.target_format),
             data_status: String::new(),
             focus_total_secs,
             focus_remaining_secs: focus_total_secs,
@@ -2046,6 +2212,8 @@ impl DynamicIslandApp {
         let island_tab_state = Arc::clone(&self.island_tab_state);
         let island_tabs = Arc::clone(&self.island_tabs);
         let island_design = Arc::new(Mutex::new(self.design.clone()));
+        let glass_target_format = self.glass_target_format;
+        let shader_time = self.app_started_at.elapsed().as_secs_f32();
         let calendar_events = self.data.calendar_events.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
@@ -2086,12 +2254,15 @@ impl DynamicIslandApp {
             let (pad_x, pad_y): (i8, i8) = if minimal { (10, 0) } else if compact { (14, 8) } else { (18, 12) };
             // The glass body is painted on the background layer before the panel so it never depends on
             // the content margins and always fills the whole (rounded-region) window.
-            paint_island_glass_body(
+            add_island_glass_shader(
                 &island_ctx.layer_painter(egui::LayerId::background()),
                 egui::Rect::from_min_size(Pos2::ZERO, size),
+                size,
+                &glass_design,
+                shader_time,
+                glass_target_format,
                 corner,
                 accent,
-                &glass_design,
             );
 
             egui::CentralPanel::default()
