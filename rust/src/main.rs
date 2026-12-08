@@ -228,14 +228,12 @@ fn island_icon_button(ui: &mut egui::Ui, icon: IslandIcon, tooltip: &str) -> boo
 #[cfg(windows)]
 fn apply_island_window_region(height_points: f32, pixels_per_point: f32) {
     use std::ffi::c_void;
-    use std::sync::atomic::AtomicI32;
+    use std::sync::atomic::{AtomicI32, AtomicUsize};
     static LAST_REGION_HEIGHT: AtomicI32 = AtomicI32::new(0);
+    static LAST_WINDOW_HANDLE: AtomicUsize = AtomicUsize::new(0);
 
     let width = (480.0 * pixels_per_point).round().max(1.0) as i32;
     let height = (height_points * pixels_per_point).round().clamp(1.0, 144.0 * pixels_per_point) as i32;
-    if LAST_REGION_HEIGHT.load(Ordering::Relaxed) == height {
-        return;
-    }
     let title: Vec<u16> = "Dynamic Island RU · Остров".encode_utf16().chain(std::iter::once(0)).collect();
 
     #[link(name = "user32")]
@@ -252,12 +250,19 @@ fn apply_island_window_region(height_points: f32, pixels_per_point: f32) {
     unsafe {
         let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
         if hwnd.is_null() { return; }
+        let hwnd_key = hwnd as usize;
+        if LAST_WINDOW_HANDLE.load(Ordering::Relaxed) == hwnd_key
+            && LAST_REGION_HEIGHT.load(Ordering::Relaxed) == height
+        {
+            return;
+        }
         let corner = height.max(2);
         let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner);
         if region.is_null() { return; }
         if SetWindowRgn(hwnd, region, 1) != 0 {
             // Windows owns the region after a successful SetWindowRgn call.
             LAST_REGION_HEIGHT.store(height, Ordering::Relaxed);
+            LAST_WINDOW_HANDLE.store(hwnd_key, Ordering::Relaxed);
         } else {
             let _ = DeleteObject(region);
         }
