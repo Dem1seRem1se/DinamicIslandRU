@@ -2,7 +2,7 @@
 
 ## Island modes and built-in tabs
 
-The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×420; the expanded compact mode is 460×164. The full and expanded compact panels share a configurable built-in tab bar: Overview, Notes, Calendar, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
+The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×420; the expanded compact mode is 460×220. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. The expanded compact panel (460×220) and full panel (660×420) share a configurable built-in tab bar: Overview, Notes, Calendar, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
 
 # Dynamic Island RU — Rust / WGPU prototype
 
