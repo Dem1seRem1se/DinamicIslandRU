@@ -1647,7 +1647,7 @@ impl DynamicIslandApp {
                                             }
                                             ui.vertical(|ui| {
                                                 ui.label(egui::RichText::new(if media.has_session { media.title.as_str() } else { "Музыка не играет" })
-                                                    .size(12.0).strong().color(Color32::WHITE).truncate(true));
+                                                    .size(12.0).strong().color(Color32::WHITE));
                                                 ui.label(egui::RichText::new(if media.has_session { media.artist.as_str() } else { "Ожидание воспроизведения" })
                                                     .size(10.0).color(Color32::from_white_alpha(205)));
                                             });
