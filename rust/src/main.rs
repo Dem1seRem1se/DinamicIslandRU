@@ -395,6 +395,23 @@ fn glass_card(
     ui.painter().set(slot, egui::Shape::Vec(shapes));
 }
 
+
+/// Shared page heading used by the workspace sections.
+fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, accent: Color32) {
+    ui.vertical(|ui| {
+        ui.label(egui::RichText::new(eyebrow.to_uppercase()).size(10.0).strong().color(accent));
+        ui.label(egui::RichText::new(title).size(27.0).strong().color(Color32::WHITE));
+        ui.label(egui::RichText::new(subtitle).size(12.0).color(Color32::from_rgb(158, 170, 188)));
+    });
+    ui.add_space(16.0);
+}
+
+/// Content panel that shares the same translucent surface, rim and highlight as the island.
+fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let width = ui.available_width().max(1.0);
+    glass_card(ui, accent, 18, pad, width, 0.0, add_contents);
+}
+
 fn glass_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, size: f32) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let hovered = response.hovered();
@@ -1456,22 +1473,20 @@ impl DynamicIslandApp {
             .size(10.0).color(Color32::from_rgb(119, 121, 129)));
     }
     fn show_tasks(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Задачи");
-        ui.label(
-            egui::RichText::new("Личный список дел · данные сохраняются на этом компьютере")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(14.0);
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ПЛАНИРОВАНИЕ", "Задачи", "Личный список дел · данные сохраняются на этом компьютере", accent);
 
         let mut add_requested = false;
-        ui.horizontal(|ui| {
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.task_input)
-                    .hint_text("Новая задача…")
-                    .desired_width(440.0),
-            );
-            add_requested = ui.button("Добавить").clicked()
-                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+        glass_panel(ui, accent, 14, |ui| {
+            ui.horizontal(|ui| {
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.task_input)
+                        .hint_text("Новая задача…")
+                        .desired_width(ui.available_width().max(180.0) - 100.0),
+                );
+                add_requested = ui.button("Добавить").clicked()
+                    || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            });
         });
 
         if add_requested {
@@ -1499,7 +1514,7 @@ impl DynamicIslandApp {
                 ui.label("Пока задач нет. Добавьте первую задачу выше.");
             }
             for (index, task) in self.data.tasks.iter_mut().enumerate() {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                glass_panel(ui, accent, 10, |ui| {
                     ui.horizontal(|ui| {
                         if ui.checkbox(&mut task.completed, "").changed() {
                             changed = true;
@@ -1541,25 +1556,23 @@ impl DynamicIslandApp {
     }
 
     fn show_notes(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Заметки");
-        ui.label(
-            egui::RichText::new("Блокнот приложения · сохранение выполняется по кнопке")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(14.0);
-        ui.add(
-            egui::TextEdit::multiline(&mut self.data.notes)
-                .desired_width(f32::INFINITY)
-                .desired_rows(20)
-                .hint_text("Запишите здесь важную информацию…"),
-        );
-        ui.add_space(10.0);
-        if ui.button("Сохранить заметки").clicked() {
-            self.data_status = match save_app_data(&self.data) {
-                Ok(()) => "Заметки сохранены".to_owned(),
-                Err(error) => format!("Не удалось сохранить заметки: {error}"),
-            };
-        }
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ЗАПИСИ", "Заметки", "Блокнот приложения · сохранение выполняется по кнопке", accent);
+        glass_panel(ui, accent, 16, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.data.notes)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(20)
+                    .hint_text("Запишите здесь важную информацию…"),
+            );
+            ui.add_space(10.0);
+            if ui.button("Сохранить заметки").clicked() {
+                self.data_status = match save_app_data(&self.data) {
+                    Ok(()) => "Заметки сохранены".to_owned(),
+                    Err(error) => format!("Не удалось сохранить заметки: {error}"),
+                };
+            }
+        });
         if !self.data_status.is_empty() {
             ui.add_space(8.0);
             ui.label(
@@ -1571,14 +1584,10 @@ impl DynamicIslandApp {
     }
 
     fn show_focus(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Фокус");
-        ui.label(
-            egui::RichText::new("Таймер концентрации · время отсчитывается независимо от открытого раздела")
-                .color(Color32::from_rgb(145, 162, 186)),
-        );
-        ui.add_space(18.0);
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "КОНЦЕНТРАЦИЯ", "Фокус", "Таймер продолжает отсчёт независимо от открытого раздела", accent);
 
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        glass_panel(ui, accent, 18, |ui| {
             ui.set_min_width(480.0);
             ui.vertical_centered(|ui| {
                 ui.add_space(12.0);
@@ -1691,6 +1700,7 @@ impl DynamicIslandApp {
     }
 
     fn show_music(&mut self, ui: &mut egui::Ui) {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
         if self.media_selection_pending && media.selected_session_index == self.selected_media_index { self.media_selection_pending = false; }
         if media.sessions.is_empty() { self.selected_media_index = 0; self.media_selection_pending = false; }
@@ -1698,13 +1708,10 @@ impl DynamicIslandApp {
         else if !self.media_selection_pending { self.selected_media_index = media.selected_session_index; }
         let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
 
-        ui.label(egui::RichText::new("МУЗЫКА").size(10.0).strong().color(Color32::from_rgb(10, 132, 255)));
-        ui.label(egui::RichText::new("Сейчас играет").size(28.0).strong().color(Color32::WHITE));
-        ui.label(egui::RichText::new("Управление воспроизведением на этом устройстве").size(13.0).color(Color32::from_rgb(158, 160, 168)));
-        ui.add_space(20.0);
+        page_header(ui, "МЕДИА", "Музыка", "Управление воспроизведением на этом устройстве", accent);
 
         if media.sessions.len() > 1 {
-            egui::Frame::default().fill(Color32::from_rgb(37, 39, 44)).corner_radius(CornerRadius::same(12)).inner_margin(12.0).show(ui, |ui| {
+            glass_panel(ui, accent, 12, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(Color32::from_rgb(145, 147, 155)));
                     let mut selected_index = self.selected_media_index;
@@ -1726,10 +1733,7 @@ impl DynamicIslandApp {
             ui.add_space(12.0);
         }
 
-        egui::Frame::default().fill(Color32::from_rgb(37, 39, 44))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(62, 64, 71)))
-            .corner_radius(CornerRadius::same(22)).inner_margin(egui::Margin::same(24))
-            .show(ui, |ui| {
+        glass_panel(ui, accent, 22, |ui| {
                 ui.vertical_centered(|ui| {
                     if let Some(texture) = &self.media_artwork_texture {
                         ui.add(egui::Image::new((texture.id(), Vec2::splat(148.0))).corner_radius(18.0));
@@ -1778,10 +1782,9 @@ impl DynamicIslandApp {
             .size(10.0).color(Color32::from_rgb(125, 127, 135)));
     }
     fn show_calendar(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Календарь");
-        ui.label("Локальный календарь событий. Записи хранятся на этом компьютере.");
-        ui.add_space(12.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ПЛАНИРОВАНИЕ", "Календарь", "Локальные события · записи хранятся на этом компьютере", accent);
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Выбранная дата");
             ui.horizontal(|ui| {
                 ui.label("Дата (ГГГГ-ММ-ДД)");
@@ -1795,7 +1798,7 @@ impl DynamicIslandApp {
             }
         });
         ui.add_space(10.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        glass_panel(ui, accent, 14, |ui| {
             ui.heading("Новое событие");
             ui.horizontal(|ui| {
                 ui.label("Время");
@@ -1830,7 +1833,7 @@ impl DynamicIslandApp {
             for (index, event) in self.data.calendar_events.iter().enumerate() {
                 if event.date != self.calendar_date { continue; }
                 found = true;
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                glass_panel(ui, accent, 10, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(&event.time).strong().color(Color32::from_rgb(120, 185, 255)));
                         ui.vertical(|ui| {
