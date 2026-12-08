@@ -1545,11 +1545,11 @@ impl DynamicIslandApp {
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
         let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let initial_position = saved_position.map(Pos2::from)
-            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 920.0) * 0.5).max(0.0), 0.0));
+            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 780.0) * 0.5).max(0.0), 0.0));
         let builder = ViewportBuilder::default()
             .with_title("Dynamic Island RU · Остров")
             .with_position(initial_position)
-            .with_inner_size([920.0, 390.0])
+            .with_inner_size([780.0, 300.0])
             .with_min_inner_size([190.0, 56.0])
             .with_resizable(false)
             .with_decorations(false)
@@ -1565,7 +1565,7 @@ impl DynamicIslandApp {
             }
 
             let size = island_ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                .unwrap_or(Vec2::new(920.0, 390.0));
+                .unwrap_or(Vec2::new(780.0, 300.0));
             let minimal = size.x < 400.0;
             let compact = !minimal && size.x < 760.0;
             let mut return_to_app = false;
@@ -1607,7 +1607,7 @@ impl DynamicIslandApp {
                                 ui.label(egui::RichText::new("♫").size(14.0).color(Color32::from_rgb(180, 205, 235)));
                             }
                             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("···").on_hover_text("Развернуть панель").clicked() { resize_to = Some(Vec2::new(600.0, 126.0)); }
+                                if ui.button("···").on_hover_text("Развернуть панель").clicked() { resize_to = Some(Vec2::new(540.0, 112.0)); }
                             });
                         });
                     } else if compact {
@@ -1619,7 +1619,7 @@ impl DynamicIslandApp {
                                 ui.label(egui::RichText::new(Local::now().format("%a %d %b").to_string().to_uppercase())
                                     .size(10.0).strong().color(Color32::from_rgb(185, 192, 204)));
                                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(920.0, 390.0)); }
+                                    if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(780.0, 300.0)); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
                                 });
@@ -1629,7 +1629,7 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(137, 66, 31))
                                     .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(142.0);
+                                        ui.set_min_width(118.0);
                                         ui.label(egui::RichText::new("ЗАДАЧА").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(task.map(|t| t.title.as_str()).unwrap_or("Нет активных задач"))
@@ -1638,7 +1638,7 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(24, 86, 137))
                                     .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(245.0);
+                                        ui.set_min_width(220.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
                                                 ui.add(egui::Image::new((texture.id(), Vec2::splat(42.0))).corner_radius(CornerRadius::same(9)));
@@ -1661,7 +1661,7 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(76, 52, 133))
                                     .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
-                                        ui.set_min_width(100.0);
+                                        ui.set_min_width(86.0);
                                         ui.label(egui::RichText::new("ФОКУС").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
                                             .size(19.0).strong().monospace().color(Color32::WHITE));
@@ -1699,18 +1699,18 @@ impl DynamicIslandApp {
                             ui.add_space(10.0);
                             let available = ui.available_width();
                             let gap = 5.0;
-                            let left_width = (available * 0.205).clamp(165.0, 190.0);
+                            let left_width = 130.0;
                             let right_width = left_width;
-                            let center_width = (available - left_width - right_width - gap * 2.0).max(420.0);
+                            let center_width = (available - left_width - right_width - gap * 2.0).max(340.0);
 
                             ui.horizontal(|ui| {
                                 egui::Frame::default().fill(Color32::from_rgb(145, 69, 31))
                                     .corner_radius(CornerRadius { nw: 22, ne: 0, sw: 22, se: 0 })
                                     .inner_margin(egui::Margin::symmetric(22, 20))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(left_width, 255.0));
+                                        ui.set_min_size(Vec2::new(left_width, 190.0));
                                         ui.label(egui::RichText::new("ЗАДАЧИ").size(11.0).strong().color(Color32::from_white_alpha(210)));
-                                        ui.add_space(65.0);
+                                        ui.add_space(28.0);
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(if task.is_some() { "В работе" } else { "Свободно" })
                                             .size(26.0).strong().color(Color32::WHITE));
@@ -1725,26 +1725,26 @@ impl DynamicIslandApp {
                                 egui::Frame::default().fill(Color32::from_rgb(22, 83, 135))
                                     .corner_radius(CornerRadius::same(0)).inner_margin(egui::Margin::symmetric(24, 20))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(center_width, 255.0));
+                                        ui.set_min_size(Vec2::new(center_width, 190.0));
                                         ui.label(egui::RichText::new("СЕЙЧАС ИГРАЕТ").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(18.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(145.0))).corner_radius(CornerRadius::same(18)));
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(112.0))).corner_radius(CornerRadius::same(18)));
                                             } else {
                                                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(145.0), Sense::hover());
                                                 ui.painter().rect_filled(rect, 18.0, Color32::from_rgb(30, 94, 143));
                                                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "♫",
-                                                    egui::FontId::proportional(56.0), Color32::from_white_alpha(210));
+                                                    egui::FontId::proportional(44.0), Color32::from_white_alpha(210));
                                             }
                                             ui.add_space(18.0);
                                             ui.vertical(|ui| {
                                                 ui.add_space(24.0);
                                                 ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() { media.title.as_str() }
-                                                    else { "Нет активного воспроизведения" }).size(23.0).strong().color(Color32::WHITE));
+                                                    else { "Нет активного воспроизведения" }).size(18.0).strong().color(Color32::WHITE));
                                                 ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() { media.artist.as_str() }
                                                     else if media.has_session { media.source_app.as_str() } else { "Запустите музыку в любом приложении" })
-                                                    .size(16.0).color(Color32::from_white_alpha(220)));
+                                                    .size(13.0).color(Color32::from_white_alpha(220)));
                                                 ui.add_space(20.0);
                                                 if media.has_session {
                                                     ui.horizontal(|ui| {
@@ -1778,11 +1778,11 @@ impl DynamicIslandApp {
                                     .corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 })
                                     .inner_margin(egui::Margin::symmetric(22, 20))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(right_width, 255.0));
+                                        ui.set_min_size(Vec2::new(right_width, 190.0));
                                         ui.label(egui::RichText::new("ФОКУС").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(65.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
-                                            .size(31.0).strong().monospace().color(Color32::WHITE));
+                                            .size(26.0).strong().monospace().color(Color32::WHITE));
                                         ui.label(egui::RichText::new(if focus_running { "Сессия выполняется" } else { "Готов к работе" })
                                             .size(14.0).color(Color32::from_white_alpha(225)));
                                         ui.add_space(12.0);
@@ -1794,31 +1794,34 @@ impl DynamicIslandApp {
                                     });
                             });
 
-                            ui.add_space(12.0);
+                            ui.add_space(7.0);
                             egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
                                 .corner_radius(CornerRadius { nw: 0, ne: 0, sw: 24, se: 24 })
-                                .inner_margin(egui::Margin::symmetric(28, 12))
+                                .inner_margin(egui::Margin::symmetric(18, 8))
                                 .show(ui, |ui| {
                                     ui.set_min_width(available - 4.0);
                                     ui.horizontal(|ui| {
-                                        ui.label(egui::RichText::new("+").size(23.0).color(Color32::from_rgb(174, 181, 193)));
-                                        ui.add_space(24.0);
-                                        for (glyph, name) in [
-                                            ("⌂", "Главная"), ("✳", "Задачи"), ("♫", "Музыка"), ("◷", "Фокус"),
-                                            ("☾", "Календарь"), ("▤", "Заметки"), ("⌘", "Система"), ("⚙", "Настройки"),
-                                        ] {
-                                            let selected = name == "Главная";
-                                            let button = egui::Button::new(egui::RichText::new(glyph).size(17.0)
-                                                .color(if selected { Color32::WHITE } else { Color32::from_rgb(185, 190, 201) }))
-                                                .fill(if selected { Color32::from_rgb(75, 82, 94) } else { Color32::TRANSPARENT })
-                                                .stroke(Stroke::NONE).corner_radius(18.0);
-                                            let _ = ui.add_sized([48.0, 38.0], button).on_hover_text(name);
-                                        }
-                                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if ui.button("↩").on_hover_text("Вернуться в приложение").clicked() {
-                                                is_open.store(false, Ordering::SeqCst);
-                                                return_to_app = true;
+                                        ui.horizontal(|ui| {
+                                            let completed = tasks.iter().filter(|task| task.completed).count();
+                                            ui.label(egui::RichText::new(format!("ЗАДАЧИ  {completed}/{}", tasks.len()))
+                                                .size(10.0).strong().color(Color32::from_rgb(180, 188, 202)));
+                                            ui.add_space(18.0);
+                                            if media.has_session {
+                                                ui.label(egui::RichText::new(format!("♫  {}", media.title))
+                                                    .size(10.0).color(Color32::from_rgb(190, 207, 229)));
+                                            } else {
+                                                ui.label(egui::RichText::new("♫  Нет воспроизведения")
+                                                    .size(10.0).color(Color32::from_rgb(130, 140, 155)));
                                             }
+                                            ui.add_space(18.0);
+                                            ui.label(egui::RichText::new(if focus_running { "ФОКУС · АКТИВЕН" } else { "ФОКУС · ГОТОВ" })
+                                                .size(10.0).color(Color32::from_rgb(190, 177, 225)));
+                                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui.small_button("↩").on_hover_text("Вернуться в приложение").clicked() {
+                                                    is_open.store(false, Ordering::SeqCst);
+                                                    return_to_app = true;
+                                                }
+                                            });
                                         });
                                     });
                                 });
