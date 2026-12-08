@@ -6,6 +6,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use std::path::PathBuf;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::thread;
 use serde::{Deserialize, Serialize};
@@ -158,6 +159,114 @@ enum MediaCommand {
     Next,
 }
 
+
+#[derive(Clone, Copy)]
+enum IslandIcon {
+    Return,
+    Previous,
+    Play,
+    Pause,
+    Next,
+    Waveform,
+}
+
+fn island_icon_button(ui: &mut egui::Ui, icon: IslandIcon, tooltip: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    let painter = ui.painter();
+    let foreground = if response.hovered() {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(205, 216, 232)
+    };
+    let background = if response.hovered() {
+        Color32::from_rgba_unmultiplied(77, 156, 255, 62)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+    };
+    painter.circle_filled(rect.center(), 14.0, background);
+    let center = rect.center();
+    let stroke = Stroke::new(1.8, foreground);
+    match icon {
+        IslandIcon::Return => {
+            painter.line_segment([Pos2::new(center.x + 6.0, center.y), Pos2::new(center.x - 5.0, center.y)], stroke);
+            painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y - 5.0)], stroke);
+            painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y + 5.0)], stroke);
+        }
+        IslandIcon::Previous => {
+            painter.line_segment([Pos2::new(center.x - 8.0, center.y - 6.0), Pos2::new(center.x - 8.0, center.y + 6.0)], stroke);
+            painter.add(egui::Shape::convex_polygon(
+                vec![Pos2::new(center.x + 6.0, center.y - 7.0), Pos2::new(center.x - 3.0, center.y), Pos2::new(center.x + 6.0, center.y + 7.0)],
+                foreground, Stroke::NONE,
+            ));
+        }
+        IslandIcon::Play => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![Pos2::new(center.x - 4.0, center.y - 7.0), Pos2::new(center.x + 7.0, center.y), Pos2::new(center.x - 4.0, center.y + 7.0)],
+                foreground, Stroke::NONE,
+            ));
+        }
+        IslandIcon::Pause => {
+            painter.rect_filled(egui::Rect::from_center_size(Pos2::new(center.x - 3.0, center.y), Vec2::new(3.0, 13.0)), 1.0, foreground);
+            painter.rect_filled(egui::Rect::from_center_size(Pos2::new(center.x + 3.0, center.y), Vec2::new(3.0, 13.0)), 1.0, foreground);
+        }
+        IslandIcon::Next => {
+            painter.line_segment([Pos2::new(center.x + 8.0, center.y - 6.0), Pos2::new(center.x + 8.0, center.y + 6.0)], stroke);
+            painter.add(egui::Shape::convex_polygon(
+                vec![Pos2::new(center.x - 6.0, center.y - 7.0), Pos2::new(center.x + 3.0, center.y), Pos2::new(center.x - 6.0, center.y + 7.0)],
+                foreground, Stroke::NONE,
+            ));
+        }
+        IslandIcon::Waveform => {
+            for (offset, height) in [(-6.0, 7.0), (-2.0, 13.0), (2.0, 9.0), (6.0, 5.0)] {
+                painter.line_segment([Pos2::new(center.x + offset, center.y - height * 0.5), Pos2::new(center.x + offset, center.y + height * 0.5)], Stroke::new(2.0, foreground));
+            }
+        }
+    }
+    response.on_hover_text(tooltip).clicked()
+}
+
+#[cfg(windows)]
+fn apply_island_window_region(height_points: f32, pixels_per_point: f32) {
+    use std::ffi::c_void;
+    use std::sync::atomic::AtomicI32;
+    static LAST_REGION_HEIGHT: AtomicI32 = AtomicI32::new(0);
+
+    let width = (480.0 * pixels_per_point).round().max(1.0) as i32;
+    let height = (height_points * pixels_per_point).round().clamp(1.0, 144.0 * pixels_per_point) as i32;
+    if LAST_REGION_HEIGHT.load(Ordering::Relaxed) == height {
+        return;
+    }
+    let title: Vec<u16> = "Dynamic Island RU · Остров".encode_utf16().chain(std::iter::once(0)).collect();
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> *mut c_void;
+        fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+    }
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateRoundRectRgn(left: i32, top: i32, right: i32, bottom: i32, ellipse_width: i32, ellipse_height: i32) -> *mut c_void;
+        fn DeleteObject(object: *mut c_void) -> i32;
+    }
+
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if hwnd.is_null() { return; }
+        let corner = height.max(2);
+        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner);
+        if region.is_null() { return; }
+        if SetWindowRgn(hwnd, region, 1) != 0 {
+            // Windows owns the region after a successful SetWindowRgn call.
+            LAST_REGION_HEIGHT.store(height, Ordering::Relaxed);
+        } else {
+            let _ = DeleteObject(region);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_island_window_region(_height_points: f32, _pixels_per_point: f32) {}
+
 fn format_media_time(seconds: u64) -> String {
     let minutes = seconds / 60;
     let remaining_seconds = seconds % 60;
@@ -210,6 +319,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             const TICKS_PER_SECOND: i64 = 10_000_000;
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
             let mut selected_session_index: Option<usize> = None;
+            // Some media providers keep TimelineProperties.Position static while playing.
+            // Track the last raw sample and extrapolate monotonically between polls.
+            let mut timeline_samples: HashMap<String, (u64, u64, Instant)> = HashMap::new();
 
             loop {
                 if manager.is_none() {
@@ -304,6 +416,21 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 (info.position_secs, info.duration_secs) =
                                     normalize_media_timeline(start, end, position);
                             }
+                            let sample_key = format!("{}|{}|{}", info.source_app, info.title, info.artist);
+                            let sampled_at = Instant::now();
+                            let raw_position = info.position_secs;
+                            if info.is_playing {
+                                if let Some((previous_raw, previous_display, previous_at)) = timeline_samples.get(&sample_key) {
+                                    if raw_position == *previous_raw {
+                                        info.position_secs = previous_display
+                                            .saturating_add(sampled_at.duration_since(*previous_at).as_secs());
+                                    }
+                                }
+                            }
+                            if info.duration_secs > 0 {
+                                info.position_secs = info.position_secs.min(info.duration_secs);
+                            }
+                            timeline_samples.insert(sample_key, (raw_position, info.position_secs, sampled_at));
                             session_handles.push(session);
                             session_infos.push(info);
                         }
@@ -1339,7 +1466,6 @@ impl DynamicIslandApp {
             .with_min_inner_size([480.0, 144.0])
             .with_resizable(false)
             .with_decorations(false)
-            .with_transparent(true)
             .with_always_on_top();
 
         ctx.show_viewport_deferred(viewport_id, builder, move |island_ctx, _class| {
@@ -1363,10 +1489,10 @@ impl DynamicIslandApp {
                     let viewport_rect = ui.available_rect_before_wrap();
                     let hovered = ui.rect_contains_pointer(viewport_rect);
                     let expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
-                    let glass_rect = egui::Rect::from_min_size(
-                        Pos2::new(viewport_rect.center().x - 232.0, viewport_rect.top() + 6.0),
-                        Vec2::new(464.0, 76.0 + 54.0 * expanded),
-                    );
+                    let visible_height = 78.0 + 54.0 * expanded;
+                    let pixels_per_point = island_ui_ctx.input(|input| input.viewport().native_pixels_per_point).unwrap_or(1.0);
+                    apply_island_window_region(visible_height, pixels_per_point);
+                    let glass_rect = viewport_rect;
                     let drag_response = ui.interact(glass_rect, egui::Id::new("island-drag-surface"), Sense::click_and_drag());
                     if drag_response.drag_started() {
                         island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag);
@@ -1383,14 +1509,16 @@ impl DynamicIslandApp {
                     let radius = (design.radius * 100.0).clamp(8.0, 48.0) as u8;
                     // Draw one clean capsule. Extra glow layers and nested outlines
                     // produced dark corner artifacts in the transparent WGPU viewport.
+                    // The native window itself is clipped to this rounded region,
+                    // so there is no rectangular transparent/black silhouette around it.
                     painter.rect_filled(
                         glass_rect,
-                        CornerRadius::same(radius),
-                        Color32::from_rgba_unmultiplied(10, 14, 22, (design.opacity * 255.0).clamp(0.0, 255.0) as u8),
+                        CornerRadius::same(radius.max(38)),
+                        Color32::from_rgb(10, 14, 22),
                     );
                     painter.line_segment(
-                        [Pos2::new(glass_rect.left() + 36.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 36.0, glass_rect.top() + 1.0)],
-                        Stroke::new(1.0, Color32::from_white_alpha(42)),
+                        [Pos2::new(glass_rect.left() + 38.0, glass_rect.top() + 1.0), Pos2::new(glass_rect.right() - 38.0, glass_rect.top() + 1.0)],
+                        Stroke::new(1.0, Color32::from_white_alpha(34)),
                     );
                     ui.with_layout(Layout::top_down(egui::Align::Center), |ui| {
                         ui.add_space(4.0);
@@ -1403,7 +1531,7 @@ impl DynamicIslandApp {
                                     if let Some(texture) = &artwork_texture {
                                         ui.add(egui::Image::new((texture.id(), Vec2::splat(48.0))).corner_radius(8.0));
                                     } else {
-                                        ui.label(egui::RichText::new("♫").size(20.0).color(accent));
+                                        let _ = island_icon_button(ui, IslandIcon::Waveform, "Музыка");
                                     }
                                     ui.vertical(|ui| {
                                         ui.label(
@@ -1425,9 +1553,7 @@ impl DynamicIslandApp {
                                         );
                                     });
                                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui.button(egui::RichText::new("↩").size(17.0).color(Color32::WHITE))
-                                            .on_hover_text("Вернуться в приложение").clicked()
-                                        {
+                                        if island_icon_button(ui, IslandIcon::Return, "Вернуться в приложение") {
                                             is_open.store(false, Ordering::SeqCst);
                                             return_to_app = true;
                                         }
@@ -1449,15 +1575,15 @@ impl DynamicIslandApp {
                                             format_media_time(media.position_secs),
                                             format_media_time(media.duration_secs)
                                         )).size(9.0).color(Color32::from_rgb(145, 160, 182)));
-                                        if ui.small_button("⏮").on_hover_text("Предыдущий трек").clicked() {
+                                        if island_icon_button(ui, IslandIcon::Previous, "Предыдущий трек") {
                                             let _ = media_commands.send(MediaCommand::Previous);
                                         }
-                                        if ui.small_button(if media.is_playing { "⏸" } else { "▶" })
-                                            .on_hover_text(if media.is_playing { "Пауза" } else { "Воспроизвести" }).clicked()
+                                        if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
+                                            if media.is_playing { "Пауза" } else { "Воспроизвести" })
                                         {
                                             let _ = media_commands.send(MediaCommand::TogglePlayPause);
                                         }
-                                        if ui.small_button("⏭").on_hover_text("Следующий трек").clicked() {
+                                        if island_icon_button(ui, IslandIcon::Next, "Следующий трек") {
                                             let _ = media_commands.send(MediaCommand::Next);
                                         }
                                     });
@@ -1476,8 +1602,10 @@ impl DynamicIslandApp {
                 island_ctx.send_viewport_cmd(ViewportCommand::Close);
             }
 
-            island_ctx.request_repaint_after(if media.has_session {
-                Duration::from_millis(500)
+            island_ctx.request_repaint_after(if expanded > 0.0 && expanded < 1.0 {
+                Duration::from_millis(16)
+            } else if media.has_session {
+                Duration::from_millis(250)
             } else {
                 Duration::from_secs(1)
             });
