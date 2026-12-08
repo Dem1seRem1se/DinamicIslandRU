@@ -1540,6 +1540,7 @@ impl DynamicIslandApp {
         let artwork_texture = self.media_artwork_texture.clone();
         let island_icons = self.island_icon_textures.clone();
         let tasks = self.data.tasks.clone();
+        let notes_preview = self.data.notes.clone();
         let focus_remaining = self.focus_remaining_secs;
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
@@ -1841,7 +1842,7 @@ impl DynamicIslandApp {
                                         match selected.as_str() {
                                             "Заметки" => {
                                                 ui.label(egui::RichText::new("Заметки").strong());
-                                                ui.label(egui::RichText::new("Откройте раздел «Заметки» в приложении, чтобы редактировать записи.").size(10.0).color(Color32::GRAY));
+                                                ui.label(egui::RichText::new(if notes_preview.trim().is_empty() { "Пока нет заметок".to_owned() } else { notes_preview.chars().take(180).collect::<String>() }).size(10.0).color(Color32::GRAY));
                                             }
                                             "Календарь" => {
                                                 ui.label(egui::RichText::new("Календарь").strong());
