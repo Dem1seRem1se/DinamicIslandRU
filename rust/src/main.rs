@@ -1738,7 +1738,9 @@ impl DynamicIslandApp {
                             });
                             ui.add_space(3.0);
                             let row_width = ui.available_width().max(1.0);
-                            let gap = 5.0;
+                            // egui columns already insert item_spacing between columns.
+                            // Account for that spacing instead of subtracting a smaller custom gap.
+                            let gap = ui.spacing().item_spacing.x;
                             let usable = (row_width - gap * 2.0).max(3.0);
                             let task_outer = usable / 3.0;
                             let music_outer = task_outer;
@@ -1749,8 +1751,7 @@ impl DynamicIslandApp {
                                     .corner_radius(CornerRadius::same(15))
                                     .inner_margin(egui::Margin::symmetric(7, 6))
                                     .show(&mut columns[0], |ui| {
-                                        ui.set_width(inner(task_outer));
-                                        ui.set_max_width(inner(task_outer));
+                                        ui.set_max_width(ui.available_width());
                                         ui.label(egui::RichText::new("ЗАДАЧА").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         let task = tasks.iter().find(|task| !task.completed);
                                         ui.label(egui::RichText::new(task.map(|t| t.title.as_str()).unwrap_or("Нет активных задач"))
@@ -1761,8 +1762,7 @@ impl DynamicIslandApp {
                                     .inner_margin(egui::Margin::symmetric(7, 6))
                                     .show(&mut columns[1], |ui| {
                                         let content_width = inner(music_outer);
-                                        ui.set_width(content_width);
-                                        ui.set_max_width(content_width);
+                                        ui.set_max_width(ui.available_width());
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
                                                 ui.add(egui::Image::new((texture.id(), Vec2::splat(32.0))).corner_radius(CornerRadius::same(8)));
@@ -1787,8 +1787,7 @@ impl DynamicIslandApp {
                                     .corner_radius(CornerRadius::same(15))
                                     .inner_margin(egui::Margin::symmetric(7, 6))
                                     .show(&mut columns[2], |ui| {
-                                        ui.set_width(inner(focus_outer));
-                                        ui.set_max_width(inner(focus_outer));
+                                        ui.set_max_width(ui.available_width());
                                         ui.label(egui::RichText::new("ФОКУС").size(9.0).strong().color(Color32::from_white_alpha(205)));
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
                                             .size(16.0).strong().monospace().color(Color32::WHITE));
