@@ -2777,11 +2777,13 @@ impl DynamicIslandApp {
                                                 if let Ok(mut command) = focus_command.lock() {
                                                     *command = Some(FocusCommand::Toggle);
                                                 }
+                                                root_ctx.request_repaint();
                                             }
                                             if ui.small_button("↺ Сброс").clicked() {
                                                 if let Ok(mut command) = focus_command.lock() {
                                                     *command = Some(FocusCommand::Reset);
                                                 }
+                                                root_ctx.request_repaint();
                                             }
                                         });
                                         glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 10.0, text_muted, false);
@@ -2830,6 +2832,36 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
+        if let Ok(mut pending) = self.focus_command.lock() {
+            if let Some(command) = pending.take() {
+                match command {
+                    FocusCommand::Toggle => {
+                        if self.focus_remaining_secs <= 0.0 {
+                            self.focus_remaining_secs = self.focus_total_secs;
+                        }
+                        self.focus_running = !self.focus_running;
+                    }
+                    FocusCommand::Reset => {
+                        self.focus_running = false;
+                        self.focus_remaining_secs = self.focus_total_secs;
+                    }
+                }
+                self.focus_last_tick = Instant::now();
+            }
+        }
+        let now = Instant::now();
+        if self.focus_running {
+            let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
+            self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
+            self.focus_last_tick = now;
+            if self.focus_remaining_secs <= 0.0 {
+                self.focus_running = false;
+                self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
+            }
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else {
+            self.focus_last_tick = now;
+        }
         if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
             if let Ok(mut status) = self.update_status.lock() {
                 *status = "Автоматически проверяю GitHub…".to_owned();
@@ -2853,36 +2885,8 @@ impl eframe::App for DynamicIslandApp {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         }
-        if let Ok(mut pending) = self.focus_command.lock() {
-            if let Some(command) = pending.take() {
-                match command {
-                    FocusCommand::Toggle => {
-                        if self.focus_remaining_secs <= 0.0 {
-                            self.focus_remaining_secs = self.focus_total_secs;
-                        }
-                        self.focus_running = !self.focus_running;
-                    }
-                    FocusCommand::Reset => {
-                        self.focus_running = false;
-                        self.focus_remaining_secs = self.focus_total_secs;
-                    }
-                }
-                self.focus_last_tick = Instant::now();
-            }
-        }
         let now = Instant::now();
         self.sync_media_artwork(&ctx);
-        if self.focus_running {
-            let elapsed = now.duration_since(self.focus_last_tick).as_secs_f64();
-            self.focus_remaining_secs = (self.focus_remaining_secs - elapsed).max(0.0);
-            self.focus_last_tick = now;
-            if self.focus_remaining_secs <= 0.0 {
-                self.focus_running = false;
-                self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
-            }
-        } else {
-            self.focus_last_tick = now;
-        }
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
