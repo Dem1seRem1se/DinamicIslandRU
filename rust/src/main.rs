@@ -1697,18 +1697,25 @@ impl DynamicIslandApp {
                             });
 
                             ui.add_space(10.0);
-                            let available = ui.available_width();
-                            let gap = 5.0;
-                            let left_width = 120.0;
+                            // Allocate the three cards from the actual inner width.
+                            // Widths below are content widths; frame margins are accounted for separately.
+                            let available = ui.available_width().max(1.0);
+                            let gap = 8.0;
+                            let side_outer = ((available - gap * 2.0) * 0.235).clamp(128.0, 170.0);
+                            let center_outer = (available - side_outer * 2.0 - gap * 2.0).max(220.0);
+                            let side_margin = 10.0;
+                            let center_margin = 12.0;
+                            let left_width = (side_outer - side_margin * 2.0).max(108.0);
                             let right_width = left_width;
-                            let center_width = (available - left_width - right_width - gap * 2.0 - 72.0).max(280.0);
+                            let center_width = (center_outer - center_margin * 2.0).max(196.0);
 
                             ui.horizontal(|ui| {
                                 egui::Frame::default().fill(Color32::from_rgb(145, 69, 31))
                                     .corner_radius(CornerRadius { nw: 22, ne: 0, sw: 22, se: 0 })
-                                    .inner_margin(egui::Margin::symmetric(12, 14))
+                                    .inner_margin(egui::Margin::symmetric(side_margin as i8, 12))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(left_width, 170.0));
+                                        ui.set_width(left_width);
+                                        ui.set_min_height(170.0);
                                         ui.label(egui::RichText::new("ЗАДАЧИ").size(11.0).strong().color(Color32::from_white_alpha(210)));
                                         ui.add_space(28.0);
                                         let task = tasks.iter().find(|task| !task.completed);
@@ -1723,25 +1730,27 @@ impl DynamicIslandApp {
                                     });
                                 ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(22, 83, 135))
-                                    .corner_radius(CornerRadius::same(0)).inner_margin(egui::Margin::symmetric(14, 14))
+                                    .corner_radius(CornerRadius::same(0)).inner_margin(egui::Margin::symmetric(center_margin as i8, 12))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(center_width, 170.0));
+                                        ui.set_width(center_width);
+                                        ui.set_min_height(170.0);
                                         ui.label(egui::RichText::new("СЕЙЧАС ИГРАЕТ").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(18.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(112.0))).corner_radius(CornerRadius::same(18)));
+                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(84.0))).corner_radius(CornerRadius::same(18)));
                                             } else {
                                                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(112.0), Sense::hover());
                                                 ui.painter().rect_filled(rect, 18.0, Color32::from_rgb(30, 94, 143));
                                                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "♫",
-                                                    egui::FontId::proportional(44.0), Color32::from_white_alpha(210));
+                                                    egui::FontId::proportional(34.0), Color32::from_white_alpha(210));
                                             }
-                                            ui.add_space(18.0);
+                                            ui.add_space(10.0);
                                             ui.vertical(|ui| {
+                                                ui.set_max_width((center_width - 110.0).max(90.0));
                                                 ui.add_space(24.0);
                                                 ui.label(egui::RichText::new(if media.has_session && !media.title.is_empty() { media.title.as_str() }
-                                                    else { "Нет активного воспроизведения" }).size(18.0).strong().color(Color32::WHITE));
+                                                    else { "Нет активного воспроизведения" }).size(15.0).strong().color(Color32::WHITE));
                                                 ui.label(egui::RichText::new(if media.has_session && !media.artist.is_empty() { media.artist.as_str() }
                                                     else if media.has_session { media.source_app.as_str() } else { "Запустите музыку в любом приложении" })
                                                     .size(13.0).color(Color32::from_white_alpha(220)));
@@ -1763,7 +1772,7 @@ impl DynamicIslandApp {
                                                             format_media_time(media.duration_secs))).size(11.0).monospace().color(Color32::from_white_alpha(210)));
                                                     });
                                                     let progress = if media.duration_secs > 0 { media.position_secs as f32 / media.duration_secs as f32 } else { 0.0 };
-                                                    let (bar, _) = ui.allocate_exact_size(Vec2::new((center_width - 270.0).max(180.0), 5.0), Sense::hover());
+                                                    let (bar, _) = ui.allocate_exact_size(Vec2::new((center_width - 110.0).max(90.0), 5.0), Sense::hover());
                                                     ui.painter().rect_filled(bar, 3.0, Color32::from_white_alpha(65));
                                                     ui.painter().rect_filled(egui::Rect::from_min_size(bar.min,
                                                         Vec2::new(bar.width() * progress.clamp(0.0, 1.0), 5.0)), 3.0, Color32::from_rgb(222, 239, 255));
@@ -1776,9 +1785,10 @@ impl DynamicIslandApp {
                                 ui.add_space(gap);
                                 egui::Frame::default().fill(Color32::from_rgb(76, 51, 137))
                                     .corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 22 })
-                                    .inner_margin(egui::Margin::symmetric(12, 14))
+                                    .inner_margin(egui::Margin::symmetric(side_margin as i8, 12))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(Vec2::new(right_width, 170.0));
+                                        ui.set_width(right_width);
+                                        ui.set_min_height(170.0);
                                         ui.label(egui::RichText::new("ФОКУС").size(11.0).strong().color(Color32::from_white_alpha(215)));
                                         ui.add_space(28.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil() as u64))
