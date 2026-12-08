@@ -251,8 +251,13 @@ fn paint_vertical_gradient(painter: &egui::Painter, rect: egui::Rect, top: Color
     let _ = painter.add(egui::Shape::mesh(mesh));
 }
 
+fn opacity_alpha(opacity: f32, base_alpha: u8) -> u8 {
+    (base_alpha as f32 * opacity.clamp(0.0, 1.0)).round() as u8
+}
+
 fn paint_island_glass_body(painter: &egui::Painter, rect: egui::Rect, corner: u8, accent: Color32, design: &DesignSettings) {
-    let alpha = (design.opacity.clamp(0.25, 1.0) * 255.0) as u8;
+    let opacity = design.opacity.clamp(0.0, 1.0);
+    let alpha = opacity_alpha(opacity, 255);
     paint_vertical_gradient(
         painter,
         rect,
@@ -261,7 +266,7 @@ fn paint_island_glass_body(painter: &egui::Painter, rect: egui::Rect, corner: u8
     );
 
     // Soft accent glow rising from the lower edge; strength follows the "glow" design setting.
-    let glow_alpha = (design.glow.clamp(0.0, 1.0) * 46.0) as u8;
+    let glow_alpha = opacity_alpha(opacity, (design.glow.clamp(0.0, 1.0) * 46.0).round() as u8);
     let glow_rect = egui::Rect::from_min_max(
         Pos2::new(rect.left(), rect.bottom() - rect.height() * 0.45),
         rect.max,
@@ -282,26 +287,26 @@ fn paint_island_glass_body(painter: &egui::Painter, rect: egui::Rect, corner: u8
     painter.rect_filled(
         sheen,
         CornerRadius { nw: sheen_radius, ne: sheen_radius, sw: 18, se: 18 },
-        Color32::from_white_alpha(15),
+        Color32::from_white_alpha(opacity_alpha(opacity, 15)),
     );
 
     // Rim light: bright outer edge, faint accent-tinted inner edge, specular line on top.
     painter.rect_stroke(
         rect.shrink(0.5),
         CornerRadius::same(corner),
-        Stroke::new(1.0, Color32::from_white_alpha(70)),
+        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 70))),
         StrokeKind::Inside,
     );
     painter.rect_stroke(
         rect.shrink(2.5),
         CornerRadius::same(corner.saturating_sub(2)),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34)),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 34))),
         StrokeKind::Inside,
     );
     let inset = corner as f32 * 0.9;
     painter.line_segment(
         [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
-        Stroke::new(1.0, Color32::from_white_alpha(120)),
+        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 120))),
     );
 }
 
@@ -1909,7 +1914,12 @@ impl DynamicIslandApp {
                         .size(11.0).color(Color32::from_rgb(158, 160, 168)));
                 });
                 ui.add_space(6.0);
-                ui.add(egui::Slider::new(&mut self.design.opacity, 0.25..=1.0).text("Непрозрачность острова").step_by(0.01));
+                ui.add(egui::Slider::new(&mut self.design.opacity, 0.05..=1.0)
+                    .text("Непрозрачность фона острова")
+                    .step_by(0.01)
+                    .show_value(true));
+                ui.label(egui::RichText::new(format!("Прозрачность фона: {:.0}%", (1.0 - self.design.opacity.clamp(0.05, 1.0)) * 100.0))
+                    .size(11.0).color(Color32::from_rgb(158, 160, 168)));
                 ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
                 ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
                 ui.add_space(8.0);
@@ -2049,6 +2059,7 @@ impl DynamicIslandApp {
             .with_min_inner_size([190.0, 48.0])
             .with_resizable(false)
             .with_decorations(false)
+            .with_transparent(true)
             .with_always_on_top();
 
         ctx.show_viewport_deferred(viewport_id, builder, move |island_ctx, _class| {
@@ -2525,32 +2536,33 @@ fn island_preview(ui: &mut egui::Ui, design: &DesignSettings, clock: &str, title
 
     for layer in (1..=4).rev() {
         let spread = layer as f32 * 2.0;
-        let alpha = (design.glow * 17.0 / layer as f32).clamp(0.0, 26.0) as u8;
+        let alpha = opacity_alpha(design.opacity, (design.glow * 17.0 / layer as f32).clamp(0.0, 26.0) as u8);
         painter.rect_filled(
             rect.expand(spread),
             CornerRadius::same(radius.saturating_add(spread as u8)),
             Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha),
         );
     }
+    let opacity = design.opacity.clamp(0.0, 1.0);
     painter.rect_filled(
         rect,
         CornerRadius::same(radius),
-        Color32::from_rgba_unmultiplied(5, 8, 14, (design.opacity * 250.0) as u8),
+        Color32::from_rgba_unmultiplied(5, 8, 14, opacity_alpha(opacity, 250)),
     );
     painter.rect_filled(
         rect.shrink(2.0),
         CornerRadius::same(radius.saturating_sub(2)),
-        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 16),
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 16)),
     );
     painter.rect_stroke(
         rect,
         CornerRadius::same(radius),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 155)),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 155))),
         StrokeKind::Inside,
     );
     painter.line_segment(
         [Pos2::new(rect.left() + 38.0, rect.top() + 1.0), Pos2::new(rect.right() - 38.0, rect.top() + 1.0)],
-        Stroke::new(1.0, Color32::from_white_alpha(95)),
+        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 95))),
     );
     painter.circle_filled(
         Pos2::new(rect.left() + 30.0, rect.center().y),
@@ -2631,6 +2643,15 @@ mod app_data_tests {
         assert!(restored.notes.is_empty());
         assert_eq!(restored.focus_duration_minutes, 25);
         assert!(restored.calendar_events.is_empty());
+    }
+
+    #[test]
+    fn opacity_alpha_scales_every_glass_layer() {
+        assert_eq!(opacity_alpha(1.0, 200), 200);
+        assert_eq!(opacity_alpha(0.5, 200), 100);
+        assert_eq!(opacity_alpha(0.05, 200), 10);
+        assert_eq!(opacity_alpha(0.0, 200), 0);
+        assert_eq!(opacity_alpha(2.0, 200), 200);
     }
 
     #[test]
