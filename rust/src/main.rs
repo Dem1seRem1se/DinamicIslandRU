@@ -2239,7 +2239,7 @@ impl DynamicIslandApp {
                 });
                 if enabled {
                     self.design.hidden_island_widgets.retain(|name| name != &widget);
-                    if !self.design.island_widgets.iter().any(|name| name == widget) {
+                    if !self.design.island_widgets.iter().any(|name| name == &widget) {
                         self.design.island_widgets.push(widget.clone());
                     }
                 } else if !self.design.hidden_island_widgets.iter().any(|name| name == widget) {
