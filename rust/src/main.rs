@@ -1511,6 +1511,7 @@ impl DynamicIslandApp {
             }
 
             let mut return_to_app = false;
+            let mut expanded = 0.0_f32;
             // Clone the egui context handle so viewport commands inside the UI closure
             // do not conflict with CentralPanel::show's mutable borrow.
             let island_ui_ctx = island_ctx.clone();
@@ -1519,7 +1520,7 @@ impl DynamicIslandApp {
                 .show(island_ctx, |ui| {
                     let viewport_rect = ui.available_rect_before_wrap();
                     let hovered = ui.rect_contains_pointer(viewport_rect);
-                    let expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
+                    expanded = island_ui_ctx.animate_bool(egui::Id::new("island-expanded"), hovered);
                     let visible_height = 78.0 + 54.0 * expanded;
                     let pixels_per_point = island_ui_ctx.input(|input| input.viewport().native_pixels_per_point).unwrap_or(1.0);
                     apply_island_window_region(visible_height, pixels_per_point);
