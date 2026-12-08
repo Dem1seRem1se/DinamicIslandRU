@@ -1177,7 +1177,62 @@ fn download_verified_update(url: String, file_name: &'static str, checksums_url:
     });
 }
 
+#[cfg(windows)]
+struct SingleInstanceGuard(*mut std::ffi::c_void);
+
+#[cfg(windows)]
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CloseHandle(self.0); }
+        }
+    }
+}
+
+#[cfg(windows)]
+const ERROR_ALREADY_EXISTS: u32 = 183;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CreateMutexW(
+        mutex_attributes: *mut std::ffi::c_void,
+        initial_owner: i32,
+        name: *const u16,
+    ) -> *mut std::ffi::c_void;
+    fn GetLastError() -> u32;
+    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+}
+
+#[cfg(windows)]
+fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+    let name: Vec<u16> = "Local\\DynamicIslandRU-Rust-SingleInstance"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr()) };
+    if handle.is_null() {
+        return None;
+    }
+
+    // GetLastError must be read immediately after CreateMutexW.
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe { CloseHandle(handle); }
+        None
+    } else {
+        Some(SingleInstanceGuard(handle))
+    }
+}
+
 fn main() -> eframe::Result {
+    // Keep the named mutex alive for the entire application lifetime.
+    // A second launch exits before creating another window or tray icon.
+    #[cfg(windows)]
+    let _instance_guard = match acquire_single_instance() {
+        Some(guard) => guard,
+        None => return Ok(()),
+    };
+
     let mut viewport = ViewportBuilder::default()
         .with_title(APP_TITLE)
         .with_inner_size([1180.0, 760.0])
