@@ -1641,7 +1641,7 @@ impl DynamicIslandApp {
         let focus_running = self.focus_running;
         let focus_total = self.focus_total_secs;
         let island_tab_state = Arc::clone(&self.island_tab_state);
-        let mut island_design = self.design.clone();
+        let island_design = Arc::new(Mutex::new(self.design.clone()));
         let calendar_events = self.data.calendar_events.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
@@ -1920,15 +1920,19 @@ impl DynamicIslandApp {
                                 });
                             if compact_expanded {
                                 ui.add_space(5.0);
-                                if show_island_tabs(ui, &mut island_design.island_tabs, &island_tab_state,
-                                    &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
-                                    let _ = save_design(&island_design);
+                                if let Ok(mut design) = island_design.lock() {
+                                    if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
+                                        &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                        let _ = save_design(&design);
+                                    }
                                 }
                             }
                             ui.add_space(8.0);
-                            if show_island_tabs(ui, &mut island_design.island_tabs, &island_tab_state,
-                                &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
-                                let _ = save_design(&island_design);
+                            if let Ok(mut design) = island_design.lock() {
+                                if show_island_tabs(ui, &mut design.island_tabs, &island_tab_state,
+                                    &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media) {
+                                    let _ = save_design(&design);
+                                }
                             }
                             ui.add_space(7.0);
                             egui::Frame::default().fill(Color32::from_rgb(34, 36, 41))
