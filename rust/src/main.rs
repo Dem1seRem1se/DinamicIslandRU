@@ -1725,7 +1725,7 @@ impl DynamicIslandApp {
                                     if ui.button("↗").on_hover_text("Полная панель").clicked() { resize_to = Some(Vec2::new(660.0, 420.0)); }
                                     if ui.button(if compact_expanded { "⌃" } else { "⌄" })
                                         .on_hover_text(if compact_expanded { "Свернуть компактный остров" } else { "Развернуть компактный остров" })
-                                        .clicked() { resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 220.0 })); }
+                                        .clicked() { resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 260.0 })); }
                                     if ui.button("—").on_hover_text("Свернуть в строку").clicked() { resize_to = Some(Vec2::new(190.0, 48.0)); }
                                     ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string()).strong().monospace());
                                 });
@@ -1734,9 +1734,9 @@ impl DynamicIslandApp {
                             let row_width = ui.available_width().max(1.0);
                             let gap = 5.0;
                             let usable = (row_width - gap * 2.0).max(3.0);
-                            let task_outer = usable * 0.30;
-                            let music_outer = usable * 0.48;
-                            let focus_outer = (usable - task_outer - music_outer).max(1.0);
+                            let task_outer = usable / 3.0;
+                            let music_outer = task_outer;
+                            let focus_outer = task_outer;
                             let inner = |outer: f32| (outer - 14.0).max(1.0);
                             ui.columns(3, |columns| {
                                 egui::Frame::default().fill(Color32::from_rgb(137, 66, 31))
@@ -1839,8 +1839,9 @@ impl DynamicIslandApp {
                             // Widths below are content widths; frame margins are accounted for separately.
                             let available = ui.available_width().max(1.0);
                             let gap = 5.0;
-                            let side_outer = ((available - gap * 2.0) * 0.21).clamp(112.0, 140.0);
-                            let center_outer = (available - side_outer * 2.0 - gap * 2.0).max(180.0);
+                            let column_outer = (available / 3.0).max(1.0);
+                            let side_outer = column_outer;
+                            let center_outer = column_outer;
                             let side_margin = 5.0;
                             let center_margin = 6.0;
                             let left_width = (side_outer - side_margin * 2.0).max(96.0);
