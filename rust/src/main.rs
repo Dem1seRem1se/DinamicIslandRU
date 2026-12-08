@@ -2259,26 +2259,38 @@ impl eframe::App for DynamicIslandApp {
                     .inner_margin(egui::Margin::same(28)),
             )
             .show(ui, |ui| {
-                if self.active_page == "Главная" {
-                    self.show_home(ui, &ctx);
-                } else if self.active_page == "Задачи" {
-                    self.show_tasks(ui);
-                } else if self.active_page == "Заметки" {
-                    self.show_notes(ui);
-                } else if self.active_page == "Фокус" {
-                    self.show_focus(ui);
-                } else if self.active_page == "Музыка" {
-                    self.show_music(ui);
-                } else if self.active_page == "Календарь" {
-                    self.show_calendar(ui);
-                } else if self.active_page == "Система" {
-                    self.show_system(ui);
-                } else if self.active_page == "Настройки" {
-                    self.show_settings(ui);
-                } else {
-                    ui.heading(&self.active_page);
-                    ui.label("Раздел не найден.");
-                }
+                // Scrollable content uses the main window's current client area.
+                // The top bar and navigation stay fixed while each page scrolls as needed.
+                let content_height = ui.available_height().max(1.0);
+                let content_width = ui.available_width().max(1.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("main-application-content")
+                    .auto_shrink([false, false])
+                    .max_height(content_height)
+                    .show(ui, |ui| {
+                        ui.set_min_width(content_width);
+                        ui.set_max_width(content_width);
+                        if self.active_page == "Главная" {
+                            self.show_home(ui, &ctx);
+                        } else if self.active_page == "Задачи" {
+                            self.show_tasks(ui);
+                        } else if self.active_page == "Заметки" {
+                            self.show_notes(ui);
+                        } else if self.active_page == "Фокус" {
+                            self.show_focus(ui);
+                        } else if self.active_page == "Музыка" {
+                            self.show_music(ui);
+                        } else if self.active_page == "Календарь" {
+                            self.show_calendar(ui);
+                        } else if self.active_page == "Система" {
+                            self.show_system(ui);
+                        } else if self.active_page == "Настройки" {
+                            self.show_settings(ui);
+                        } else {
+                            ui.heading(&self.active_page);
+                            ui.label("Раздел не найден.");
+                        }
+                    });
             });
 
         self.show_island_viewport(&ctx);
