@@ -8,13 +8,14 @@
 #![cfg(windows)]
 
 use windows::core::{Interface, Result};
+use windows_numerics::Vector2;
 use windows::Win32::{
     Foundation::{HMODULE, HWND},
     Graphics::{
         Direct2D::{
             Common::{
                 D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
-                D2D1_GRADIENT_STOP, D2D_POINT_2F, D2D_RECT_F,
+                D2D1_GRADIENT_STOP, D2D_RECT_F,
             },
             D2D1CreateDevice, ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
             D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
@@ -181,8 +182,8 @@ impl NativeGlassRenderer {
             let stop_collection = target.CreateGradientStopCollection(&stops, Default::default(), Default::default())?;
             let gradient = target.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 },
-                    endPoint: D2D_POINT_2F { x: 0.0, y: self.height as f32 },
+                    startPoint: Vector2::new(0.0, 0.0),
+                    endPoint: Vector2::new(0.0, self.height as f32),
                 },
                 None,
                 &stop_collection,
@@ -262,8 +263,8 @@ impl NativeGlassRenderer {
                 None,
             )?;
             target.DrawLine(
-                D2D_POINT_2F { x: radius * 0.9, y: 1.5 },
-                D2D_POINT_2F { x: self.width as f32 - radius * 0.9, y: 1.5 },
+                Vector2::new(radius * 0.9, 1.5),
+                Vector2::new(self.width as f32 - radius * 0.9, 1.5),
                 &top_line,
                 1.0,
                 None,
