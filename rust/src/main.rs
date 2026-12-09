@@ -24,7 +24,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.3.2";
+const APP_VERSION: &str = "0.3.22";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -849,36 +849,84 @@ fn normalize_widget_config(design: &mut DesignSettings) {
         && !active.contains(name) && hidden_seen.insert(name.clone()));
 }
 
-fn load_design() -> DesignSettings {
-    let mut design = std::fs::read(settings_path()).ok()
-        .and_then(|bytes| serde_json::from_slice::<DesignSettings>(&bytes).ok())
+fn read_design_file(path: &std::path::Path) -> Option<DesignSettings> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice::<DesignSettings>(&bytes).ok()
+}
+
+fn load_design_from(path: &std::path::Path) -> DesignSettings {
+    let backup_path = path.with_extension("json.bak");
+    let mut design = read_design_file(path)
+        .or_else(|| read_design_file(&backup_path))
         .unwrap_or_default();
     normalize_widget_config(&mut design);
     design
 }
-fn save_design(s: &DesignSettings) -> Result<(), String> {
-    let path = settings_path();
+
+fn load_design() -> DesignSettings {
+    load_design_from(&settings_path())
+}
+
+fn save_design_to(path: &std::path::Path, settings: &DesignSettings) -> Result<(), String> {
     std::fs::create_dir_all(path.parent().ok_or("Нет каталога настроек")?)
         .map_err(|e| format!("Не удалось создать каталог настроек: {e}"))?;
-    let mut normalized = s.clone();
+
+    let mut normalized = settings.clone();
     normalize_widget_config(&mut normalized);
-    let bytes = serde_json::to_vec_pretty(&normalized).map_err(|e| format!("Не удалось сериализовать настройки: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(&normalized)
+        .map_err(|e| format!("Не удалось сериализовать настройки: {e}"))?;
+
     let temp_path = path.with_extension("json.tmp");
-    std::fs::write(&temp_path, bytes).map_err(|e| format!("Не удалось записать временный конфиг: {e}"))?;
+    let backup_path = path.with_extension("json.bak");
+    std::fs::write(&temp_path, bytes)
+        .map_err(|e| format!("Не удалось записать временный конфиг: {e}"))?;
+    if let Err(error) = std::fs::File::open(&temp_path).and_then(|file| file.sync_all()) {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Не удалось завершить запись временного конфига: {error}"));
+    }
+
+    let mut moved_primary_to_backup = false;
     if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| {
-            let _ = std::fs::remove_file(&temp_path);
-            format!("Не удалось заменить старый конфиг: {e}")
-        })?;
+        if read_design_file(path).is_some() {
+            if backup_path.exists() {
+                std::fs::remove_file(&backup_path).map_err(|e| {
+                    let _ = std::fs::remove_file(&temp_path);
+                    format!("Не удалось подготовить резервную копию настроек: {e}")
+                })?;
+            }
+            if let Err(error) = std::fs::rename(path, &backup_path) {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(format!("Не удалось создать резервную копию настроек: {error}"));
+            }
+            moved_primary_to_backup = true;
+        } else {
+            // Keep a valid backup untouched when the primary settings file is already damaged.
+            if backup_path.exists() && read_design_file(&backup_path).is_none() {
+                std::fs::remove_file(&backup_path).map_err(|e| {
+                    let _ = std::fs::remove_file(&temp_path);
+                    format!("Не удалось удалить повреждённую резервную копию настроек: {e}")
+                })?;
+            }
+            std::fs::remove_file(path).map_err(|e| {
+                let _ = std::fs::remove_file(&temp_path);
+                format!("Не удалось заменить повреждённый конфиг: {e}")
+            })?;
+        }
     }
-    if let Err(rename_error) = std::fs::rename(&temp_path, &path) {
-        std::fs::copy(&temp_path, &path).map_err(|copy_error| {
-            let _ = std::fs::remove_file(&temp_path);
-            format!("Не удалось завершить сохранение конфига (rename: {rename_error}; copy: {copy_error})")
-        })?;
-        std::fs::remove_file(&temp_path).map_err(|e| format!("Конфиг сохранён, но временный файл не удалён: {e}"))?;
+
+    if let Err(error) = std::fs::rename(&temp_path, path) {
+        if moved_primary_to_backup && !path.exists() {
+            let _ = std::fs::rename(&backup_path, path);
+        }
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Не удалось завершить сохранение настроек: {error}"));
     }
+
     Ok(())
+}
+
+fn save_design(settings: &DesignSettings) -> Result<(), String> {
+    save_design_to(&settings_path(), settings)
 }
 
 fn island_position_path() -> PathBuf {
@@ -3087,6 +3135,55 @@ mod app_data_tests {
         assert_eq!(restored.font_family, "Стандартный");
         assert_eq!(restored.font_size, 15.0);
         assert_eq!(restored.animation_intensity, default_animation_intensity());
+    }
+
+    fn temporary_settings_path() -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock should be after UNIX epoch")
+            .as_nanos();
+        std::env::temp_dir()
+            .join(format!("dynamic-island-ru-settings-{}-{unique}", std::process::id()))
+            .join("settings.json")
+    }
+
+    #[test]
+    fn settings_save_replaces_existing_file_and_preserves_previous_valid_backup() {
+        let path = temporary_settings_path();
+        let mut first = DesignSettings::default();
+        first.accent = [10, 20, 30];
+        save_design_to(&path, &first).expect("first settings save should succeed");
+
+        let mut second = DesignSettings::default();
+        second.accent = [40, 50, 60];
+        save_design_to(&path, &second).expect("second settings save should succeed");
+
+        let current = read_design_file(&path).expect("new settings should be valid");
+        let backup = read_design_file(&path.with_extension("json.bak"))
+            .expect("previous settings should be kept as a valid backup");
+        assert_eq!(current.accent, [40, 50, 60]);
+        assert_eq!(backup.accent, [10, 20, 30]);
+
+        let _ = std::fs::remove_dir_all(path.parent().expect("settings path has a parent"));
+    }
+
+    #[test]
+    fn settings_load_recovers_from_backup_when_primary_is_invalid() {
+        let path = temporary_settings_path();
+        std::fs::create_dir_all(path.parent().expect("settings path has a parent"))
+            .expect("temporary settings directory should be created");
+        std::fs::write(&path, b"{ invalid json").expect("invalid primary should be written");
+
+        let mut backup = DesignSettings::default();
+        backup.accent = [70, 80, 90];
+        let backup_bytes = serde_json::to_vec_pretty(&backup).expect("backup should serialize");
+        std::fs::write(path.with_extension("json.bak"), backup_bytes)
+            .expect("backup should be written");
+
+        let restored = load_design_from(&path);
+        assert_eq!(restored.accent, [70, 80, 90]);
+
+        let _ = std::fs::remove_dir_all(path.parent().expect("settings path has a parent"));
     }
 
     #[test]
