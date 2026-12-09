@@ -1664,6 +1664,9 @@ struct DynamicIslandApp {
     calendar_details: String,
     system_status: String,
     app_started_at: Instant,
+    // Shared monotonic origin: show_island_viewport is called repeatedly, so the shader clock
+    // must not be reset every frame or the Liquid Glass animation appears frozen.
+    glass_animation_started_at: Instant,
     glass_target_format: Option<wgpu::TextureFormat>,
     island_transparent: bool,
     graphics_backend: String,
@@ -1724,6 +1727,7 @@ impl DynamicIslandApp {
             calendar_details: String::new(),
             system_status: String::new(),
             app_started_at: Instant::now(),
+            glass_animation_started_at: Instant::now(),
             glass_target_format: cc.wgpu_render_state.as_ref().map(|state| state.target_format),
             // DX12 + DirectComposition visual (configured in main) gives a truly transparent swapchain.
             island_transparent: cc.wgpu_render_state.as_ref()
@@ -2629,7 +2633,7 @@ impl DynamicIslandApp {
         let island_design = Arc::new(Mutex::new(self.design.clone()));
         let glass_target_format = self.glass_target_format;
         let island_transparent = self.island_transparent;
-        let animation_started_at = Instant::now();
+        let animation_started_at = self.glass_animation_started_at;
         let calendar_events = self.data.calendar_events.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
