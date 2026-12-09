@@ -7,7 +7,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 # Dynamic Island RU — Rust / Native Direct2D Island
 
 **Branch:** `rust/wgpu-prototype`  
-**Version:** `0.3.0 Beta 2`  
+**Version:** `0.3.0 Beta 2.1`  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
