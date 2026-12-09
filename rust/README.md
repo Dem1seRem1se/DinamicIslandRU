@@ -212,3 +212,8 @@ Windows-сборка использует именованный системн�
 - Компактный, расширенный и минимальный режимы используют общую модель задач, музыки, фокуса и вкладок.
 
 Старый egui viewport острова и его WGSL shader path удалены; WGPU остаётся только графическим backend главного окна.
+
+
+### Consistent card spacing across island modes
+
+The card-spacing control in the island builder now applies to the compact, expanded-compact, and full layouts, as well as the live preview. All layouts use one bounded spacing rule (4–24 px); invalid persisted floating-point values fall back to the default instead of propagating into layout calculations.

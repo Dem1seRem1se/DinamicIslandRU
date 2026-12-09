@@ -688,6 +688,12 @@ fn default_island_widgets() -> Vec<String> {
     vec!["Задачи".to_owned(), "Музыка".to_owned(), "Фокус".to_owned()]
 }
 fn default_card_spacing() -> f32 { 10.0 }
+
+/// Shared spacing rule for every island layout. Invalid persisted values fall back safely.
+fn island_card_gap(value: f32) -> f32 {
+    if value.is_finite() { value.clamp(4.0, 24.0) } else { default_card_spacing() }
+}
+
 fn default_island_scale() -> f32 { 1.0 }
 fn default_border_strength() -> f32 { 0.55 }
 fn default_animation_intensity() -> f32 { 0.65 }
@@ -1943,8 +1949,8 @@ impl DynamicIslandApp {
                             .size(12.0).color(Color32::from_white_alpha(170)));
                     } else {
                         ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = self.design.card_spacing.clamp(4.0, 24.0);
-                            let width = ((ui.available_width() - self.design.card_spacing * (visible.len().saturating_sub(1)) as f32)
+                            ui.spacing_mut().item_spacing.x = island_card_gap(self.design.card_spacing);
+                            let width = ((ui.available_width() - island_card_gap(self.design.card_spacing) * (visible.len().saturating_sub(1)) as f32)
                                 / visible.len() as f32).max(90.0);
                             for name in &visible {
                                 let (color, subtitle) = match name.as_str() {
@@ -2481,7 +2487,8 @@ impl DynamicIslandApp {
                     .filter(|name| !self.design.hidden_island_widgets.contains(name))
                     .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
                     .cloned().collect();
-                let widths = weighted_card_widths(&widgets, 432.0, 6.0);
+                let gap = island_card_gap(self.design.card_spacing);
+                let widths = weighted_card_widths(&widgets, 432.0, gap);
                 let mut x = 14.0;
                 for (index, widget) in widgets.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
@@ -2521,7 +2528,7 @@ impl DynamicIslandApp {
                         }
                         _ => {}
                     }
-                    x += width + 6.0;
+                    x += width + gap;
                 }
                 if mode == Mode::CompactExpanded {
                     let tabs = self.island_tabs.lock().map(|value| value.clone()).unwrap_or_else(|_| vec!["Обзор".to_owned()]);
@@ -2561,7 +2568,7 @@ impl DynamicIslandApp {
                     .filter(|name| !self.design.hidden_island_widgets.contains(name))
                     .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
                     .cloned().collect();
-                let gap = self.design.card_spacing.clamp(4.0, 24.0);
+                let gap = island_card_gap(self.design.card_spacing);
                 let widths = weighted_card_widths(&widgets, 624.0, gap);
                 let mut x = 18.0;
                 for (index, widget) in widgets.iter().enumerate() {
@@ -2981,6 +2988,15 @@ mod app_data_tests {
         assert!(restored.notes.is_empty());
         assert_eq!(restored.focus_duration_minutes, 25);
         assert!(restored.calendar_events.is_empty());
+    }
+
+    #[test]
+    fn island_card_gap_is_shared_and_safe_for_persisted_values() {
+        assert_eq!(island_card_gap(10.0), 10.0);
+        assert_eq!(island_card_gap(2.0), 4.0);
+        assert_eq!(island_card_gap(30.0), 24.0);
+        assert_eq!(island_card_gap(f32::NAN), default_card_spacing());
+        assert_eq!(island_card_gap(f32::INFINITY), default_card_spacing());
     }
 
     #[test]
