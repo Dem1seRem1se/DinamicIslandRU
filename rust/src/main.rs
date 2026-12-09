@@ -960,7 +960,7 @@ fn show_update_notification(
         return;
     }
 
-    egui::Area::new(egui::IdSalt::new("dynamic-island-update-notification"))
+    egui::Area::new(egui::Id::unique("dynamic-island-update-notification"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-18.0, 18.0))
         .show(ctx, |ui| {
@@ -1398,7 +1398,7 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new(page).size(14.0).strong().color(Color32::WHITE));
                         ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 165, 182)));
                         let rect = ui.min_rect();
-                        if ui.interact(rect, egui::IdSalt::new(("home-shortcut", page)), Sense::click()).clicked() {
+                        if ui.interact(rect, egui::Id::unique(("home-shortcut", page)), Sense::click()).clicked() {
                             self.active_page = page.to_owned();
                         }
                     });
@@ -2402,7 +2402,6 @@ impl DynamicIslandApp {
 
         let main = [244, 247, 252, 255];
         let muted = [190, 199, 215, 225];
-        let soft = [150, 162, 181, 210];
         let accent = self.design.accent;
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let warm = [255, 156, 92];
@@ -2479,7 +2478,7 @@ impl DynamicIslandApp {
                         }
                         "Фокус" => {
                             Self::native_add_text(&mut snapshot, "ФОКУС", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, remaining, x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
+                            Self::native_add_text(&mut snapshot, remaining.as_str(), x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
                             Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ" } else { "▶" },
                                 x + width - 30.0, 55.0, 22.0, 22.0, 14.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + width - 36.0, 50.0, 34.0, 30.0, Action::FocusToggle);
@@ -2570,7 +2569,7 @@ impl DynamicIslandApp {
                         }
                         "Фокус" => {
                             Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, remaining, x + 14.0, 91.0, width - 28.0, 40.0, 26.0, main, true, true);
+                            Self::native_add_text(&mut snapshot, remaining.as_str(), x + 14.0, 91.0, width - 28.0, 40.0, 26.0, main, true, true);
                             Self::native_add_text(&mut snapshot, if self.focus_running { "В работе" } else { "Не запущен" },
                                 x + 14.0, 137.0, width - 28.0, 18.0, 10.0, muted, false, false);
                             Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ Пауза" } else { "▶ Старт" },
