@@ -47,13 +47,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let edge = 1.0 - smoothstep(0.0, 0.035, abs(d));
     let outer_glow = exp(-max(d, 0.0) * 18.0) * params.glow;
     let vertical = 1.0 - in.uv.y;
-    let top_light = pow(max(vertical, 0.0), 2.4) * 0.10;
+    let breathing = 0.5 + 0.5 * sin(params.time * 0.85);
+    let top_light = pow(max(vertical, 0.0), 2.4) * (0.075 + breathing * 0.025);
     let lower_tint = (1.0 - vertical) * 0.12;
-    let shimmer = 0.025 * sin((in.uv.x * 8.0 + params.time * 0.18) * 6.28318);
+    let shimmer = 0.018 * sin((in.uv.x * 8.0 + params.time * 0.18) * 6.28318);
     let base = params.tint.rgb + params.accent.rgb * (top_light + lower_tint + shimmer);
     let glass = base + vec3<f32>(0.025 + top_light);
     let rim = params.accent.rgb * edge * 0.65;
     let color = glass * body + rim + params.accent.rgb * outer_glow * 0.22;
-    let alpha = clamp(body * params.opacity + outer_glow * 0.16, 0.0, 1.0);
+    // Opacity controls every pixel, including the outer glow; zero means fully transparent.
+    let alpha = clamp((body + outer_glow * 0.16) * params.opacity, 0.0, 1.0);
     return vec4<f32>(color, alpha);
 }
