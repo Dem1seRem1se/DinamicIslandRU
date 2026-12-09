@@ -1,6 +1,6 @@
 [package]
 name = "dynamic-island-ru"
-version = "0.3.0-beta"
+version = "0.3.0-beta2"
 edition = "2024"
 description = "Dynamic Island RU desktop application"
 license = "MIT"
