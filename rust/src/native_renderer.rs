@@ -7,19 +7,19 @@
 
 #![cfg(windows)]
 
-use windows::core::Result;
+use windows::core::{Interface, Result};
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HMODULE, HWND},
     Graphics::{
         Direct2D::{
             Common::{
                 D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+                D2D1_GRADIENT_STOP, D2D1_POINT_2F, D2D1_RECT_F,
             },
             D2D1CreateDevice, ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
             D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
             D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-            D2D1_GRADIENT_STOP, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-            D2D1_POINT_2F, D2D1_RECT_F, D2D1_ROUNDED_RECT,
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT,
         },
         Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1},
         Direct3D11::{
@@ -81,7 +81,7 @@ impl NativeGlassRenderer {
         D3D11CreateDevice(
             None,
             D3D_DRIVER_TYPE_HARDWARE,
-            None,
+            HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             Some(&feature_levels),
             D3D11_SDK_VERSION,
@@ -270,7 +270,7 @@ impl NativeGlassRenderer {
             );
 
             self.context.EndDraw(None, None)?;
-            self.swap_chain.Present(1, DXGI_PRESENT(0))?;
+            self.swap_chain.Present(1, DXGI_PRESENT(0)).ok()?;
         }
         Ok(())
     }
