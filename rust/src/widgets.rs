@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuiltinWidget {
     pub id: &'static str,
+    pub kind: WidgetKind,
     pub title: &'static str,
     pub description: &'static str,
     pub preview_value: &'static str,
@@ -11,15 +12,18 @@ pub struct BuiltinWidget {
     pub width_weight: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WidgetKind { Tasks, Music, Focus }
+
 pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 2;
 pub fn current_schema_version() -> u32 { WIDGET_CONFIG_SCHEMA_VERSION }
 
 pub const BUILTIN_WIDGETS: [BuiltinWidget; 3] = [
-    BuiltinWidget { id: "tasks", title: "Задачи", description: "Следующая задача и прогресс выполнения",
+    BuiltinWidget { id: "tasks", kind: WidgetKind::Tasks, title: "Задачи", description: "Следующая задача и прогресс выполнения",
         preview_value: "Следующая задача", accent: [255, 156, 92], width_weight: 1.0 },
-    BuiltinWidget { id: "music", title: "Музыка", description: "Активный трек и управление воспроизведением",
+    BuiltinWidget { id: "music", kind: WidgetKind::Music, title: "Музыка", description: "Активный трек и управление воспроизведением",
         preview_value: "Сейчас играет", accent: [98, 176, 255], width_weight: 1.5 },
-    BuiltinWidget { id: "focus", title: "Фокус", description: "Таймер концентрации и управление сессией",
+    BuiltinWidget { id: "focus", kind: WidgetKind::Focus, title: "Фокус", description: "Таймер концентрации и управление сессией",
         preview_value: "25:00", accent: [170, 140, 255], width_weight: 1.2 },
 ];
 
@@ -31,6 +35,51 @@ pub struct WidgetSettings {
 }
 impl Default for WidgetSettings {
     fn default() -> Self { Self { show_title: true, show_details: true } }
+}
+
+
+/// Immutable input snapshot for building widget-specific content, independent from UI rendering.
+#[derive(Clone, Copy, Debug)]
+pub struct WidgetDataSnapshot<'a> {
+    pub next_task: &'a str,
+    pub completed_tasks: usize,
+    pub total_tasks: usize,
+    pub has_media_session: bool,
+    pub media_title: &'a str,
+    pub media_artist: &'a str,
+    pub media_source_app: &'a str,
+    pub media_is_playing: bool,
+    pub focus_remaining: &'a str,
+    pub focus_running: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WidgetContent<'a> {
+    Tasks { next_task: &'a str, completed: usize, total: usize },
+    Music { has_session: bool, title: &'a str, artist: &'a str, source_app: &'a str, is_playing: bool },
+    Focus { remaining: &'a str, running: bool },
+}
+
+pub fn widget_content<'a>(id: &str, data: &'a WidgetDataSnapshot<'a>) -> Option<WidgetContent<'a>> {
+    let definition = widget_definition(id)?;
+    Some(match definition.kind {
+        WidgetKind::Tasks => WidgetContent::Tasks {
+            next_task: data.next_task,
+            completed: data.completed_tasks,
+            total: data.total_tasks,
+        },
+        WidgetKind::Music => WidgetContent::Music {
+            has_session: data.has_media_session,
+            title: data.media_title,
+            artist: data.media_artist,
+            source_app: data.media_source_app,
+            is_playing: data.media_is_playing,
+        },
+        WidgetKind::Focus => WidgetContent::Focus {
+            remaining: data.focus_remaining,
+            running: data.focus_running,
+        },
+    })
 }
 
 pub fn default_widget_ids() -> Vec<String> {
@@ -99,6 +148,9 @@ mod tests {
             assert!(widget.width_weight.is_finite() && widget.width_weight > 0.0);
         }
         assert_eq!(ids.len(), BUILTIN_WIDGETS.len());
+        assert_eq!(widget_definition("tasks").unwrap().kind, WidgetKind::Tasks);
+        assert_eq!(widget_definition("music").unwrap().kind, WidgetKind::Music);
+        assert_eq!(widget_definition("focus").unwrap().kind, WidgetKind::Focus);
     }
     #[test]
     fn legacy_russian_names_migrate_to_stable_ids_and_current_schema() {
@@ -119,7 +171,35 @@ mod tests {
         let global = vec!["focus".to_owned()];
         let compact = vec!["tasks".to_owned()];
         assert_eq!(visible_widget_ids(&active, &global, &compact), vec!["music"]);
+        assert_eq!(visible_widget_ids(&active, &[], &["focus".to_owned()]), vec!["music", "tasks"]);
     }
+    #[test]
+    fn widget_content_is_built_from_typed_registry_and_snapshot() {
+        let data = WidgetDataSnapshot {
+            next_task: "Проверить сборку",
+            completed_tasks: 2,
+            total_tasks: 5,
+            has_media_session: true,
+            media_title: "Тестовый трек",
+            media_artist: "Исполнитель",
+            media_source_app: "Yandex Music",
+            media_is_playing: true,
+            focus_remaining: "12:30",
+            focus_running: true,
+        };
+        assert_eq!(widget_content("tasks", &data), Some(WidgetContent::Tasks {
+            next_task: "Проверить сборку", completed: 2, total: 5,
+        }));
+        assert_eq!(widget_content("music", &data), Some(WidgetContent::Music {
+            has_session: true, title: "Тестовый трек", artist: "Исполнитель",
+            source_app: "Yandex Music", is_playing: true,
+        }));
+        assert_eq!(widget_content("focus", &data), Some(WidgetContent::Focus {
+            remaining: "12:30", running: true,
+        }));
+        assert_eq!(widget_content("unknown", &data), None);
+    }
+
     #[test]
     fn widget_options_round_trip_and_default_to_visible_content() {
         let options = WidgetSettings::default();

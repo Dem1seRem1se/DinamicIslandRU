@@ -26,7 +26,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.3.22";
+const APP_VERSION: &str = "0.4.0";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -2577,6 +2577,19 @@ impl DynamicIslandApp {
         let next_task = self.data.tasks.iter().find(|task| !task.completed);
         let completed = self.data.tasks.iter().filter(|task| task.completed).count();
         let remaining = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
+        let next_task_title = next_task.map(|task| task.title.as_str()).unwrap_or("Свободно");
+        let widget_data = widgets::WidgetDataSnapshot {
+            next_task: next_task_title,
+            completed_tasks: completed,
+            total_tasks: self.data.tasks.len(),
+            has_media_session: media.has_session,
+            media_title: &media.title,
+            media_artist: &media.artist,
+            media_source_app: &media.source_app,
+            media_is_playing: media.is_playing,
+            focus_remaining: &remaining,
+            focus_running: self.focus_running,
+        };
         let selected_tab = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
 
         match mode {
@@ -2617,17 +2630,16 @@ impl DynamicIslandApp {
                     Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
                         [color[0], color[1], color[2], 22], [color[0], color[1], color[2], 72]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
-                    match widget.as_str() {
-                        "tasks" => {
+                    match widgets::widget_content(widget, &widget_data) {
+                        Some(widgets::WidgetContent::Tasks { next_task, .. }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "ЗАДАЧА", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
                             }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                    x + 10.0, 55.0, width - 18.0, 23.0, 11.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, next_task, x + 10.0, 55.0, width - 18.0, 23.0, 11.0, main, true, false);
                             }
                         }
-                        "music" => {
+                        Some(widgets::WidgetContent::Music { has_session, title, artist, is_playing, .. }) => {
                             if let Some(base) = self.native_artwork.as_ref() {
                                 let mut art = (**base).clone();
                                 art.x = x + 10.0; art.y = 46.0; art.size = 26.0;
@@ -2635,18 +2647,18 @@ impl DynamicIslandApp {
                             }
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot,
-                                    if media.has_session { media.title.clone() } else { "Музыка не играет".to_owned() },
+                                    if has_session { title } else { "Музыка не играет" },
                                     x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
                             }
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot,
-                                    if media.has_session { media.artist.clone() } else { "Ожидание".to_owned() },
+                                    if has_session { artist } else { "Ожидание" },
                                     x + 42.0, 53.0, width - 78.0, 12.0, 8.5, muted, false, false);
                             }
-                            if media.has_session {
+                            if has_session {
                                 for (label, action, offset) in [
                                     ("|◀", Action::PreviousTrack, 42.0),
-                                    (if media.is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 68.0),
+                                    (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 68.0),
                                     ("▶|", Action::NextTrack, 94.0),
                                 ] {
                                     Self::native_add_text(&mut snapshot, label, x + offset, 66.0, 22.0, 18.0, 11.0, main, true, false);
@@ -2654,18 +2666,18 @@ impl DynamicIslandApp {
                                 }
                             }
                         }
-                        "focus" => {
+                        Some(widgets::WidgetContent::Focus { remaining, running }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "ФОКУС", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
                             }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, remaining.as_str(), x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
+                                Self::native_add_text(&mut snapshot, remaining, x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
                             }
-                            Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ" } else { "▶" },
+                            Self::native_add_text(&mut snapshot, if running { "Ⅱ" } else { "▶" },
                                 x + width - 30.0, 55.0, 22.0, 22.0, 14.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + width - 36.0, 50.0, 34.0, 30.0, Action::FocusToggle);
                         }
-                        _ => {}
+                        None => {}
                     }
                     x += width + gap;
                 }
@@ -2714,19 +2726,19 @@ impl DynamicIslandApp {
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
                         [color[0], color[1], color[2], 23], [color[0], color[1], color[2], 78]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
-                    match widget.as_str() {
-                        "tasks" => {
+                    match widgets::widget_content(widget, &widget_data) {
+                        Some(widgets::WidgetContent::Tasks { next_task, completed, total }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                                Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                Self::native_add_text(&mut snapshot, next_task,
                                     x + 14.0, 78.0, width - 28.0, 30.0, 13.0, main, true, false);
                             }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {}", self.data.tasks.len()),
+                                Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {total}"),
                                     x + 14.0, 130.0, width - 28.0, 18.0, 11.0, muted, false, false);
                             }
                         }
-                        "music" => {
+                        Some(widgets::WidgetContent::Music { has_session, title, artist, source_app, is_playing }) => {
                             Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
                             if let Some(base) = self.native_artwork.as_ref() {
                                 let mut art = (**base).clone();
@@ -2735,20 +2747,20 @@ impl DynamicIslandApp {
                             }
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot,
-                                    if media.has_session && !media.title.is_empty() { media.title.clone() } else { "Нет воспроизведения".to_owned() },
+                                    if has_session && !title.is_empty() { title } else { "Нет воспроизведения" },
                                     x + 60.0, 76.0, width - 74.0, 28.0, 12.0, main, true, false);
                             }
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot,
-                                    if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                    else if media.has_session { media.source_app.clone() } else { "Запустите музыку".to_owned() },
+                                    if has_session && !artist.is_empty() { artist }
+                                    else if has_session { source_app } else { "Запустите музыку" },
                                     x + 60.0, 104.0, width - 74.0, 18.0, 10.0, muted, false, false);
                             }
-                            if media.has_session {
+                            if has_session {
                                 let control_y = 126.0;
                                 for (label, action, offset) in [
                                     ("|◀", Action::PreviousTrack, 14.0),
-                                    (if media.is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
+                                    (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
                                     ("▶|", Action::NextTrack, 118.0),
                                 ] {
                                     Self::native_add_text(&mut snapshot, label, x + offset, control_y, 36.0, 24.0, 15.0, main, true, false);
@@ -2756,22 +2768,22 @@ impl DynamicIslandApp {
                                 }
                             }
                         }
-                        "focus" => {
+                        Some(widgets::WidgetContent::Focus { remaining, running }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                                Self::native_add_text(&mut snapshot, remaining.as_str(), x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
+                                Self::native_add_text(&mut snapshot, remaining, x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
                             }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, if self.focus_running { "В работе" } else { "Не запущен" },
+                                Self::native_add_text(&mut snapshot, if running { "В работе" } else { "Не запущен" },
                                     x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
                             }
-                            Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ Пауза" } else { "▶ Старт" },
+                            Self::native_add_text(&mut snapshot, if running { "Ⅱ Пауза" } else { "▶ Старт" },
                                 x + 14.0, 135.0, 64.0, 20.0, 11.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, Action::FocusToggle);
                             Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 135.0, 64.0, 20.0, 10.0, muted, false, false);
                             Self::native_add_hit(&mut snapshot, x + 86.0, 129.0, 72.0, 30.0, Action::FocusReset);
                         }
-                        _ => {}
+                        None => {}
                     }
                     x += width + gap;
                 }
@@ -3275,6 +3287,28 @@ mod app_data_tests {
         assert!(!design.widget_settings.contains_key("unknown"));
         assert!(design.widget_settings.contains_key("tasks"));
         assert!(design.widget_settings.contains_key("focus"));
+    }
+
+
+    #[test]
+    fn widget_configuration_round_trips_visibility_and_individual_options() {
+        let path = temporary_settings_path();
+        let mut design = DesignSettings::default();
+        design.island_widgets = vec!["music".to_owned(), "tasks".to_owned()];
+        design.compact_hidden_island_widgets = vec!["tasks".to_owned()];
+        design.full_hidden_island_widgets = vec!["music".to_owned()];
+        design.widget_settings.insert("music".to_owned(), widgets::WidgetSettings {
+            show_title: false,
+            show_details: true,
+        });
+        save_design_to(&path, &design).expect("widget configuration should save");
+        let restored = load_design_from(&path);
+        assert_eq!(restored.island_widgets, design.island_widgets);
+        assert_eq!(restored.compact_hidden_island_widgets, design.compact_hidden_island_widgets);
+        assert_eq!(restored.full_hidden_island_widgets, design.full_hidden_island_widgets);
+        assert_eq!(restored.widget_settings.get("music"), design.widget_settings.get("music"));
+        assert_eq!(restored.widget_schema_version, widgets::current_schema_version());
+        let _ = std::fs::remove_dir_all(path.parent().expect("settings path has a parent"));
     }
 
     #[test]
