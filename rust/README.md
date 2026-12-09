@@ -7,7 +7,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 # Dynamic Island RU — Rust / Native Direct2D Island
 
 **Branch:** `rust/wgpu-prototype`  
-**Version:** `0.3.22`  
+**Version:** `0.3.22` (PR #11, work in progress)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -68,18 +68,27 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Import from the Python app will be an explicit, one-way migration step.
 
+## Widget system — 0.4.0
+
+The 0.4.0 milestone is focused on the built-in widget system, not third-party extensions. Widget definitions live in a single registry with stable IDs, Russian display labels, descriptions, accent colors and layout weights. Existing settings that stored localized widget names are migrated to stable IDs.
+
+The widget editor supports adding/removing built-in cards, changing their order, independent visibility in compact and full island modes, and per-widget visibility options for the title and secondary details. The widget configuration has its own schema version and is normalized on load/save; unknown IDs, duplicates and conflicting visibility entries are discarded safely. Existing task, music and focus widgets remain the initial built-in catalogue.
+
 ## Next milestones
 
-1. Confirm the native Direct2D island, task list, notes persistence and focus timer on Windows 10/11.
-2. Validate alpha composition, DPI changes, monitor dragging, refresh-rate adaptation and fullscreen-game hiding.
-3. Add monitor enumeration and refresh-rate-aware animation scheduling.
-4. Improve media artwork caching and metadata presentation across supported players.
-5. Add global hotkeys, monitor selection and the remaining application pages.
-6. Define and test an explicit one-way migration path from the Python app, then prepare a standalone Windows release.
+- **0.4.1:** additional built-in widgets for weather, CPU/GPU/RAM/temperature, calendar and network status.
+- **0.5.0:** expanded music center and active media-session selection.
+- **0.6.0:** Windows notification center and Do Not Disturb.
+- **0.7.0:** advanced themes, profiles, design customization and import/export.
+- **0.8.0:** application integration/automation and full bug-report workflow.
+- **0.9.0:** synchronization architecture for settings and user data, designed with a future Android client in mind.
+- **1.0.0:** stable release.
+
+Third-party plugins are excluded. Android development remains postponed while Windows is the active target.
 
 ## Verification
 
-The previous artwork commit was confirmed by Windows CI run #36: `cargo check`, `cargo test`, `cargo build --release` and EXE artifact upload succeeded. The tray/icon changes are a newer commit and require a fresh CI run. A real Windows GUI/tray interaction test is still required. Task/notes, focus timer and media formatting/state models have unit tests in the workflow, but their execution result must be checked against the latest commit. The live GSMTC integration still requires testing with actual Windows media players. Do not treat source creation or GitHub upload as proof that the prototype compiles or runs.
+The previous stabilization head `7cbdd28df1a88e2f95ff6034e53f9b5dd175dfe9` passed Windows CI run #207: `cargo check`, `cargo test`, release build and artifact upload succeeded. The 0.4.0 widget-system changes in the current PR head require a fresh Windows CI run before they can be considered verified. A successful CI run does not replace manual testing of the island UI, settings migration and visibility controls on a real Windows desktop.
 
 ## Design editor
 

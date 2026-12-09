@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use std::thread;
 use serde::{Deserialize, Serialize};
 
+mod widgets;
+
 #[cfg(windows)]
 mod native_renderer;
 #[cfg(windows)]
@@ -102,8 +104,16 @@ struct DesignSettings {
     island_tabs: Vec<String>,
     #[serde(default = "default_island_widgets")]
     island_widgets: Vec<String>,
+    #[serde(default = "widgets::current_schema_version")]
+    widget_schema_version: u32,
     #[serde(default)]
     hidden_island_widgets: Vec<String>,
+    #[serde(default)]
+    compact_hidden_island_widgets: Vec<String>,
+    #[serde(default)]
+    full_hidden_island_widgets: Vec<String>,
+    #[serde(default)]
+    widget_settings: std::collections::BTreeMap<String, widgets::WidgetSettings>,
     #[serde(default = "default_card_spacing")]
     card_spacing: f32,
     #[serde(default = "default_island_scale")]
@@ -684,9 +694,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
         sender,
     )
 }
-fn default_island_widgets() -> Vec<String> {
-    vec!["Задачи".to_owned(), "Музыка".to_owned(), "Фокус".to_owned()]
-}
+fn default_island_widgets() -> Vec<String> { widgets::default_widget_ids() }
 fn default_card_spacing() -> f32 { 10.0 }
 
 /// Shared spacing rule for every island layout. Invalid persisted values fall back safely.
@@ -726,7 +734,11 @@ impl Default for DesignSettings {
             font_size: 15.0,
             island_tabs: vec!["Обзор".to_owned(), "Заметки".to_owned(), "Календарь".to_owned()],
             island_widgets: default_island_widgets(),
+            widget_schema_version: widgets::current_schema_version(),
             hidden_island_widgets: Vec::new(),
+            compact_hidden_island_widgets: Vec::new(),
+            full_hidden_island_widgets: Vec::new(),
+            widget_settings: widgets::default_widget_settings(),
             card_spacing: default_card_spacing(),
             island_scale: default_island_scale(),
             border_strength: default_border_strength(),
@@ -789,11 +801,7 @@ fn russian_short_date() -> String {
 
 /// Relative width of an island card: music needs the most room for the title and controls.
 fn island_card_weight(name: &str) -> f32 {
-    match name {
-        "Музыка" => 1.5,
-        "Фокус" => 1.2,
-        _ => 1.0,
-    }
+    widgets::widget_definition(name).map(|definition| definition.width_weight).unwrap_or(1.0)
 }
 
 /// Splits `total` points between cards. Widths are rounded down, so the cards plus the gaps
@@ -840,13 +848,9 @@ fn settings_path() -> PathBuf {
     root.join("DynamicIslandRU-Rust").join("settings.json")
 }
 fn normalize_widget_config(design: &mut DesignSettings) {
-    const AVAILABLE: [&str; 3] = ["Задачи", "Музыка", "Фокус"];
-    let mut seen = std::collections::HashSet::new();
-    design.island_widgets.retain(|name| AVAILABLE.contains(&name.as_str()) && seen.insert(name.clone()));
-    let active: std::collections::HashSet<String> = design.island_widgets.iter().cloned().collect();
-    let mut hidden_seen = std::collections::HashSet::new();
-    design.hidden_island_widgets.retain(|name| AVAILABLE.contains(&name.as_str())
-        && !active.contains(name) && hidden_seen.insert(name.clone()));
+    widgets::normalize_config(&mut design.widget_schema_version, &mut design.island_widgets,
+        &mut design.hidden_island_widgets, &mut design.compact_hidden_island_widgets,
+        &mut design.full_hidden_island_widgets, &mut design.widget_settings);
 }
 
 fn read_design_file(path: &std::path::Path) -> Option<DesignSettings> {
@@ -1996,9 +2000,8 @@ impl DynamicIslandApp {
                 });
             });
             ui.add_space(10.0);
-            let visible: Vec<String> = self.design.island_widgets.iter()
-                .filter(|name| !self.design.hidden_island_widgets.contains(name))
-                .cloned().collect();
+            let visible = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
+                &self.design.full_hidden_island_widgets);
             let preview_width = ui.available_width().min(720.0);
             // A lighter backdrop behind the mock-up makes the opacity setting visible.
             egui::Frame::default()
@@ -2031,14 +2034,11 @@ impl DynamicIslandApp {
                             let width = ((ui.available_width() - island_card_gap(self.design.card_spacing) * (visible.len().saturating_sub(1)) as f32)
                                 / visible.len() as f32).max(90.0);
                             for name in &visible {
-                                let (color, subtitle) = match name.as_str() {
-                                    "Задачи" => (Color32::from_rgb(255, 156, 92), "Следующая задача"),
-                                    "Музыка" => (Color32::from_rgb(98, 176, 255), "Сейчас играет"),
-                                    "Фокус" => (Color32::from_rgb(170, 140, 255), "25:00"),
-                                    _ => (accent, "Виджет"),
-                                };
+                                let definition = widgets::widget_definition(name);
+                                let color = definition.map(|item| Color32::from_rgb(item.accent[0], item.accent[1], item.accent[2])).unwrap_or(accent);
+                                let subtitle = definition.map(|item| item.preview_value).unwrap_or("Встроенный виджет");
                                 glass_card(ui, color, 18, 10, width, 76.0, self.design.opacity, |ui| {
-                                    glass_text(ui, name.to_uppercase(), 9.0, Color32::from_white_alpha(155), true);
+                                    glass_text(ui, widgets::widget_definition(name).map(|item| item.title.to_uppercase()).unwrap_or_else(|| "ВИДЖЕТ".to_owned()), 9.0, Color32::from_white_alpha(155), true);
                                     ui.add_space(5.0);
                                     glass_text(ui, subtitle, 12.0, Color32::WHITE, true);
                                 });
@@ -2058,44 +2058,74 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("Добавляйте и удаляйте виджеты, а порядок меняйте стрелками.")
                 .size(11.0).color(Color32::from_rgb(158, 170, 188)));
             ui.add_space(8.0);
-            // Explicit add/remove operations keep the persisted widget list authoritative.
-            for widget in default_island_widgets() {
-                let enabled = self.design.island_widgets.iter().any(|name| name == &widget)
-                    && !self.design.hidden_island_widgets.iter().any(|name| name == &widget);
+            // The registry is the single source of truth for available built-in widgets.
+            for definition in widgets::BUILTIN_WIDGETS.iter() {
+                let widget_id = definition.id.to_owned();
+                let enabled = self.design.island_widgets.contains(&widget_id);
+                let original_compact = !self.design.compact_hidden_island_widgets.contains(&widget_id);
+                let original_full = !self.design.full_hidden_island_widgets.contains(&widget_id);
+                let original_options = self.design.widget_settings.get(&widget_id).cloned().unwrap_or_default();
+                let mut compact_visible = original_compact;
+                let mut full_visible = original_full;
+                let mut show_title = original_options.show_title;
+                let mut show_details = original_options.show_details;
                 let mut operation: Option<bool> = None;
                 let mut move_by: Option<isize> = None;
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&widget).size(13.0));
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(definition.title).size(13.0).strong());
+                            ui.label(egui::RichText::new(definition.description).size(10.0).color(Color32::from_rgb(150, 164, 184)));
+                        });
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if enabled {
+                                if ui.button("Удалить").on_hover_text("Убрать виджет из острова").clicked() { operation = Some(false); }
+                                let position = self.design.island_widgets.iter().position(|name| name == &widget_id).unwrap_or(0);
+                                if ui.add_enabled(position + 1 < self.design.island_widgets.len(), egui::Button::new("↓").small())
+                                    .on_hover_text("Переместить правее").clicked() { move_by = Some(1); }
+                                if ui.add_enabled(position > 0, egui::Button::new("↑").small())
+                                    .on_hover_text("Переместить левее").clicked() { move_by = Some(-1); }
+                            } else if ui.button("Добавить").on_hover_text("Добавить виджет на остров").clicked() { operation = Some(true); }
+                        });
+                    });
                     if enabled {
-                        if ui.button("Удалить").on_hover_text("Убрать виджет из острова").clicked() {
-                            operation = Some(false);
-                        }
-                        let position = self.design.island_widgets.iter().position(|name| name == &widget).unwrap_or(0);
-                        if ui.add_enabled(position > 0, egui::Button::new("↑").small())
-                            .on_hover_text("Переместить левее").clicked() { move_by = Some(-1); }
-                        if ui.add_enabled(position + 1 < self.design.island_widgets.len(), egui::Button::new("↓").small())
-                            .on_hover_text("Переместить правее").clicked() { move_by = Some(1); }
-                    } else if ui.button("Добавить").on_hover_text("Добавить виджет на остров").clicked() {
-                        operation = Some(true);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.checkbox(&mut compact_visible, "Компактный режим");
+                            ui.checkbox(&mut full_visible, "Полная панель");
+                            ui.checkbox(&mut show_title, "Заголовок");
+                            ui.checkbox(&mut show_details, "Дополнительные сведения");
+                        });
                     }
                 });
                 if let Some(add) = operation {
                     if add {
-                        self.design.hidden_island_widgets.retain(|name| name != &widget);
-                        if !self.design.island_widgets.iter().any(|name| name == &widget) {
-                            self.design.island_widgets.push(widget.clone());
-                        }
+                        if !self.design.island_widgets.contains(&widget_id) { self.design.island_widgets.push(widget_id.clone()); }
+                        self.design.hidden_island_widgets.retain(|name| name != &widget_id);
+                        self.design.widget_settings.entry(widget_id.clone()).or_default();
                     } else {
-                        self.design.island_widgets.retain(|name| name != &widget);
-                        self.design.hidden_island_widgets.retain(|name| name != &widget);
+                        self.design.island_widgets.retain(|name| name != &widget_id);
+                        self.design.hidden_island_widgets.retain(|name| name != &widget_id);
+                        self.design.compact_hidden_island_widgets.retain(|name| name != &widget_id);
+                        self.design.full_hidden_island_widgets.retain(|name| name != &widget_id);
+                    }
+                }
+                if enabled {
+                    if compact_visible != original_compact {
+                        self.design.compact_hidden_island_widgets.retain(|name| name != &widget_id);
+                        if !compact_visible { self.design.compact_hidden_island_widgets.push(widget_id.clone()); }
+                    }
+                    if full_visible != original_full {
+                        self.design.full_hidden_island_widgets.retain(|name| name != &widget_id);
+                        if !full_visible { self.design.full_hidden_island_widgets.push(widget_id.clone()); }
+                    }
+                    if show_title != original_options.show_title || show_details != original_options.show_details {
+                        self.design.widget_settings.insert(widget_id.clone(), widgets::WidgetSettings { show_title, show_details });
                     }
                 }
                 if let Some(delta) = move_by {
-                    if let Some(position) = self.design.island_widgets.iter().position(|name| name == &widget) {
+                    if let Some(position) = self.design.island_widgets.iter().position(|name| name == &widget_id) {
                         let target = (position as isize + delta) as usize;
-                        if target < self.design.island_widgets.len() {
-                            self.design.island_widgets.swap(position, target);
-                        }
+                        if target < self.design.island_widgets.len() { self.design.island_widgets.swap(position, target); }
                     }
                 }
             }
@@ -2109,7 +2139,11 @@ impl DynamicIslandApp {
                     ui.label("Точно вернуть стандартный набор?");
                     if ui.button("Подтвердить сброс").clicked() {
                         self.design.island_widgets = default_island_widgets();
+                        self.design.widget_schema_version = widgets::current_schema_version();
                         self.design.hidden_island_widgets.clear();
+                        self.design.compact_hidden_island_widgets.clear();
+                        self.design.full_hidden_island_widgets.clear();
+                        self.design.widget_settings = widgets::default_widget_settings();
                         self.confirm_widget_reset = false;
                     }
                     if ui.button("Отмена").clicked() {
@@ -2574,36 +2608,43 @@ impl DynamicIslandApp {
                 Self::native_add_text(&mut snapshot, if mode == Mode::CompactExpanded { "⌃" } else { "⌄" },
                     442.0, 5.0, 18.0, 28.0, 17.0, main, true, false);
                 Self::native_add_hit(&mut snapshot, 438.0, 2.0, 22.0, 30.0, Action::SetMode(next_mode));
-                let widgets: Vec<String> = self.design.island_widgets.iter()
-                    .filter(|name| !self.design.hidden_island_widgets.contains(name))
-                    .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
-                    .cloned().collect();
+                let widgets = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
+                    &self.design.compact_hidden_island_widgets);
                 let gap = island_card_gap(self.design.card_spacing);
                 let widths = weighted_card_widths(&widgets, 432.0, gap);
                 let mut x = 14.0;
                 for (index, widget) in widgets.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
-                    let color = match widget.as_str() { "Задачи" => warm, "Музыка" => cool, _ => violet };
+                    let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
                         [color[0], color[1], color[2], 22], [color[0], color[1], color[2], 72]);
+                    let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
                     match widget.as_str() {
-                        "Задачи" => {
-                            Self::native_add_text(&mut snapshot, "ЗАДАЧА", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                x + 10.0, 55.0, width - 18.0, 23.0, 11.0, main, true, false);
+                        "tasks" => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ЗАДАЧА", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                    x + 10.0, 55.0, width - 18.0, 23.0, 11.0, main, true, false);
+                            }
                         }
-                        "Музыка" => {
+                        "music" => {
                             if let Some(base) = self.native_artwork.as_ref() {
                                 let mut art = (**base).clone();
                                 art.x = x + 10.0; art.y = 46.0; art.size = 26.0;
                                 snapshot.artwork = Some(art);
                             }
-                            Self::native_add_text(&mut snapshot,
-                                if media.has_session { media.title.clone() } else { "Музыка не играет".to_owned() },
-                                x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
-                            Self::native_add_text(&mut snapshot,
-                                if media.has_session { media.artist.clone() } else { "Ожидание".to_owned() },
-                                x + 42.0, 53.0, width - 78.0, 12.0, 8.5, muted, false, false);
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot,
+                                    if media.has_session { media.title.clone() } else { "Музыка не играет".to_owned() },
+                                    x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot,
+                                    if media.has_session { media.artist.clone() } else { "Ожидание".to_owned() },
+                                    x + 42.0, 53.0, width - 78.0, 12.0, 8.5, muted, false, false);
+                            }
                             if media.has_session {
                                 for (label, action, offset) in [
                                     ("|◀", Action::PreviousTrack, 42.0),
@@ -2615,9 +2656,13 @@ impl DynamicIslandApp {
                                 }
                             }
                         }
-                        "Фокус" => {
-                            Self::native_add_text(&mut snapshot, "ФОКУС", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, remaining.as_str(), x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
+                        "focus" => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ФОКУС", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, remaining.as_str(), x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
+                            }
                             Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ" } else { "▶" },
                                 x + width - 30.0, 55.0, 22.0, 22.0, 14.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + width - 36.0, 50.0, 34.0, 30.0, Action::FocusToggle);
@@ -2660,40 +2705,47 @@ impl DynamicIslandApp {
                 Self::native_add_text(&mut snapshot, "—", 638.0, 7.0, 18.0, 28.0, 16.0, main, true, false);
                 Self::native_add_hit(&mut snapshot, 636.0, 4.0, 22.0, 32.0, Action::SetMode(Mode::Minimal));
 
-                let widgets: Vec<String> = self.design.island_widgets.iter()
-                    .filter(|name| !self.design.hidden_island_widgets.contains(name))
-                    .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
-                    .cloned().collect();
+                let widgets = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
+                    &self.design.full_hidden_island_widgets);
                 let gap = island_card_gap(self.design.card_spacing);
                 let widths = weighted_card_widths(&widgets, 624.0, gap);
                 let mut x = 18.0;
                 for (index, widget) in widgets.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
-                    let color = match widget.as_str() { "Задачи" => warm, "Музыка" => cool, _ => violet };
+                    let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
                         [color[0], color[1], color[2], 23], [color[0], color[1], color[2], 78]);
+                    let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
                     match widget.as_str() {
-                        "Задачи" => {
-                            Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                x + 14.0, 78.0, width - 28.0, 30.0, 13.0, main, true, false);
-                            Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {}", self.data.tasks.len()),
-                                x + 14.0, 130.0, width - 28.0, 18.0, 11.0, muted, false, false);
+                        "tasks" => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                                Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                    x + 14.0, 78.0, width - 28.0, 30.0, 13.0, main, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {}", self.data.tasks.len()),
+                                    x + 14.0, 130.0, width - 28.0, 18.0, 11.0, muted, false, false);
+                            }
                         }
-                        "Музыка" => {
+                        "music" => {
                             Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
                             if let Some(base) = self.native_artwork.as_ref() {
                                 let mut art = (**base).clone();
                                 art.x = x + 14.0; art.y = 76.0; art.size = 38.0;
                                 snapshot.artwork = Some(art);
                             }
-                            Self::native_add_text(&mut snapshot,
-                                if media.has_session && !media.title.is_empty() { media.title.clone() } else { "Нет воспроизведения".to_owned() },
-                                x + 60.0, 76.0, width - 74.0, 28.0, 12.0, main, true, false);
-                            Self::native_add_text(&mut snapshot,
-                                if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                else if media.has_session { media.source_app.clone() } else { "Запустите музыку".to_owned() },
-                                x + 60.0, 104.0, width - 74.0, 18.0, 10.0, muted, false, false);
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot,
+                                    if media.has_session && !media.title.is_empty() { media.title.clone() } else { "Нет воспроизведения".to_owned() },
+                                    x + 60.0, 76.0, width - 74.0, 28.0, 12.0, main, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot,
+                                    if media.has_session && !media.artist.is_empty() { media.artist.clone() }
+                                    else if media.has_session { media.source_app.clone() } else { "Запустите музыку".to_owned() },
+                                    x + 60.0, 104.0, width - 74.0, 18.0, 10.0, muted, false, false);
+                            }
                             if media.has_session {
                                 let control_y = 126.0;
                                 for (label, action, offset) in [
@@ -2706,11 +2758,15 @@ impl DynamicIslandApp {
                                 }
                             }
                         }
-                        "Фокус" => {
-                            Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, remaining.as_str(), x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
-                            Self::native_add_text(&mut snapshot, if self.focus_running { "В работе" } else { "Не запущен" },
-                                x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                        "focus" => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                                Self::native_add_text(&mut snapshot, remaining.as_str(), x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, if self.focus_running { "В работе" } else { "Не запущен" },
+                                    x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                            }
                             Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ Пауза" } else { "▶ Старт" },
                                 x + 14.0, 135.0, 64.0, 20.0, 11.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, Action::FocusToggle);
@@ -3097,7 +3153,7 @@ mod app_data_tests {
 
     #[test]
     fn weighted_card_widths_never_exceed_the_available_width() {
-        let names: Vec<String> = ["Задачи", "Музыка", "Фокус"].iter().map(|name| name.to_string()).collect();
+        let names = widgets::default_widget_ids();
         for total in [150.0_f32, 300.0, 428.0, 624.0] {
             for gap in [4.0_f32, 10.0, 16.0] {
                 let widths = weighted_card_widths(&names, total, gap);
@@ -3135,6 +3191,11 @@ mod app_data_tests {
         assert_eq!(restored.font_family, "Стандартный");
         assert_eq!(restored.font_size, 15.0);
         assert_eq!(restored.animation_intensity, default_animation_intensity());
+        assert_eq!(restored.widget_schema_version, widgets::current_schema_version());
+        assert_eq!(restored.island_widgets, widgets::default_widget_ids());
+        assert!(restored.compact_hidden_island_widgets.is_empty());
+        assert!(restored.full_hidden_island_widgets.is_empty());
+        assert!(restored.widget_settings.values().all(|options| options.show_title && options.show_details));
     }
 
     fn temporary_settings_path() -> PathBuf {
@@ -3197,13 +3258,25 @@ mod app_data_tests {
     #[test]
     fn widget_config_normalization_removes_duplicates_and_unknown_entries() {
         let mut design = DesignSettings {
-            island_widgets: vec!["Музыка".to_owned(), "Музыка".to_owned(), "Неизвестный".to_owned(), "Задачи".to_owned()],
+            island_widgets: vec!["Музыка".to_owned(), "music".to_owned(), "Неизвестный".to_owned(), "Задачи".to_owned()],
             hidden_island_widgets: vec!["Музыка".to_owned(), "Фокус".to_owned(), "Фокус".to_owned(), "Неизвестный".to_owned()],
+            compact_hidden_island_widgets: vec!["Задачи".to_owned(), "focus".to_owned(), "tasks".to_owned(), "unknown".to_owned()],
+            full_hidden_island_widgets: vec!["Музыка".to_owned(), "music".to_owned()],
+            widget_settings: std::collections::BTreeMap::from([
+                ("music".to_owned(), widgets::WidgetSettings { show_title: false, show_details: true }),
+                ("unknown".to_owned(), widgets::WidgetSettings { show_title: false, show_details: false }),
+            ]),
             ..DesignSettings::default()
         };
         normalize_widget_config(&mut design);
-        assert_eq!(design.island_widgets, vec!["Музыка".to_owned(), "Задачи".to_owned()]);
-        assert_eq!(design.hidden_island_widgets, vec!["Фокус".to_owned()]);
+        assert_eq!(design.island_widgets, vec!["music".to_owned(), "tasks".to_owned()]);
+        assert_eq!(design.hidden_island_widgets, vec!["focus".to_owned()]);
+        assert_eq!(design.compact_hidden_island_widgets, vec!["tasks".to_owned()]);
+        assert_eq!(design.full_hidden_island_widgets, vec!["music".to_owned()]);
+        assert_eq!(design.widget_settings.get("music"), Some(&widgets::WidgetSettings { show_title: false, show_details: true }));
+        assert!(!design.widget_settings.contains_key("unknown"));
+        assert!(design.widget_settings.contains_key("tasks"));
+        assert!(design.widget_settings.contains_key("focus"));
     }
 
     #[test]
@@ -3211,9 +3284,13 @@ mod app_data_tests {
         let mut design = DesignSettings::default();
         design.island_widgets.clear();
         design.hidden_island_widgets.clear();
+        design.compact_hidden_island_widgets.clear();
+        design.full_hidden_island_widgets.clear();
         normalize_widget_config(&mut design);
         assert!(design.island_widgets.is_empty());
         assert!(design.hidden_island_widgets.is_empty());
+        assert!(design.compact_hidden_island_widgets.is_empty());
+        assert!(design.full_hidden_island_widgets.is_empty());
     }
 
     #[test]
