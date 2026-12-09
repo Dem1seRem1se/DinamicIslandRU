@@ -2572,8 +2572,6 @@ impl DynamicIslandApp {
         let accent = self.design.accent;
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let warm = [255, 156, 92];
-        let cool = [98, 176, 255];
-        let violet = [170, 140, 255];
         let clock = Local::now().format("%H:%M").to_string();
         let date = russian_short_date();
         let next_task = self.data.tasks.iter().find(|task| !task.completed);

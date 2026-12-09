@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuiltinWidget {
     pub id: &'static str,
     pub title: &'static str,
@@ -54,7 +54,7 @@ fn normalize_ids(values: &mut Vec<String>) {
     let mut normalized: Vec<String> = Vec::with_capacity(values.len());
     for value in values.iter() {
         if let Some(id) = canonical_widget_id(value) {
-            if !normalized.iter().any(|existing| existing == id) { normalized.push(id.to_owned()); }
+            if !normalized.iter().any(|existing| existing.as_str() == id) { normalized.push(id.to_owned()); }
         }
     }
     *values = normalized;
@@ -75,15 +75,15 @@ pub fn normalize_config(
     globally_hidden.retain(|id| !active_ids.contains(id.as_str()));
     compact_hidden.retain(|id| active_ids.contains(id.as_str()));
     full_hidden.retain(|id| active_ids.contains(id.as_str()));
-    options.retain(|id, _| widget_definition(id).is_some());
+    options.retain(|id, _| widget_definition(id.as_str()).is_some());
     for widget in BUILTIN_WIDGETS { options.entry(widget.id.to_owned()).or_default(); }
     *schema_version = WIDGET_CONFIG_SCHEMA_VERSION;
 }
 pub fn visible_widget_ids(active: &[String], globally_hidden: &[String], mode_hidden: &[String]) -> Vec<String> {
     active.iter()
         .filter(|id| widget_definition(id.as_str()).is_some())
-        .filter(|id| !globally_hidden.iter().any(|hidden| hidden == *id)
-            && !mode_hidden.iter().any(|hidden| hidden == *id))
+        .filter(|id| !globally_hidden.iter().any(|hidden| hidden.as_str() == (*id).as_str())
+            && !mode_hidden.iter().any(|hidden| hidden.as_str() == (*id).as_str()))
         .cloned().collect()
 }
 
@@ -110,7 +110,7 @@ mod tests {
         let mut options = BTreeMap::new();
         normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
         assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
-        assert_eq!(active, vec!["tasks", "music", "focus"]);
+        assert_eq!(active, vec!["tasks".to_owned(), "music".to_owned(), "focus".to_owned()]);
         assert_eq!(options.len(), BUILTIN_WIDGETS.len());
     }
     #[test]
