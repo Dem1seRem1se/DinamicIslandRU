@@ -100,8 +100,8 @@ impl NativeIslandMode {
         match self {
             Self::Minimal => (190, 48),
             Self::Compact => (460, 96),
-            Self::CompactExpanded => (460, 270),
-            Self::Full => (660, 344),
+            Self::CompactExpanded => (460, 224),
+            Self::Full => (660, 296),
         }
     }
 }

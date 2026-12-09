@@ -839,16 +839,46 @@ fn settings_path() -> PathBuf {
         .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
     root.join("DynamicIslandRU-Rust").join("settings.json")
 }
+fn normalize_widget_config(design: &mut DesignSettings) {
+    const AVAILABLE: [&str; 3] = ["Задачи", "Музыка", "Фокус"];
+    let mut seen = std::collections::HashSet::new();
+    design.island_widgets.retain(|name| AVAILABLE.contains(&name.as_str()) && seen.insert(name.clone()));
+    let active: std::collections::HashSet<String> = design.island_widgets.iter().cloned().collect();
+    let mut hidden_seen = std::collections::HashSet::new();
+    design.hidden_island_widgets.retain(|name| AVAILABLE.contains(&name.as_str())
+        && !active.contains(name) && hidden_seen.insert(name.clone()));
+}
+
 fn load_design() -> DesignSettings {
-    std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut design = std::fs::read(settings_path()).ok()
+        .and_then(|bytes| serde_json::from_slice::<DesignSettings>(&bytes).ok())
+        .unwrap_or_default();
+    normalize_widget_config(&mut design);
+    design
 }
 fn save_design(s: &DesignSettings) -> Result<(), String> {
     let path = settings_path();
     std::fs::create_dir_all(path.parent().ok_or("Нет каталога настроек")?)
-        .map_err(|e| e.to_string())?;
-    // Windows rename does not replace an existing destination file.
-    let bytes = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+        .map_err(|e| format!("Не удалось создать каталог настроек: {e}"))?;
+    let mut normalized = s.clone();
+    normalize_widget_config(&mut normalized);
+    let bytes = serde_json::to_vec_pretty(&normalized).map_err(|e| format!("Не удалось сериализовать настройки: {e}"))?;
+    let temp_path = path.with_extension("json.tmp");
+    std::fs::write(&temp_path, bytes).map_err(|e| format!("Не удалось записать временный конфиг: {e}"))?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| {
+            let _ = std::fs::remove_file(&temp_path);
+            format!("Не удалось заменить старый конфиг: {e}")
+        })?;
+    }
+    if let Err(rename_error) = std::fs::rename(&temp_path, &path) {
+        std::fs::copy(&temp_path, &path).map_err(|copy_error| {
+            let _ = std::fs::remove_file(&temp_path);
+            format!("Не удалось завершить сохранение конфига (rename: {rename_error}; copy: {copy_error})")
+        })?;
+        std::fs::remove_file(&temp_path).map_err(|e| format!("Конфиг сохранён, но временный файл не удалён: {e}"))?;
+    }
+    Ok(())
 }
 
 fn island_position_path() -> PathBuf {
@@ -1977,35 +2007,48 @@ impl DynamicIslandApp {
         ui.add_space(12.0);
         glass_panel(ui, accent, 18, |ui| {
             ui.label(egui::RichText::new("КАРТОЧКИ И ИХ ПОРЯДОК").size(10.0).strong().color(accent));
-            ui.label(egui::RichText::new("Меняйте порядок стрелками. Скрытые карточки можно вернуть в любой момент.")
+            ui.label(egui::RichText::new("Добавляйте и удаляйте виджеты, а порядок меняйте стрелками.")
                 .size(11.0).color(Color32::from_rgb(158, 170, 188)));
             ui.add_space(8.0);
-            let mut widgets = self.design.island_widgets.clone();
+            // Explicit add/remove operations keep the persisted widget list authoritative.
             for widget in default_island_widgets() {
-                if !widgets.iter().any(|name| name == &widget) { widgets.push(widget); }
-            }
-            for widget in widgets {
-                let mut enabled = !self.design.hidden_island_widgets.iter().any(|name| name == &widget);
+                let enabled = self.design.island_widgets.iter().any(|name| name == &widget)
+                    && !self.design.hidden_island_widgets.iter().any(|name| name == &widget);
+                let mut operation: Option<bool> = None;
+                let mut move_by: Option<isize> = None;
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut enabled, &widget);
+                    ui.label(egui::RichText::new(&widget).size(13.0));
                     if enabled {
+                        if ui.button("Удалить").on_hover_text("Убрать виджет из острова").clicked() {
+                            operation = Some(false);
+                        }
                         let position = self.design.island_widgets.iter().position(|name| name == &widget).unwrap_or(0);
-                        if ui.add_enabled(position > 0, egui::Button::new("↑").small()).on_hover_text("Переместить левее").clicked() {
-                            self.design.island_widgets.swap(position, position - 1);
-                        }
+                        if ui.add_enabled(position > 0, egui::Button::new("↑").small())
+                            .on_hover_text("Переместить левее").clicked() { move_by = Some(-1); }
                         if ui.add_enabled(position + 1 < self.design.island_widgets.len(), egui::Button::new("↓").small())
-                            .on_hover_text("Переместить правее").clicked() {
-                            self.design.island_widgets.swap(position, position + 1);
-                        }
+                            .on_hover_text("Переместить правее").clicked() { move_by = Some(1); }
+                    } else if ui.button("Добавить").on_hover_text("Добавить виджет на остров").clicked() {
+                        operation = Some(true);
                     }
                 });
-                if enabled {
-                    self.design.hidden_island_widgets.retain(|name| name != &widget);
-                    if !self.design.island_widgets.iter().any(|name| name == &widget) {
-                        self.design.island_widgets.push(widget.clone());
+                if let Some(add) = operation {
+                    if add {
+                        self.design.hidden_island_widgets.retain(|name| name != &widget);
+                        if !self.design.island_widgets.iter().any(|name| name == &widget) {
+                            self.design.island_widgets.push(widget.clone());
+                        }
+                    } else {
+                        self.design.island_widgets.retain(|name| name != &widget);
+                        self.design.hidden_island_widgets.retain(|name| name != &widget);
                     }
-                } else if !self.design.hidden_island_widgets.iter().any(|name| name == &widget) {
-                    self.design.hidden_island_widgets.push(widget.to_owned());
+                }
+                if let Some(delta) = move_by {
+                    if let Some(position) = self.design.island_widgets.iter().position(|name| name == &widget) {
+                        let target = (position as isize + delta) as usize;
+                        if target < self.design.island_widgets.len() {
+                            self.design.island_widgets.swap(position, target);
+                        }
+                    }
                 }
             }
             ui.add_space(6.0);
@@ -2512,11 +2555,16 @@ impl DynamicIslandApp {
                                 x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
                             Self::native_add_text(&mut snapshot,
                                 if media.has_session { media.artist.clone() } else { "Ожидание".to_owned() },
-                                x + 42.0, 59.0, width - 78.0, 15.0, 9.0, muted, false, false);
+                                x + 42.0, 53.0, width - 78.0, 12.0, 8.5, muted, false, false);
                             if media.has_session {
-                                Self::native_add_text(&mut snapshot, if media.is_playing { "Ⅱ" } else { "▶" },
-                                    x + width - 34.0, 48.0, 24.0, 24.0, 15.0, main, true, false);
-                                Self::native_add_hit(&mut snapshot, x + width - 38.0, 42.0, 32.0, 36.0, Action::TogglePlayback);
+                                for (label, action, offset) in [
+                                    ("|◀", Action::PreviousTrack, 42.0),
+                                    (if media.is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 68.0),
+                                    ("▶|", Action::NextTrack, 94.0),
+                                ] {
+                                    Self::native_add_text(&mut snapshot, label, x + offset, 66.0, 22.0, 18.0, 11.0, main, true, false);
+                                    Self::native_add_hit(&mut snapshot, x + offset - 3.0, 63.0, 26.0, 22.0, action);
+                                }
                             }
                         }
                         "Фокус" => {
@@ -2574,32 +2622,32 @@ impl DynamicIslandApp {
                 for (index, widget) in widgets.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = match widget.as_str() { "Задачи" => warm, "Музыка" => cool, _ => violet };
-                    Self::native_add_shape(&mut snapshot, x, 52.0, width, 146.0, 20.0,
+                    Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
                         [color[0], color[1], color[2], 23], [color[0], color[1], color[2], 78]);
                     match widget.as_str() {
                         "Задачи" => {
-                            Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
                             Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                x + 14.0, 92.0, width - 28.0, 38.0, 15.0, main, true, false);
+                                x + 14.0, 78.0, width - 28.0, 30.0, 13.0, main, true, false);
                             Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {}", self.data.tasks.len()),
-                                x + 14.0, 160.0, width - 28.0, 18.0, 11.0, muted, false, false);
+                                x + 14.0, 130.0, width - 28.0, 18.0, 11.0, muted, false, false);
                         }
                         "Музыка" => {
-                            Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
                             if let Some(base) = self.native_artwork.as_ref() {
                                 let mut art = (**base).clone();
-                                art.x = x + 14.0; art.y = 91.0; art.size = 48.0;
+                                art.x = x + 14.0; art.y = 76.0; art.size = 38.0;
                                 snapshot.artwork = Some(art);
                             }
                             Self::native_add_text(&mut snapshot,
                                 if media.has_session && !media.title.is_empty() { media.title.clone() } else { "Нет воспроизведения".to_owned() },
-                                x + 70.0, 91.0, width - 84.0, 36.0, 14.0, main, true, false);
+                                x + 60.0, 76.0, width - 74.0, 28.0, 12.0, main, true, false);
                             Self::native_add_text(&mut snapshot,
                                 if media.has_session && !media.artist.is_empty() { media.artist.clone() }
                                 else if media.has_session { media.source_app.clone() } else { "Запустите музыку".to_owned() },
-                                x + 70.0, 127.0, width - 84.0, 22.0, 11.0, muted, false, false);
+                                x + 60.0, 104.0, width - 74.0, 18.0, 10.0, muted, false, false);
                             if media.has_session {
-                                let control_y = 157.0;
+                                let control_y = 126.0;
                                 for (label, action, offset) in [
                                     ("|◀", Action::PreviousTrack, 14.0),
                                     (if media.is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
@@ -2612,14 +2660,14 @@ impl DynamicIslandApp {
                         }
                         "Фокус" => {
                             Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                            Self::native_add_text(&mut snapshot, remaining.as_str(), x + 14.0, 91.0, width - 28.0, 40.0, 26.0, main, true, true);
+                            Self::native_add_text(&mut snapshot, remaining.as_str(), x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
                             Self::native_add_text(&mut snapshot, if self.focus_running { "В работе" } else { "Не запущен" },
-                                x + 14.0, 137.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                                x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
                             Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ Пауза" } else { "▶ Старт" },
-                                x + 14.0, 164.0, 64.0, 20.0, 11.0, main, true, false);
-                            Self::native_add_hit(&mut snapshot, x + 10.0, 158.0, 74.0, 30.0, Action::FocusToggle);
-                            Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 164.0, 64.0, 20.0, 10.0, muted, false, false);
-                            Self::native_add_hit(&mut snapshot, x + 86.0, 158.0, 72.0, 30.0, Action::FocusReset);
+                                x + 14.0, 135.0, 64.0, 20.0, 11.0, main, true, false);
+                            Self::native_add_hit(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, Action::FocusToggle);
+                            Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 135.0, 64.0, 20.0, 10.0, muted, false, false);
+                            Self::native_add_hit(&mut snapshot, x + 86.0, 129.0, 72.0, 30.0, Action::FocusReset);
                         }
                         _ => {}
                     }
@@ -2632,21 +2680,21 @@ impl DynamicIslandApp {
                     let tab_width = (tab.chars().count() as f32 * 7.2 + 42.0).clamp(78.0, 116.0);
                     let selected = selected_tab == *tab;
                     if selected {
-                        Self::native_add_shape(&mut snapshot, tab_x, 211.0, tab_width, 28.0, 14.0,
+                        Self::native_add_shape(&mut snapshot, tab_x, 165.0, tab_width, 28.0, 14.0,
                             [accent[0], accent[1], accent[2], 70], [accent[0], accent[1], accent[2], 120]);
                     }
-                    Self::native_add_text(&mut snapshot, tab.clone(), tab_x + 9.0, 216.0, tab_width - 28.0, 18.0,
+                    Self::native_add_text(&mut snapshot, tab.clone(), tab_x + 9.0, 170.0, tab_width - 28.0, 18.0,
                         11.0, if selected { main } else { muted }, selected, false);
-                    Self::native_add_hit(&mut snapshot, tab_x, 209.0, tab_width - 18.0, 32.0, Action::SelectTab(tab.clone()));
+                    Self::native_add_hit(&mut snapshot, tab_x, 163.0, tab_width - 18.0, 32.0, Action::SelectTab(tab.clone()));
                     if selected && tabs.len() > 1 {
-                        Self::native_add_text(&mut snapshot, "×", tab_x + tab_width - 19.0, 215.0, 15.0, 18.0, 11.0, muted, true, false);
-                        Self::native_add_hit(&mut snapshot, tab_x + tab_width - 21.0, 209.0, 20.0, 32.0, Action::RemoveTab(tab.clone()));
+                        Self::native_add_text(&mut snapshot, "×", tab_x + tab_width - 19.0, 169.0, 15.0, 18.0, 11.0, muted, true, false);
+                        Self::native_add_hit(&mut snapshot, tab_x + tab_width - 21.0, 163.0, 20.0, 32.0, Action::RemoveTab(tab.clone()));
                     }
                     tab_x += tab_width + 6.0;
                 }
-                Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 215.0, 18.0, 18.0, 15.0, accent_rgba, true, false);
-                Self::native_add_hit(&mut snapshot, tab_x, 209.0, 24.0, 32.0, Action::AddTab);
-                self.native_add_selected_tab_content(&mut snapshot, &media, 250.0, 620.0, &main, &muted);
+                Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 169.0, 18.0, 18.0, 15.0, accent_rgba, true, false);
+                Self::native_add_hit(&mut snapshot, tab_x, 163.0, 24.0, 32.0, Action::AddTab);
+                self.native_add_selected_tab_content(&mut snapshot, &media, 198.0, 620.0, &main, &muted);
             }
         }
         snapshot
@@ -3039,6 +3087,28 @@ mod app_data_tests {
         assert_eq!(restored.font_family, "Стандартный");
         assert_eq!(restored.font_size, 15.0);
         assert_eq!(restored.animation_intensity, default_animation_intensity());
+    }
+
+    #[test]
+    fn widget_config_normalization_removes_duplicates_and_unknown_entries() {
+        let mut design = DesignSettings {
+            island_widgets: vec!["Музыка".to_owned(), "Музыка".to_owned(), "Неизвестный".to_owned(), "Задачи".to_owned()],
+            hidden_island_widgets: vec!["Музыка".to_owned(), "Фокус".to_owned(), "Фокус".to_owned(), "Неизвестный".to_owned()],
+            ..DesignSettings::default()
+        };
+        normalize_widget_config(&mut design);
+        assert_eq!(design.island_widgets, vec!["Музыка".to_owned(), "Задачи".to_owned()]);
+        assert_eq!(design.hidden_island_widgets, vec!["Фокус".to_owned()]);
+    }
+
+    #[test]
+    fn widget_config_supports_removing_every_widget() {
+        let mut design = DesignSettings::default();
+        design.island_widgets.clear();
+        design.hidden_island_widgets.clear();
+        normalize_widget_config(&mut design);
+        assert!(design.island_widgets.is_empty());
+        assert!(design.hidden_island_widgets.is_empty());
     }
 
     #[test]
