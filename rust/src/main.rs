@@ -498,11 +498,11 @@ fn apply_island_glass_style(ui: &mut egui::Ui, accent: Color32, opacity: f32) {
     let accent_line = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 170));
     let visuals = &mut style.visuals;
     visuals.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 16));
-    visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(16);
+    visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 16));
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 36)));
     visuals.widgets.inactive.corner_radius = CornerRadius::same(12);
     visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 38));
-    visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(38);
+    visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 38));
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 84)));
     visuals.widgets.hovered.corner_radius = CornerRadius::same(12);
     visuals.widgets.active.weak_bg_fill = accent_fill;
@@ -1169,11 +1169,11 @@ fn show_island_tabs(
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 26.0), Sense::click());
                 if is_selected {
                     ui.painter().rect_filled(rect, 13.0,
-                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 70));
+                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 70)));
                     ui.painter().rect_stroke(rect, 13.0,
-                        Stroke::new(1.0, Color32::from_white_alpha(90)), StrokeKind::Inside);
+                        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 90))), StrokeKind::Inside);
                 } else if response.hovered() {
-                    ui.painter().rect_filled(rect, 13.0, Color32::from_white_alpha(20));
+                    ui.painter().rect_filled(rect, 13.0, Color32::from_white_alpha(opacity_alpha(opacity, 20)));
                 }
                 ui.painter().text(rect.center(), Align2::CENTER_CENTER, &tab, font,
                     if is_selected { Color32::WHITE } else { text_muted });
