@@ -1630,10 +1630,13 @@ fn main() -> eframe::Result {
     if let egui_wgpu::WgpuSetup::CreateNew(create_new) = &mut wgpu_options.wgpu_setup {
         #[cfg(windows)]
         {
-            // WGPU_BACKEND from the environment still takes precedence.
-            create_new.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
+            // Per-pixel alpha for the floating island depends on the DirectComposition visual
+            // swapchain. Do not let WGPU_BACKEND silently select Vulkan/GL here: those paths do
+            // not provide the same transparent island presentation contract.
+            create_new.instance_descriptor.backends = wgpu::Backends::DX12;
+            create_new.instance_descriptor.backend_options.dx12.presentation_system =
+                wgpu::Dx12SwapchainKind::DxgiFromVisual;
         }
-        create_new.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
     }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
