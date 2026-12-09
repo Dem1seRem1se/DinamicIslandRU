@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::thread;
 use serde::{Deserialize, Serialize};
 
-use chrono::Local;
+use chrono::{Datelike, Local};
 use eframe::egui_wgpu::{self, wgpu};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Sense, Stroke,
@@ -19,7 +19,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.2.11";
+const APP_VERSION: &str = "0.2.12";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -417,7 +417,7 @@ impl GlassShaderCallback {
         Self {
             params: [
                 size.x.max(1.0), size.y.max(1.0), time,
-                design.opacity.clamp(0.05, 1.0),
+                design.opacity.clamp(0.0, 1.0),
                 (corner as f32 * 2.0 / size.y.max(1.0)).clamp(0.02, 0.9),
                 design.glow.clamp(0.0, 1.0),
                 0.0, 0.0,
@@ -490,20 +490,20 @@ fn add_island_glass_shader(
     }
 }
 
-fn apply_island_glass_style(ui: &mut egui::Ui, accent: Color32) {
+fn apply_island_glass_style(ui: &mut egui::Ui, accent: Color32, opacity: f32) {
     let style = ui.style_mut();
     style.spacing.item_spacing = Vec2::new(8.0, 4.0);
     style.spacing.button_padding = Vec2::new(8.0, 3.0);
-    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90);
-    let accent_line = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 170);
+    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 90));
+    let accent_line = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 170));
     let visuals = &mut style.visuals;
-    visuals.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(16);
-    visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(16);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(36));
+    visuals.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 16));
+    visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 16));
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 36)));
     visuals.widgets.inactive.corner_radius = CornerRadius::same(12);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(38);
-    visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(38);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(84));
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 38));
+    visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 38));
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 84)));
     visuals.widgets.hovered.corner_radius = CornerRadius::same(12);
     visuals.widgets.active.weak_bg_fill = accent_fill;
     visuals.widgets.active.bg_fill = accent_fill;
@@ -512,33 +512,8 @@ fn apply_island_glass_style(ui: &mut egui::Ui, accent: Color32) {
     visuals.selection.bg_fill = accent_fill;
 }
 
-/// Frosted-glass card. The glass layers are painted into a slot reserved *before* the content,
-/// so text and controls always stay on top of the sheen.
-fn glass_card(
-    ui: &mut egui::Ui,
-    tint: Color32,
-    radius: u8,
-    pad: i8,
-    outer_width: f32,
-    outer_height: f32,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    let slot = ui.painter().add(egui::Shape::Noop);
-    let inner_width = (outer_width - 2.0 * pad as f32).max(1.0);
-    let inner_height = (outer_height - 2.0 * pad as f32).max(0.0);
-    let response = egui::Frame::default()
-        .inner_margin(egui::Margin::same(pad))
-        .show(ui, |ui| {
-            // Fixed card slots must not grow to the natural width of nested horizontal rows.
-            // This was allowing the music card to push the focus card outside the island.
-            ui.set_min_width(inner_width);
-            ui.set_max_width(inner_width);
-            ui.set_min_height(inner_height);
-            ui.set_clip_rect(ui.max_rect());
-            add_contents(ui);
-        })
-        .response;
-    let rect = response.rect;
+/// Layers of the frosted-glass card plate: base, tint, sheen, rim and specular top edge.
+fn glass_card_shapes(rect: egui::Rect, tint: Color32, radius: u8, opacity: f32) -> Vec<egui::Shape> {
     let rounding = CornerRadius::same(radius);
     let sheen_bottom = rect.top() + (rect.height() * 0.46).min(64.0);
     let sheen = egui::Rect::from_min_max(
@@ -547,36 +522,81 @@ fn glass_card(
     );
     let sheen_radius = radius.saturating_sub(1);
     let inset = radius as f32 * 0.9;
-    let shapes = vec![
-        egui::Shape::rect_filled(rect, rounding, Color32::from_white_alpha(11)),
+    vec![
+        egui::Shape::rect_filled(rect, rounding, Color32::from_white_alpha(opacity_alpha(opacity, 11))),
         egui::Shape::rect_filled(
             rect,
             rounding,
-            Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), 30),
+            Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), opacity_alpha(opacity, 30)),
         ),
         egui::Shape::rect_filled(
             sheen,
             CornerRadius { nw: sheen_radius, ne: sheen_radius, sw: 10, se: 10 },
-            Color32::from_white_alpha(17),
+            Color32::from_white_alpha(opacity_alpha(opacity, 17)),
         ),
         egui::Shape::rect_stroke(
             rect,
             rounding,
-            Stroke::new(1.0, Color32::from_white_alpha(52)),
+            Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 52))),
             StrokeKind::Inside,
         ),
         egui::Shape::rect_stroke(
             rect.shrink(2.0),
             CornerRadius::same(radius.saturating_sub(2)),
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), 26)),
+            Stroke::new(1.0, Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), opacity_alpha(opacity, 26))),
             StrokeKind::Inside,
         ),
         egui::Shape::line_segment(
             [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
-            Stroke::new(1.0, Color32::from_white_alpha(105)),
+            Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 105))),
         ),
-    ];
-    ui.painter().set(slot, egui::Shape::Vec(shapes));
+    ]
+}
+
+/// Frosted-glass card.
+///
+/// With a positive `outer_height` the card has an exact `outer_width` x `outer_height` slot in the
+/// parent layout and its content is laid out top-down inside it and clipped to it. Content can no
+/// longer inherit the parent's horizontal layout (which put every line of a card on one row and
+/// pushed the cards out of the island) or grow the slot. With `outer_height == 0.0` the card is
+/// as tall as its content (used for the tab panel).
+fn glass_card(
+    ui: &mut egui::Ui,
+    tint: Color32,
+    radius: u8,
+    pad: i8,
+    outer_width: f32,
+    outer_height: f32,
+    opacity: f32,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    if outer_height > 0.0 {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(outer_width.max(1.0), outer_height), Sense::hover());
+        ui.painter().add(egui::Shape::Vec(glass_card_shapes(rect, tint, radius, opacity)));
+        let inner = rect.shrink(pad as f32);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::top_down(egui::Align::Min))
+                .id_salt(("glass-card", rect.min.x.round() as i32, rect.min.y.round() as i32)),
+        );
+        child.set_clip_rect(inner.intersect(ui.clip_rect()));
+        add_contents(&mut child);
+        return;
+    }
+
+    let slot = ui.painter().add(egui::Shape::Noop);
+    let inner_width = (outer_width - 2.0 * pad as f32).max(1.0);
+    let response = egui::Frame::default()
+        .inner_margin(egui::Margin::same(pad))
+        .show(ui, |ui| {
+            ui.set_min_width(inner_width);
+            ui.set_max_width(inner_width);
+            ui.set_clip_rect(ui.max_rect());
+            ui.vertical(|ui| add_contents(ui));
+        })
+        .response;
+    ui.painter().set(slot, egui::Shape::Vec(glass_card_shapes(response.rect, tint, radius, opacity)));
 }
 
 
@@ -611,6 +631,42 @@ fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl F
         Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 28)),
         StrokeKind::Inside,
     );
+}
+
+/// Sidebar entry: fixed icon column, left-aligned single-line label, no wrapping.
+/// The symbol "island" is drawn as a pill outline (no dependency on font glyph coverage).
+fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent: Color32) -> bool {
+    let width = ui.available_width().clamp(120.0, 200.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 42.0), Sense::click());
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, 12.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 225));
+        painter.rect_stroke(rect, 12.0, Stroke::new(1.2, accent), StrokeKind::Inside);
+    } else if response.hovered() {
+        painter.rect_filled(rect, 12.0, Color32::from_white_alpha(16));
+    }
+    let foreground = if selected { Color32::WHITE } else { Color32::from_rgb(190, 198, 210) };
+    let icon_center = Pos2::new(rect.left() + 26.0, rect.center().y);
+    if symbol == "island" {
+        painter.rect_stroke(
+            egui::Rect::from_center_size(icon_center, Vec2::new(19.0, 10.0)),
+            5.0,
+            Stroke::new(1.6, foreground),
+            StrokeKind::Inside,
+        );
+    } else {
+        painter.text(icon_center, Align2::CENTER_CENTER, symbol, FontId::proportional(16.0), foreground);
+    }
+    let text_left = rect.left() + 50.0;
+    let max_text_width = (rect.right() - text_left - 8.0).max(20.0);
+    let mut font_size = 14.0;
+    let mut galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(font_size), foreground);
+    while galley.size().x > max_text_width && font_size > 10.5 {
+        font_size -= 0.5;
+        galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(font_size), foreground);
+    }
+    painter.galley(Pos2::new(text_left, rect.center().y - galley.size().y * 0.5), galley, foreground);
+    response.clicked()
 }
 
 fn glass_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, size: f32) -> bool {
@@ -1091,6 +1147,7 @@ fn show_island_tabs(
     focus_running: bool,
     media: &MediaSnapshot,
     accent: Color32,
+    opacity: f32,
     min_content_height: f32,
 ) -> bool {
     let mut changed = false;
@@ -1101,7 +1158,7 @@ fn show_island_tabs(
     let text_main = Color32::from_rgb(244, 247, 252);
     let text_muted = Color32::from_white_alpha(165);
     let width = ui.available_width();
-    glass_card(ui, accent, 22, 10, width, 0.0, |ui| {
+    glass_card(ui, accent, 22, 10, width, 0.0, opacity, |ui| {
         let mut remove_tab: Option<String> = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
@@ -1112,11 +1169,11 @@ fn show_island_tabs(
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 26.0), Sense::click());
                 if is_selected {
                     ui.painter().rect_filled(rect, 13.0,
-                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 70));
+                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 70)));
                     ui.painter().rect_stroke(rect, 13.0,
-                        Stroke::new(1.0, Color32::from_white_alpha(90)), StrokeKind::Inside);
+                        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 90))), StrokeKind::Inside);
                 } else if response.hovered() {
-                    ui.painter().rect_filled(rect, 13.0, Color32::from_white_alpha(20));
+                    ui.painter().rect_filled(rect, 13.0, Color32::from_white_alpha(opacity_alpha(opacity, 20)));
                 }
                 ui.painter().text(rect.center(), Align2::CENTER_CENTER, &tab, font,
                     if is_selected { Color32::WHITE } else { text_muted });
@@ -1203,6 +1260,42 @@ fn show_island_tabs(
         });
     });
     changed
+}
+
+/// Short Russian date for the island header, e.g. «СР 09 ДЕК».
+fn short_date_ru(date: chrono::NaiveDate) -> String {
+    const DAYS: [&str; 7] = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
+    const MONTHS: [&str; 12] = ["ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК"];
+    format!(
+        "{} {:02} {}",
+        DAYS[date.weekday().num_days_from_monday() as usize],
+        date.day(),
+        MONTHS[date.month0() as usize]
+    )
+}
+
+fn russian_short_date() -> String {
+    short_date_ru(Local::now().date_naive())
+}
+
+/// Relative width of an island card: music needs the most room for the title and controls.
+fn island_card_weight(name: &str) -> f32 {
+    match name {
+        "Музыка" => 1.5,
+        "Фокус" => 1.2,
+        _ => 1.0,
+    }
+}
+
+/// Splits `total` points between cards. Widths are rounded down, so the cards plus the gaps
+/// never exceed `total` (the old fixed minimums could push the last card out of the island).
+fn weighted_card_widths(names: &[String], total: f32, gap: f32) -> Vec<f32> {
+    if names.is_empty() { return Vec::new(); }
+    let usable = (total - gap * names.len().saturating_sub(1) as f32).max(1.0);
+    let weight_sum: f32 = names.iter().map(|name| island_card_weight(name)).sum();
+    names.iter()
+        .map(|name| (usable * island_card_weight(name) / weight_sum).floor().max(1.0))
+        .collect()
 }
 
 fn format_duration(seconds: u64) -> String {
@@ -1522,13 +1615,30 @@ fn main() -> eframe::Result {
     let mut viewport = ViewportBuilder::default()
         .with_title(APP_TITLE)
         .with_inner_size([1180.0, 760.0])
-        .with_min_inner_size([900.0, 620.0]);
+        .with_min_inner_size([900.0, 620.0])
+        // The WGPU painter is shared by all windows: its alpha mode is chosen from the root window,
+        // so the root must be created transparent for the floating island to be see-through.
+        // The main window stays opaque: ui() paints a solid backdrop first.
+        .with_transparent(true);
     if let Some((rgba, width, height)) = decode_icon(APP_ICON_PNG) {
         viewport = viewport.with_icon(Arc::new(egui::IconData { rgba, width, height }));
+    }
+    // The default DX12 swapchain (DxgiFromHwnd) is always opaque, so window transparency and the
+    // island opacity setting had no visible effect. DxgiFromVisual composes through DirectComposition
+    // and supports alpha; Vulkan on Windows has no reliable window transparency, so use DX12.
+    let mut wgpu_options = egui_wgpu::WgpuConfiguration::default();
+    if let egui_wgpu::WgpuSetup::CreateNew(create_new) = &mut wgpu_options.wgpu_setup {
+        #[cfg(windows)]
+        {
+            // WGPU_BACKEND from the environment still takes precedence.
+            create_new.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
+        }
+        create_new.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
     }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport,
+        wgpu_options,
         ..Default::default()
     };
 
@@ -1554,7 +1664,12 @@ struct DynamicIslandApp {
     calendar_details: String,
     system_status: String,
     app_started_at: Instant,
+    // Shared monotonic origin: show_island_viewport is called repeatedly, so the shader clock
+    // must not be reset every frame or the Liquid Glass animation appears frozen.
+    glass_animation_started_at: Instant,
     glass_target_format: Option<wgpu::TextureFormat>,
+    island_transparent: bool,
+    graphics_backend: String,
     data_status: String,
     focus_total_secs: f64,
     focus_remaining_secs: f64,
@@ -1612,7 +1727,15 @@ impl DynamicIslandApp {
             calendar_details: String::new(),
             system_status: String::new(),
             app_started_at: Instant::now(),
+            glass_animation_started_at: Instant::now(),
             glass_target_format: cc.wgpu_render_state.as_ref().map(|state| state.target_format),
+            // DX12 + DirectComposition visual (configured in main) gives a truly transparent swapchain.
+            island_transparent: cc.wgpu_render_state.as_ref()
+                .map(|state| state.adapter.get_info().backend == wgpu::Backend::Dx12)
+                .unwrap_or(false),
+            graphics_backend: cc.wgpu_render_state.as_ref()
+                .map(|state| { let info = state.adapter.get_info(); format!("{:?} · {}", info.backend, info.name) })
+                .unwrap_or_else(|| "недоступно".to_owned()),
             data_status: String::new(),
             focus_total_secs,
             focus_remaining_secs: focus_total_secs,
@@ -1648,7 +1771,7 @@ impl DynamicIslandApp {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
             ("⌂", "Главная"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
-            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("✦", "Конструктор острова"), ("⚙", "Настройки"),
+            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
@@ -1671,21 +1794,7 @@ impl DynamicIslandApp {
             ui.add_space(9.0);
             for (symbol, page) in pages {
                 let selected = self.active_page == page;
-                let selected_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 225);
-                let selected_stroke = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 255);
-                let response = ui.add_sized(
-                    [190.0, 46.0],
-                    egui::Button::new(
-                        egui::RichText::new(format!("  {symbol}     {page}"))
-                            .size(14.0)
-                            .strong()
-                            .color(if selected { Color32::WHITE } else { Color32::from_rgb(190, 198, 210) }),
-                    )
-                    .fill(if selected { selected_fill } else { Color32::TRANSPARENT })
-                    .stroke(if selected { Stroke::new(1.2, selected_stroke) } else { Stroke::NONE })
-                    .corner_radius(CornerRadius::same(12)),
-                );
-                if response.clicked() {
+                if nav_item(ui, symbol, page, selected, accent) {
                     self.active_page = page.to_owned();
                 }
             }
@@ -2188,6 +2297,8 @@ impl DynamicIslandApp {
             ui.label(format!("Семейство ОС: {}", if cfg!(windows) { "Windows" } else if cfg!(target_os = "linux") { "Linux" } else if cfg!(target_os = "macos") { "macOS" } else { "другая" }));
             ui.label(format!("Версия приложения: {}", APP_VERSION));
             ui.label("Графический интерфейс: egui / eframe 0.38 · WGPU");
+            ui.label(format!("Видеоадаптер: {}", self.graphics_backend));
+            ui.label(format!("Прозрачность острова: {}", if self.island_transparent { "настоящая (DX12 + DirectComposition)" } else { "резервный режим (обрезка окна)" }));
             ui.label(format!("Время работы приложения: {}", format_duration(self.app_started_at.elapsed().as_secs())));
         });
         ui.add_space(10.0);
@@ -2237,8 +2348,14 @@ impl DynamicIslandApp {
                 .filter(|name| !self.design.hidden_island_widgets.contains(name))
                 .cloned().collect();
             let preview_width = ui.available_width().min(720.0);
+            // A lighter backdrop behind the mock-up makes the opacity setting visible.
             egui::Frame::default()
-                .fill(Color32::from_rgba_unmultiplied(13, 18, 28, (self.design.opacity.clamp(0.05, 1.0) * 255.0) as u8))
+                .fill(Color32::from_rgb(86, 110, 152))
+                .corner_radius(CornerRadius::same(22))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+            egui::Frame::default()
+                .fill(Color32::from_rgba_unmultiplied(13, 18, 28, (self.design.opacity.clamp(0.0, 1.0) * 255.0) as u8))
                 .stroke(Stroke::new(1.0 + self.design.border_strength.clamp(0.0, 1.0) * 1.5,
                     Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 80 + (self.design.border_strength * 120.0) as u8)))
                 .corner_radius(CornerRadius::same((self.design.radius.clamp(0.12, 0.36) * 100.0) as u8))
@@ -2246,7 +2363,7 @@ impl DynamicIslandApp {
                 .show(ui, |ui| {
                     ui.set_min_width((preview_width - 32.0).max(280.0));
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("СР 08 ДЕК").size(10.0).color(Color32::from_white_alpha(150)));
+                        ui.label(egui::RichText::new(russian_short_date()).size(10.0).color(Color32::from_white_alpha(150)));
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string())
                                 .size(15.0).strong().monospace().color(Color32::WHITE));
@@ -2268,7 +2385,7 @@ impl DynamicIslandApp {
                                     "Фокус" => (Color32::from_rgb(170, 140, 255), "25:00"),
                                     _ => (accent, "Виджет"),
                                 };
-                                glass_card(ui, color, 18, 10, width, 76.0, |ui| {
+                                glass_card(ui, color, 18, 10, width, 76.0, self.design.opacity, |ui| {
                                     glass_text(ui, name.to_uppercase(), 9.0, Color32::from_white_alpha(155), true);
                                     ui.add_space(5.0);
                                     glass_text(ui, subtitle, 12.0, Color32::WHITE, true);
@@ -2279,6 +2396,7 @@ impl DynamicIslandApp {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new("Заметки  ·  Календарь  ·  Быстрые вкладки")
                         .size(10.0).color(Color32::from_white_alpha(130)));
+                });
                 });
         });
 
@@ -2359,7 +2477,7 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b()))
                     .size(11.0).color(Color32::from_rgb(158, 170, 188)));
             });
-            ui.add(egui::Slider::new(&mut self.design.opacity, 0.05..=1.0).text("Непрозрачность фона").step_by(0.01));
+            ui.add(egui::Slider::new(&mut self.design.opacity, 0.0..=1.0).text("Непрозрачность фона").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.border_strength, 0.0..=1.0).text("Выраженность рамки").step_by(0.01));
@@ -2514,7 +2632,8 @@ impl DynamicIslandApp {
         let island_tabs = Arc::clone(&self.island_tabs);
         let island_design = Arc::new(Mutex::new(self.design.clone()));
         let glass_target_format = self.glass_target_format;
-        let shader_time = self.app_started_at.elapsed().as_secs_f32();
+        let island_transparent = self.island_transparent;
+        let animation_started_at = self.glass_animation_started_at;
         let calendar_events = self.data.calendar_events.clone();
         let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
         let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
@@ -2550,6 +2669,7 @@ impl DynamicIslandApp {
             let island_ui_ctx = island_ctx.clone();
 
             let glass_design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
+            let shader_time = animation_started_at.elapsed().as_secs_f32();
             let accent = Color32::from_rgb(glass_design.accent[0], glass_design.accent[1], glass_design.accent[2]);
             let corner: u8 = if minimal { 28 } else if compact { if compact_expanded { 30 } else { 36 } } else { 32 };
             let (pad_x, pad_y): (i8, i8) = if minimal { (10, 0) } else if compact { (14, 8) } else { (18, 12) };
@@ -2570,8 +2690,11 @@ impl DynamicIslandApp {
                 .frame(egui::Frame::default().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(pad_x, pad_y)))
                 .show(island_ctx, |ui| {
                     let ppp = island_ui_ctx.input(|input| input.viewport().native_pixels_per_point).unwrap_or(1.0);
-                    apply_island_window_region(size.x, size.y, corner as f32, ppp);
-                    apply_island_glass_style(ui, accent);
+                    if !island_transparent {
+                        // Fallback when the surface cannot be transparent: cut the window to the capsule.
+                        apply_island_window_region(size.x, size.y, corner as f32, ppp);
+                    }
+                    apply_island_glass_style(ui, accent, glass_design.opacity);
 
                     let text_main = Color32::from_rgb(244, 247, 252);
                     let text_muted = Color32::from_white_alpha(150);
@@ -2584,7 +2707,7 @@ impl DynamicIslandApp {
                         (1.0 - focus_remaining / focus_total).clamp(0.0, 1.0) as f32
                     } else { 0.0 };
                     let clock = Local::now().format("%H:%M").to_string();
-                    let date = Local::now().format("%a %d %b").to_string().to_uppercase();
+                    let date = russian_short_date();
 
                     if minimal {
                         ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
@@ -2627,20 +2750,19 @@ impl DynamicIslandApp {
                             .filter(|name| !glass_design.hidden_island_widgets.contains(name))
                             .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
                             .cloned().collect::<Vec<_>>();
-                        let compact_count = compact_widgets.len().max(1);
-                        let compact_width = (((total - gap * compact_count.saturating_sub(1) as f32)
-                            / compact_count as f32).max(72.0)).min(total);
+                        let compact_widths = weighted_card_widths(&compact_widgets, total, gap);
                         let card_h = 60.0;
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            for widget in &compact_widgets {
+                            for (card_index, widget) in compact_widgets.iter().enumerate() {
+                                let compact_width = compact_widths[card_index];
                                 match widget.as_str() {
-                                    "Задачи" => glass_card(ui, warm, 18, 8, compact_width, card_h, |ui| {
+                                    "Задачи" => glass_card(ui, warm, 18, 8, compact_width, card_h, glass_design.opacity, |ui| {
                                         glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
                                         glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
                                             12.0, text_main, true);
                                     }),
-                                    "Музыка" => glass_card(ui, cool, 18, 8, compact_width, card_h, |ui| {
+                                    "Музыка" => glass_card(ui, cool, 18, 8, compact_width, card_h, glass_design.opacity, |ui| {
                                         let text_w = (compact_width - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
                                         ui.horizontal(|ui| {
                                             if let Some(texture) = &artwork_texture {
@@ -2666,7 +2788,7 @@ impl DynamicIslandApp {
                                             }
                                         });
                                     }),
-                                    "Фокус" => glass_card(ui, violet, 18, 8, compact_width, card_h, |ui| {
+                                    "Фокус" => glass_card(ui, violet, 18, 8, compact_width, card_h, glass_design.opacity, |ui| {
                                         glass_text(ui, "ФОКУС", 9.0, text_muted, true);
                                         ui.horizontal(|ui| {
                                             ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
@@ -2694,7 +2816,7 @@ impl DynamicIslandApp {
                             ui.add_space(6.0);
                             if let Ok(mut tabs) = island_tabs.lock() {
                                 if show_island_tabs(ui, &mut tabs, &island_tab_state,
-                                    &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media, accent, 0.0) {
+                                    &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media, accent, glass_design.opacity, 0.0) {
                                     let mut design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
                                     design.island_tabs = tabs.clone();
                                     let _ = save_design(&design);
@@ -2733,22 +2855,21 @@ impl DynamicIslandApp {
                             .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
                             .collect();
                         let gap = glass_design.card_spacing.clamp(4.0, 24.0);
-                        let count = visible_widgets.len().max(1);
                         let available_card_width = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(110.0));
-                        let card_width = (((available_card_width - gap * (count.saturating_sub(1)) as f32)
-                            / count as f32).max(110.0)).min(available_card_width);
+                        let card_widths = weighted_card_widths(&visible_widgets, available_card_width, gap);
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            for widget in &visible_widgets {
+                            for (card_index, widget) in visible_widgets.iter().enumerate() {
+                                let card_width = card_widths[card_index];
                                 match widget.as_str() {
-                                    "Задачи" => glass_card(ui, warm, 24, 14, card_width, 134.0, |ui| {
+                                    "Задачи" => glass_card(ui, warm, 24, 14, card_width, 146.0, glass_design.opacity, |ui| {
                                         card_label(ui, "ЗАДАЧИ", warm, text_muted);
                                         ui.add_space(6.0);
                                         glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
                                             15.0, text_main, true);
                                         glass_text(ui, format!("Выполнено {completed_tasks} из {}", tasks.len()), 11.0, text_muted, false);
                                     }),
-                                    "Музыка" => glass_card(ui, cool, 24, 14, card_width, 134.0, |ui| {
+                                    "Музыка" => glass_card(ui, cool, 24, 14, card_width, 146.0, glass_design.opacity, |ui| {
                                         let inner_w = card_width - 28.0;
                                         let text_w = (inner_w - 52.0 - 8.0).max(45.0);
                                         ui.horizontal(|ui| {
@@ -2796,7 +2917,7 @@ impl DynamicIslandApp {
                                             glass_progress(ui, inner_w, progress, accent);
                                         }
                                     }),
-                                    "Фокус" => glass_card(ui, violet, 24, 14, card_width, 134.0, |ui| {
+                                    "Фокус" => glass_card(ui, violet, 24, 14, card_width, 146.0, glass_design.opacity, |ui| {
                                         card_label(ui, "ФОКУС", violet, text_muted);
                                         ui.add_space(4.0);
                                         ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
@@ -2827,7 +2948,7 @@ impl DynamicIslandApp {
                         ui.add_space(10.0);
                         if let Ok(mut tabs) = island_tabs.lock() {
                             if show_island_tabs(ui, &mut tabs, &island_tab_state,
-                                &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media, accent, 40.0) {
+                                &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media, accent, glass_design.opacity, 40.0) {
                                 let mut design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
                                 design.island_tabs = tabs.clone();
                                 let _ = save_design(&design);
@@ -2848,9 +2969,8 @@ impl DynamicIslandApp {
                 root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
                 island_ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            island_ctx.request_repaint_after(if media.has_session || focus_running {
-                Duration::from_millis(250)
-            } else { Duration::from_secs(1) });
+            // Keep the glass shader moving smoothly while the floating island is visible.
+            island_ctx.request_repaint_after(Duration::from_millis(16));
         });
     }
 }
@@ -2916,6 +3036,9 @@ impl eframe::App for DynamicIslandApp {
         }
         let now = Instant::now();
         self.sync_media_artwork(&ctx);
+        // The root window is transparent-capable (see main); panels below use slightly translucent
+        // fills, so paint a solid backdrop first to keep the main window opaque.
+        ui.painter().rect_filled(ui.max_rect(), 0.0, Color32::from_rgb(16, 20, 28));
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
@@ -3191,6 +3314,29 @@ mod app_data_tests {
         assert!(restored.notes.is_empty());
         assert_eq!(restored.focus_duration_minutes, 25);
         assert!(restored.calendar_events.is_empty());
+    }
+
+    #[test]
+    fn weighted_card_widths_never_exceed_the_available_width() {
+        let names: Vec<String> = ["Задачи", "Музыка", "Фокус"].iter().map(|name| name.to_string()).collect();
+        for total in [150.0_f32, 300.0, 428.0, 624.0] {
+            for gap in [4.0_f32, 10.0, 16.0] {
+                let widths = weighted_card_widths(&names, total, gap);
+                assert_eq!(widths.len(), 3);
+                let used: f32 = widths.iter().sum::<f32>() + gap * 2.0;
+                assert!(used <= total.max(gap * 2.0 + 3.0), "total {total}, gap {gap}, used {used}");
+                assert!(widths[1] > widths[0], "music card must be the widest");
+            }
+        }
+        assert!(weighted_card_widths(&[], 400.0, 10.0).is_empty());
+    }
+
+    #[test]
+    fn island_date_is_russian() {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        assert_eq!(short_date_ru(date), "СР 09 ДЕК");
+        let monday = chrono::NaiveDate::from_ymd_opt(2026, 1, 5).unwrap();
+        assert_eq!(short_date_ru(monday), "ПН 05 ЯНВ");
     }
 
     #[test]
