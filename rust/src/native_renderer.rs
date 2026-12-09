@@ -53,6 +53,7 @@ pub struct GlassStyle {
     pub glow: f32,
     pub radius: f32,
     pub border_strength: f32,
+    pub animation_intensity: f32,
 }
 
 impl Default for GlassStyle {
@@ -63,6 +64,7 @@ impl Default for GlassStyle {
             glow: 0.55,
             radius: 30.0,
             border_strength: 0.55,
+            animation_intensity: 0.65,
         }
     }
 }
@@ -217,6 +219,7 @@ impl NativeGlassRenderer {
         let opacity = style.opacity.clamp(0.0, 1.0);
         let glow = style.glow.clamp(0.0, 1.0);
         let border = style.border_strength.clamp(0.0, 1.0);
+        let animation_intensity = style.animation_intensity.clamp(0.0, 1.0);
         let radius = (style.radius * scale).clamp(8.0, self.height as f32 * 0.5);
 
         unsafe {
@@ -256,7 +259,9 @@ impl NativeGlassRenderer {
             let ar = style.accent[0] as f32 / 255.0;
             let ag = style.accent[1] as f32 / 255.0;
             let ab = style.accent[2] as f32 / 255.0;
-            let pulse = 0.5 + 0.5 * (animation_time * 0.85).sin();
+            // Zero intensity keeps the glow static; higher values increase its pulse depth and speed.
+            let pulse = 0.5 + 0.5 * animation_intensity
+                * (animation_time * (0.25 + animation_intensity * 0.60)).sin();
             let glow_brush = target.CreateSolidColorBrush(
                 &D2D1_COLOR_F {
                     r: ar,

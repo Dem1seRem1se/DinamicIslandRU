@@ -110,6 +110,8 @@ struct DesignSettings {
     island_scale: f32,
     #[serde(default = "default_border_strength")]
     border_strength: f32,
+    #[serde(default = "default_animation_intensity")]
+    animation_intensity: f32,
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
@@ -688,6 +690,24 @@ fn default_island_widgets() -> Vec<String> {
 fn default_card_spacing() -> f32 { 10.0 }
 fn default_island_scale() -> f32 { 1.0 }
 fn default_border_strength() -> f32 { 0.55 }
+fn default_animation_intensity() -> f32 { 0.65 }
+
+#[derive(Clone, Copy)]
+enum IslandPreset { SystemBlue, Emerald, Violet, Graphite }
+
+fn apply_island_preset(design: &mut DesignSettings, preset: IslandPreset) {
+    let (accent, opacity, glow, radius, border_strength) = match preset {
+        IslandPreset::SystemBlue => ([77, 156, 255], 0.94, 0.55, 0.34, 0.55),
+        IslandPreset::Emerald => ([74, 205, 157], 0.92, 0.48, 0.32, 0.50),
+        IslandPreset::Violet => ([166, 132, 255], 0.93, 0.62, 0.35, 0.58),
+        IslandPreset::Graphite => ([166, 181, 202], 0.97, 0.22, 0.30, 0.42),
+    };
+    design.accent = accent;
+    design.opacity = opacity;
+    design.glow = glow;
+    design.radius = radius;
+    design.border_strength = border_strength;
+}
 
 impl Default for DesignSettings {
     fn default() -> Self {
@@ -704,6 +724,7 @@ impl Default for DesignSettings {
             card_spacing: default_card_spacing(),
             island_scale: default_island_scale(),
             border_strength: default_border_strength(),
+            animation_intensity: default_animation_intensity(),
         }
     }
 }
@@ -2014,6 +2035,19 @@ impl DynamicIslandApp {
         glass_panel(ui, accent, 18, |ui| {
             ui.label(egui::RichText::new("ОФОРМЛЕНИЕ ОСТРОВА").size(10.0).strong().color(accent));
             ui.add_space(8.0);
+            ui.label(egui::RichText::new("ГОТОВЫЕ ТЕМЫ").size(10.0).strong().color(Color32::from_rgb(158, 170, 188)));
+            let mut selected_preset = None;
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Системная").clicked() { selected_preset = Some(IslandPreset::SystemBlue); }
+                if ui.button("Изумруд").clicked() { selected_preset = Some(IslandPreset::Emerald); }
+                if ui.button("Фиолетовая").clicked() { selected_preset = Some(IslandPreset::Violet); }
+                if ui.button("Графит").clicked() { selected_preset = Some(IslandPreset::Graphite); }
+            });
+            if let Some(preset) = selected_preset {
+                apply_island_preset(&mut self.design, preset);
+                apply_app_style(ui.ctx(), &self.design);
+            }
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Цвет акцента");
                 let mut color = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
@@ -2028,6 +2062,7 @@ impl DynamicIslandApp {
             ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.border_strength, 0.0..=1.0).text("Выраженность рамки").step_by(0.01));
+            ui.add(egui::Slider::new(&mut self.design.animation_intensity, 0.0..=1.0).text("Интенсивность анимации").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.card_spacing, 4.0..=24.0).text("Расстояние между карточками").step_by(1.0));
             ui.add(egui::Slider::new(&mut self.design.island_scale, 0.8..=1.2).text("Масштаб острова").step_by(0.01));
             ui.horizontal(|ui| {
@@ -2398,6 +2433,7 @@ impl DynamicIslandApp {
             glow: self.design.glow.clamp(0.0, 1.0),
             radius: (self.design.radius.clamp(0.12, 0.36) * 100.0).clamp(8.0, 170.0),
             border_strength: self.design.border_strength.clamp(0.0, 1.0),
+            animation_intensity: self.design.animation_intensity.clamp(0.0, 1.0),
         };
 
         let main = [244, 247, 252, 255];
@@ -2986,6 +3022,20 @@ mod app_data_tests {
         ).expect("legacy design settings should remain compatible");
         assert_eq!(restored.font_family, "Стандартный");
         assert_eq!(restored.font_size, 15.0);
+        assert_eq!(restored.animation_intensity, default_animation_intensity());
+    }
+
+    #[test]
+    fn island_presets_apply_complete_valid_styles() {
+        let mut design = DesignSettings::default();
+        for preset in [IslandPreset::SystemBlue, IslandPreset::Emerald, IslandPreset::Violet, IslandPreset::Graphite] {
+            apply_island_preset(&mut design, preset);
+            assert!(design.opacity.is_finite() && (0.0..=1.0).contains(&design.opacity));
+            assert!(design.glow.is_finite() && (0.0..=1.0).contains(&design.glow));
+            assert!(design.border_strength.is_finite() && (0.0..=1.0).contains(&design.border_strength));
+            assert!((0.12..=0.36).contains(&design.radius));
+        }
+        assert_eq!(design.accent, [166, 181, 202]);
     }
 
     #[test]

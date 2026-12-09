@@ -83,7 +83,7 @@ The previous artwork commit was confirmed by Windows CI run #36: `cargo check`, 
 
 ## Design editor
 
-Implemented controls: accent color, glass opacity, glow strength and corner radius. Changes are previewed live and saved separately to `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`; the Python app's data file is never reused. Theme presets and animation intensity remain planned.
+Implemented controls: four ready-made themes (System Blue, Emerald, Violet and Graphite), accent color, glass opacity, glow strength, corner radius, border strength and animation intensity. Presets update the existing design values and remain fully customizable; animation intensity can be reduced to zero for a static glow. Changes are previewed live and saved separately to `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`; older settings files load the new animation field with a safe default. The Python app's data file is never reused.
 
 ## In-app updater
 
