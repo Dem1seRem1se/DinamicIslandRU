@@ -15,8 +15,7 @@ Build on Windows x64:
 ```powershell
 cd rust
 cargo build --release --bin native_alpha_probe
-.`.`targetelease
-ative_alpha_probe.exe
+target/release/native_alpha_probe.exe
 ```
 
 The diagnostic window appears near the top of the screen. Use:
