@@ -220,11 +220,14 @@ mod win {
 
             let mut msg: Msg = zeroed();
             while GetMessageW(&mut msg, 0, 0, 0) > 0 {
-                if msg.message == WM_KEYDOWN && (msg.w_param == VK_1 || msg.w_param == VK_2 || msg.w_param == VK_3) {
-                    present(hwnd, mem_dc);
-                }
+                let opacity_key = msg.message == WM_KEYDOWN
+                    && (msg.w_param == VK_1 || msg.w_param == VK_2 || msg.w_param == VK_3);
                 let _ = TranslateMessage(&msg);
                 let _ = DispatchMessageW(&msg);
+                // Dispatch first so window_proc stores the new opacity before repaint.
+                if opacity_key {
+                    present(hwnd, mem_dc);
+                }
             }
             PIXELS.store(null_mut(), Ordering::Release);
             let _ = SelectObject(mem_dc, old);
