@@ -11,6 +11,9 @@ use std::sync::Mutex;
 use std::thread;
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+mod native_renderer;
+
 use chrono::{Datelike, Local};
 use eframe::egui_wgpu::{self, wgpu};
 use eframe::egui::{
