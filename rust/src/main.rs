@@ -960,7 +960,7 @@ fn show_update_notification(
         return;
     }
 
-    egui::Area::new(egui::Id::new("dynamic-island-update-notification"))
+    egui::Area::new(egui::IdSalt::new("dynamic-island-update-notification"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-18.0, 18.0))
         .show(ctx, |ui| {
@@ -1398,7 +1398,7 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new(page).size(14.0).strong().color(Color32::WHITE));
                         ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 165, 182)));
                         let rect = ui.min_rect();
-                        if ui.interact(rect, egui::Id::new(("home-shortcut", page)), Sense::click()).clicked() {
+                        if ui.interact(rect, egui::IdSalt::new(("home-shortcut", page)), Sense::click()).clicked() {
                             self.active_page = page.to_owned();
                         }
                     });
@@ -2602,7 +2602,7 @@ impl DynamicIslandApp {
                     }
                     tab_x += tab_width + 6.0;
                 }
-                Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 215.0, 18.0, 18.0, 15.0, accent, true, false);
+                Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 215.0, 18.0, 18.0, 15.0, accent_rgba, true, false);
                 Self::native_add_hit(&mut snapshot, tab_x, 209.0, 24.0, 32.0, Action::AddTab);
                 self.native_add_selected_tab_content(&mut snapshot, &media, 250.0, 620.0, &main, &muted);
             }

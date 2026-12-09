@@ -385,7 +385,7 @@ impl NativeGlassRenderer {
                         dpiX: 96.0,
                         dpiY: 96.0,
                         bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-                        colorContext: None,
+                        colorContext: std::mem::ManuallyDrop::new(None),
                     };
                     let bitmap = self.context.CreateBitmap(
                         D2D_SIZE_U { width: art.width, height: art.height },

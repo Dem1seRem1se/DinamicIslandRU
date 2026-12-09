@@ -430,7 +430,7 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_MOVE => {
-            let _ = unsafe { SetTimer(hwnd, TIMER_ID, refresh_interval_ms(hwnd), None) };
+            let _ = unsafe { SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None) };
             LRESULT(0)
         }
         WM_EXITSIZEMOVE => {
