@@ -880,7 +880,7 @@ fn save_design_to(path: &std::path::Path, settings: &DesignSettings) -> Result<(
     let backup_path = path.with_extension("json.bak");
     std::fs::write(&temp_path, bytes)
         .map_err(|e| format!("Не удалось записать временный конфиг: {e}"))?;
-    if let Err(error) = std::fs::File::open(&temp_path).and_then(|file| file.sync_all()) {
+    if let Err(error) = std::fs::OpenOptions::new().write(true).open(&temp_path).and_then(|file| file.sync_all()) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Не удалось завершить запись временного конфига: {error}"));
     }
