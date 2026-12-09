@@ -14,7 +14,7 @@ use windows::Win32::{
         Direct2D::{
             Common::{
                 D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
-                D2D1_GRADIENT_STOP, D2D1_POINT_2F, D2D1_RECT_F,
+                D2D1_GRADIENT_STOP, D2D_POINT_2F, D2D_RECT_F,
             },
             D2D1CreateDevice, ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
             D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
@@ -160,7 +160,7 @@ impl NativeGlassRenderer {
             self.context.BeginDraw();
             self.context.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
 
-            let rect = D2D1_RECT_F {
+            let rect = D2D_RECT_F {
                 left: 0.75,
                 top: 0.75,
                 right: self.width as f32 - 0.75,
@@ -181,8 +181,8 @@ impl NativeGlassRenderer {
             let stop_collection = target.CreateGradientStopCollection(&stops, Default::default(), Default::default())?;
             let gradient = target.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: D2D1_POINT_2F { x: 0.0, y: 0.0 },
-                    endPoint: D2D1_POINT_2F { x: 0.0, y: self.height as f32 },
+                    startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 },
+                    endPoint: D2D_POINT_2F { x: 0.0, y: self.height as f32 },
                 },
                 None,
                 &stop_collection,
@@ -203,7 +203,7 @@ impl NativeGlassRenderer {
                 None,
             )?;
             let glow_rect = D2D1_ROUNDED_RECT {
-                rect: D2D1_RECT_F {
+                rect: D2D_RECT_F {
                     left: 3.0,
                     top: self.height as f32 * 0.56,
                     right: self.width as f32 - 3.0,
@@ -219,7 +219,7 @@ impl NativeGlassRenderer {
                 None,
             )?;
             let sheen_rect = D2D1_ROUNDED_RECT {
-                rect: D2D1_RECT_F {
+                rect: D2D_RECT_F {
                     left: 3.0,
                     top: 3.0,
                     right: self.width as f32 - 3.0,
@@ -246,7 +246,7 @@ impl NativeGlassRenderer {
                 None,
             )?;
             let inner = D2D1_ROUNDED_RECT {
-                rect: D2D1_RECT_F {
+                rect: D2D_RECT_F {
                     left: 2.5,
                     top: 2.5,
                     right: self.width as f32 - 2.5,
@@ -262,8 +262,8 @@ impl NativeGlassRenderer {
                 None,
             )?;
             target.DrawLine(
-                D2D1_POINT_2F { x: radius * 0.9, y: 1.5 },
-                D2D1_POINT_2F { x: self.width as f32 - radius * 0.9, y: 1.5 },
+                D2D_POINT_2F { x: radius * 0.9, y: 1.5 },
+                D2D_POINT_2F { x: self.width as f32 - radius * 0.9, y: 1.5 },
                 &top_line,
                 1.0,
                 None,
