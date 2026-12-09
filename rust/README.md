@@ -88,7 +88,7 @@ Third-party plugins are excluded. Android development remains postponed while Wi
 
 ## Verification
 
-The previous stabilization head `7cbdd28df1a88e2f95ff6034e53f9b5dd175dfe9` passed Windows CI run #207: `cargo check`, `cargo test`, release build and artifact upload succeeded. The 0.4.0 widget-system changes in the current PR head require a fresh Windows CI run before they can be considered verified. A successful CI run does not replace manual testing of the island UI, settings migration and visibility controls on a real Windows desktop.
+The 0.4.0 candidate commit `d8a12f4d4afa7912e410f9a861a58f40044d3d28` passed Windows CI run #210: `cargo check`, all 25 tests, release build and both executable artifact uploads succeeded. No new dependencies were added. Automated verification does not replace manual testing of the island UI, settings migration, ordering and per-mode visibility on a real Windows desktop.
 
 ## Design editor
 

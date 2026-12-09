@@ -60,7 +60,7 @@ pub enum WidgetContent<'a> {
     Focus { remaining: &'a str, running: bool },
 }
 
-pub fn widget_content<'a>(id: &str, data: &'a WidgetDataSnapshot<'a>) -> Option<WidgetContent<'a>> {
+pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<WidgetContent<'a>> {
     let definition = widget_definition(id)?;
     Some(match definition.kind {
         WidgetKind::Tasks => WidgetContent::Tasks {

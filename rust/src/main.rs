@@ -2647,12 +2647,12 @@ impl DynamicIslandApp {
                             }
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot,
-                                    if has_session { title } else { "Музыка не играет" },
+                                    if has_session && !title.is_empty() { title } else { "Музыка не играет" },
                                     x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
                             }
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot,
-                                    if has_session { artist } else { "Ожидание" },
+                                    if has_session && !artist.is_empty() { artist } else { "Ожидание" },
                                     x + 42.0, 53.0, width - 78.0, 12.0, 8.5, muted, false, false);
                             }
                             if has_session {
@@ -2739,7 +2739,9 @@ impl DynamicIslandApp {
                             }
                         }
                         Some(widgets::WidgetContent::Music { has_session, title, artist, source_app, is_playing }) => {
-                            Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            }
                             if let Some(base) = self.native_artwork.as_ref() {
                                 let mut art = (**base).clone();
                                 art.x = x + 14.0; art.y = 76.0; art.size = 38.0;
