@@ -1,16 +1,12 @@
 name: Rust Native Island · Windows CI
 
 on:
+  # Build each branch commit once. The commit status is also visible in its PR,
+  # so a separate pull_request trigger would compile the same commit twice.
   push:
     branches:
       - rust/wgpu-prototype
       - sync/test-folder-0.2.12
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-wgpu-prototype.yml"
-  pull_request:
-    branches:
-      - rust/wgpu-prototype
     paths:
       - "rust/**"
       - ".github/workflows/rust-wgpu-prototype.yml"
