@@ -2,9 +2,9 @@
 
 ## Island modes and built-in tabs
 
-The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×420; the expanded compact mode is 460×220. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. The expanded compact panel (460×220) and full panel (660×420) share a configurable built-in tab bar: Overview, Notes, Calendar, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
+The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×344; the expanded compact mode is 460×270. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. All dashboard modes share configurable tabs: Overview, Notes, Calendar, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
 
-# Dynamic Island RU — Rust / WGPU
+# Dynamic Island RU — Rust / Native Direct2D Island
 
 **Branch:** `rust/wgpu-prototype`  
 **Version:** `0.2.12`  
@@ -12,28 +12,32 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 ## Прозрачность плавающего острова
 
-The floating island uses a transparent native viewport. The appearance slider controls the background opacity from 5% to 100%; the same opacity factor is applied to the glass gradient, glow, sheen, rim and settings preview. The main app window remains opaque. Save the appearance settings to persist the selected value.
+The floating island is a separate Win32 popup rendered by Direct2D and presented through DirectComposition with premultiplied alpha. The appearance slider controls glass opacity, glow, sheen, rim and accent. The main app window remains on eframe/egui with WGPU.
 
 ## Technology
 
 - Rust 2024
 - `eframe 0.38` as the native application shell
 - `egui 0.38` for UI
-- `egui-wgpu / wgpu 30` for GPU rendering (kept aligned with eframe 0.38)
-- `winit 0.30` through eframe for native windows and input
+- `egui-wgpu` / WGPU as the backend for the main application window
+- Win32 popup window on a dedicated thread for the floating island
+- Direct2D for glass, cards and text surfaces
+- DirectComposition + DXGI composition swapchain for per-pixel transparency
+- DirectWrite for text layout, font selection and rendering
+- `windows 0.101` / `windows-numerics 0.101` for Windows APIs
 - `chrono` for local system time
 
-The WGPU renderer is selected explicitly. eframe is used as the integration layer so we can build the application UI and native windows without first maintaining a custom event loop and egui renderer. It still uses WGPU; it is not the OpenGL/Glow backend.
+WGPU remains the renderer for the main eframe window. The floating island owns a native HWND, message loop and Direct2D/DirectComposition resources on a dedicated thread. Only plain snapshots and user actions cross between the main and island threads; COM interfaces remain on the renderer thread.
 
 ## Visual direction
 
-The Rust UI is moving toward a restrained graphite / midnight desktop aesthetic: clear text hierarchy, consistent rounded controls, calm blue interaction states and selective glass treatment. The floating island remains the primary expressive surface; the rest of the app uses quieter solid surfaces for readability. Native Windows region clipping is still used for the island silhouette, so edge quality must be checked on real Windows displays at multiple DPI scales.
+The Rust UI is moving toward a restrained graphite / midnight desktop aesthetic: clear text hierarchy, consistent rounded controls, calm blue interaction states and selective glass treatment. The floating island remains the primary expressive surface; the rest of the app uses quieter solid surfaces for readability. The island silhouette is produced by transparent pixels in the DirectComposition swapchain, not by GDI region clipping. DPI changes and monitor moves are handled by the native window.
 
 ## Current prototype
 
 - Russian-language application shell with navigation for the eight planned sections.
 - Dark visual theme and an initial island preview.
-- Separate floating island viewport with always-on-top and transparent-window hints.
+- Separate native Win32 island window with always-on-top and per-pixel transparency.
 - Return-to-application control; the main window is hidden while the island is active.
 - System clock in the app and floating island.
 - Working task list: add tasks, mark them complete and remove them.
@@ -44,7 +48,7 @@ The Rust UI is moving toward a restrained graphite / midnight desktop aesthetic:
 - Media controls are available on the Music page and directly on the floating island; a background worker polls Windows media sessions without blocking the UI. The Music page can switch between detected sessions and seek when the selected player reports a valid timeline. The seek slider initializes to the selected track position and resets when the track changes. The floating island reads the selected session's shared snapshot itself, so track metadata continues updating while the main window is hidden.
 - Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
-This is an experimental scaffold. The first standalone WGSL Liquid Glass shader source is in `src/shaders/island_glass.wgsl`: rounded mask, layered tint, rim highlight, shimmer and soft glow. It is shader groundwork, not yet wired into the live island render pass. The visible island uses a layered egui/WGPU painter treatment (glow, tinted glass fill, rim and highlight). Naga validates the WGSL shader source in the test suite; the custom shader is not yet attached to a dedicated WGPU render pipeline.
+The floating island is now rendered by the native Direct2D path: animated glass gradient, accent glow, sheen, rim, rounded cards, DirectWrite text and cached album artwork. DXGI composition swapchain transparency uses premultiplied alpha. The old egui island viewport and its WGSL shader path have been removed.
 
 Windows system tray is connected: closing the main window hides it instead of terminating the process; the tray menu opens the main app, opens the floating island, or exits completely. The three existing brand assets are used by purpose: `.ico` is embedded into the Windows executable, the full PNG supplies the app/window icon, and the 256px PNG is used by the system tray. The design editor already persists accent color, opacity, glow and corner radius.
 
@@ -66,8 +70,8 @@ The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\Dyn
 
 ## Next milestones
 
-1. Confirm the current WGPU window, floating viewport, task list, notes persistence and focus timer on Windows 10/11.
-2. Connect the existing WGSL Liquid Glass shader to a dedicated WGPU render pipeline.
+1. Confirm the native Direct2D island, task list, notes persistence and focus timer on Windows 10/11.
+2. Validate alpha composition, DPI changes, monitor dragging, refresh-rate adaptation and fullscreen-game hiding.
 3. Add monitor enumeration and refresh-rate-aware animation scheduling.
 4. Improve media artwork caching and metadata presentation across supported players.
 5. Add global hotkeys, monitor selection and the remaining application pages.
@@ -103,7 +107,7 @@ The app checks for releases at startup and every six hours while running, and al
 
 ## Проверка сборки
 
-Для проверки актуального состояния ветки используется GitHub Actions: `cargo check`, `cargo test` (включая проверку WGSL через Naga) и `cargo build --release` на Windows x64. Последняя подтверждённая проверка: run #31, commit `9a808aa1936ade11aa0570304beae9c1b42cd805` — `cargo check`, `cargo test`, `cargo build --release` и загрузка EXE-артефакта завершились успешно. Workflow использует `actions/checkout@v6` и `actions/upload-artifact@v6` (Node.js 24).
+Для проверки актуального состояния ветки используется GitHub Actions: `cargo check`, `cargo test` и `cargo build --release` на Windows x64. Последняя подтверждённая проверка: run #31, commit `9a808aa1936ade11aa0570304beae9c1b42cd805` — `cargo check`, `cargo test`, `cargo build --release` и загрузка EXE-артефакта завершились успешно. Workflow использует `actions/checkout@v6` и `actions/upload-artifact@v6` (Node.js 24).
 
 
 ## Windows media integration
@@ -114,7 +118,7 @@ The Music page and floating island use the Windows Global System Media Transport
 ## Обновление зависимостей — 2026-12-07
 
 - Обновлены `keyring` до 4.2.0 (режим совместимого API `v1`), `reqwest` до 0.13.5 (TLS feature `rustls`), `windows` до 0.101.0 и `winreg` до 0.56.
-- `wgpu` и `naga` оставлены на 30.x: `eframe 0.38.0` использует `egui-wgpu 0.38.0` и `wgpu 30.x`; отдельное обновление на 31.x создало бы несовпадающие поколения графического API. Версии будут повышены вместе с обновлением eframe.
+- WGPU используется как транзитивный backend `eframe 0.38.0` только для главного окна; прямые зависимости `wgpu` и `winit` удалены. Зависимость `naga` и отдельный WGSL shader удалены вместе со старым рендерером острова.
 - Версия приложения остаётся `0.1.0-alpha.1`.
 
 
@@ -144,7 +148,7 @@ The full and compact island dashboards now use independent egui columns so one c
 
 ## Island tabs and dashboard spacing — 2026-12-08
 
-The island tab list now lives in shared application state instead of being recreated from the original settings on every floating-viewport frame. Added/removed tabs are persisted to `settings.json` and restored on the next launch. The full dashboard card area now shrinks to its content height to reduce the excessive blank gap before the tab strip. The minimal capsule and media timer logic were not changed. Windows runtime validation is still required.
+The island tab list now lives in shared application state instead of being recreated from the original settings on every native-island frame. Added/removed tabs are persisted to `settings.json` and restored on the next launch. The full dashboard card area now shrinks to its content height to reduce the excessive blank gap before the tab strip. The minimal capsule and media timer logic were not changed. Windows runtime validation is still required.
 
 
 ## Windows settings persistence and compact columns — 2026-12-08
@@ -154,7 +158,7 @@ Fixed settings persistence on Windows: `std::fs::rename` does not replace an exi
 
 ## Liquid Glass interface integration — 2026-12-08
 
-Integrated the Liquid Glass UI implementation from `Дополнение/rust/src/main.rs`: gradient island body, soft accent glow, glass sheen and rim, frosted cards, circular glass controls, truncated single-line labels, and progress indicators. Updated the island dashboard and tab strip styling. Preserved the Windows-safe direct settings write introduced in the main branch. The existing WGSL shader and validation test remain sourced from `rust/src/shaders`. CI and Windows runtime validation are required.
+Integrated the Liquid Glass UI into the native Direct2D island: gradient glass body, accent glow, sheen and rim, frosted cards, DirectWrite text, media controls, album artwork, dynamic tabs and focus controls. The main eframe window remains WGPU-backed. CI and Windows runtime validation are required.
 
 ## Main application Liquid Glass styling
 
@@ -194,3 +198,17 @@ Windows-сборка использует именованный системн�
 - Автор проекта: **Dem1seRem1se**.
 - Исходный код: https://github.com/Dem1seRem1se/DinamicIslandRU
 - Лицензия: MIT.
+
+## Нативный остров Windows
+
+Плавающий остров использует отдельное Win32-окно с Direct2D, DirectComposition и DirectWrite. Главное окно приложения остаётся на eframe/egui с WGPU; рендерер острова работает независимо в собственном потоке.
+
+- COM- и Direct2D-ресурсы создаются и освобождаются в потоке нативного окна.
+- Между главным потоком и островом передаются только снимки состояния и события.
+- Прозрачная поверхность использует DXGI composition swapchain и premultiplied alpha.
+- DirectWrite отвечает за текст, шрифты и кэширование текстовых форматов.
+- Окно обрабатывает DPI, смену мониторов, перетаскивание и полноэкранные приложения.
+- Частота обновления кадра определяется через частоту дисплея; при потере устройства рендерер пересоздаётся.
+- Компактный, расширенный и минимальный режимы используют общую модель задач, музыки, фокуса и вкладок.
+
+Старый egui viewport острова и его WGSL shader path удалены; WGPU остаётся только графическим backend главного окна.

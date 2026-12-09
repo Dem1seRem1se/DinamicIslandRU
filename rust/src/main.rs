@@ -13,12 +13,14 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
 mod native_renderer;
+#[cfg(windows)]
+mod native_window;
 
 use chrono::{Datelike, Local};
 use eframe::egui_wgpu::{self, wgpu};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Sense, Stroke,
-    StrokeKind, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    StrokeKind, Vec2, ViewportBuilder, ViewportCommand,
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
@@ -195,324 +197,8 @@ enum FocusCommand {
 }
 
 
-#[derive(Clone, Copy)]
-enum IslandIcon {
-    Return,
-    Previous,
-    Play,
-    Pause,
-    Next,
-    Waveform,
-}
-
-#[derive(Clone)]
-struct IslandIconTextures {
-    previous: egui::TextureHandle,
-    play: egui::TextureHandle,
-    pause: egui::TextureHandle,
-    next: egui::TextureHandle,
-    equalizer: egui::TextureHandle,
-}
-
-const MEDIA_ICON_SHEET: &[u8] = include_bytes!("../../assets/media-player-icons-thin-line-style-media-player-icons-thin-line-style-designers-design-all-kinds-works-169170126 копия.png");
-
-fn load_media_icon(ctx: &egui::Context, source: &image::DynamicImage, name: &str, x: u32, y: u32) -> egui::TextureHandle {
-    let mut crop = image::imageops::crop_imm(source, x, y, 320, 281).to_image();
-    for pixel in crop.pixels_mut() {
-        let [r, g, b, _] = pixel.0;
-        let luminance = (r as u16 + g as u16 + b as u16) / 3;
-        let alpha = (255u16.saturating_sub(luminance)).min(245) as u8;
-        *pixel = image::Rgba([255, 255, 255, alpha]);
-    }
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(
-        [crop.width() as usize, crop.height() as usize],
-        crop.as_raw(),
-    );
-    ctx.load_texture(name, color_image, egui::TextureOptions::LINEAR)
-}
-
-impl IslandIconTextures {
-    fn new(ctx: &egui::Context) -> Option<Self> {
-        let source = image::load_from_memory(MEDIA_ICON_SHEET).ok()?;
-        if source.width() < 1600 || source.height() < 1690 { return None; }
-        Some(Self {
-            previous: load_media_icon(ctx, &source, "island-media-previous", 0, 281),
-            play: load_media_icon(ctx, &source, "island-media-play", 640, 281),
-            pause: load_media_icon(ctx, &source, "island-media-pause", 320, 563),
-            next: load_media_icon(ctx, &source, "island-media-next", 1280, 281),
-            equalizer: load_media_icon(ctx, &source, "island-media-equalizer", 960, 1126),
-        })
-    }
-
-    fn get(&self, icon: IslandIcon) -> Option<&egui::TextureHandle> {
-        match icon {
-            IslandIcon::Previous => Some(&self.previous),
-            IslandIcon::Play => Some(&self.play),
-            IslandIcon::Pause => Some(&self.pause),
-            IslandIcon::Next => Some(&self.next),
-            IslandIcon::Waveform => Some(&self.equalizer),
-            IslandIcon::Return => None,
-        }
-    }
-}
-
-// ── Liquid Glass helpers for the floating island ────────────────────────────
-// The island window is clipped with a rounded Win32 region, so "glass" is built from
-// layered gradients, a soft sheen, a thin rim light and a specular top edge.
-
-fn paint_vertical_gradient(painter: &egui::Painter, rect: egui::Rect, top: Color32, bottom: Color32) {
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    let _ = painter.add(egui::Shape::mesh(mesh));
-}
-
 fn opacity_alpha(opacity: f32, base_alpha: u8) -> u8 {
     (base_alpha as f32 * opacity.clamp(0.0, 1.0)).round() as u8
-}
-
-fn paint_island_glass_body(painter: &egui::Painter, rect: egui::Rect, corner: u8, accent: Color32, design: &DesignSettings) {
-    let opacity = design.opacity.clamp(0.0, 1.0);
-    let alpha = opacity_alpha(opacity, 255);
-    paint_vertical_gradient(
-        painter,
-        rect,
-        Color32::from_rgba_unmultiplied(64, 72, 94, alpha),
-        Color32::from_rgba_unmultiplied(17, 20, 29, alpha),
-    );
-
-    // Soft accent glow rising from the lower edge; strength follows the "glow" design setting.
-    let glow_alpha = opacity_alpha(opacity, (design.glow.clamp(0.0, 1.0) * 46.0).round() as u8);
-    let glow_rect = egui::Rect::from_min_max(
-        Pos2::new(rect.left(), rect.bottom() - rect.height() * 0.45),
-        rect.max,
-    );
-    paint_vertical_gradient(
-        painter,
-        glow_rect,
-        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 0),
-        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), glow_alpha),
-    );
-
-    // Glossy sheen over the upper part of the glass.
-    let sheen = egui::Rect::from_min_max(
-        rect.min + Vec2::new(3.0, 3.0),
-        Pos2::new(rect.right() - 3.0, rect.top() + (rect.height() * 0.42).min(70.0)),
-    );
-    let sheen_radius = corner.saturating_sub(3);
-    painter.rect_filled(
-        sheen,
-        CornerRadius { nw: sheen_radius, ne: sheen_radius, sw: 18, se: 18 },
-        Color32::from_white_alpha(opacity_alpha(opacity, 15)),
-    );
-
-    // Rim light: bright outer edge, faint accent-tinted inner edge, specular line on top.
-    painter.rect_stroke(
-        rect.shrink(0.5),
-        CornerRadius::same(corner),
-        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 70))),
-        StrokeKind::Inside,
-    );
-    painter.rect_stroke(
-        rect.shrink(2.5),
-        CornerRadius::same(corner.saturating_sub(2)),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 34))),
-        StrokeKind::Inside,
-    );
-    let inset = corner as f32 * 0.9;
-    painter.line_segment(
-        [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
-        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 120))),
-    );
-}
-
-
-// ── WGPU Liquid Glass shader callback ──────────────────────────────────────
-// Resources are created lazily in each viewport renderer's callback resource map.
-struct GlassRenderResources {
-    pipeline: wgpu::RenderPipeline,
-    bind_group: wgpu::BindGroup,
-    uniform_buffer: wgpu::Buffer,
-}
-
-fn create_glass_render_resources(
-    device: &wgpu::Device,
-    target_format: wgpu::TextureFormat,
-) -> GlassRenderResources {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("dynamic-island-liquid-glass"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/island_glass.wgsl").into()),
-    });
-    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("dynamic-island-liquid-glass-bind-group-layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: std::num::NonZeroU64::new(64),
-            },
-            count: None,
-        }],
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("dynamic-island-liquid-glass-pipeline-layout"),
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("dynamic-island-liquid-glass-pipeline"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: target_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    });
-    let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("dynamic-island-liquid-glass-uniforms"),
-        size: 64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("dynamic-island-liquid-glass-bind-group"),
-        layout: &bind_group_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: uniform_buffer.as_entire_binding(),
-        }],
-    });
-    GlassRenderResources { pipeline, bind_group, uniform_buffer }
-}
-
-#[derive(Clone, Copy)]
-struct GlassShaderCallback {
-    // WGSL uniform layout: resolution, time, opacity, radius, glow, padding,
-    // accent vec4 and tint vec4 (16 f32 values / 64 bytes).
-    params: [f32; 16],
-    target_format: wgpu::TextureFormat,
-}
-
-impl GlassShaderCallback {
-    fn new(size: Vec2, design: &DesignSettings, time: f32, target_format: wgpu::TextureFormat, corner: u8) -> Self {
-        Self {
-            params: [
-                size.x.max(1.0), size.y.max(1.0), time,
-                design.opacity.clamp(0.0, 1.0),
-                (corner as f32 * 2.0 / size.y.max(1.0)).clamp(0.02, 0.9),
-                design.glow.clamp(0.0, 1.0),
-                0.0, 0.0,
-                design.accent[0] as f32 / 255.0,
-                design.accent[1] as f32 / 255.0,
-                design.accent[2] as f32 / 255.0,
-                1.0,
-                0.055, 0.070, 0.105, 1.0,
-            ],
-            target_format,
-        }
-    }
-}
-
-impl egui_wgpu::CallbackTrait for GlassShaderCallback {
-    fn prepare(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        _screen_descriptor: &egui_wgpu::ScreenDescriptor,
-        _egui_encoder: &mut wgpu::CommandEncoder,
-        callback_resources: &mut egui_wgpu::CallbackResources,
-    ) -> Vec<wgpu::CommandBuffer> {
-        if callback_resources.get::<GlassRenderResources>().is_none() {
-            callback_resources.insert(create_glass_render_resources(device, self.target_format));
-        }
-        if let Some(resources) = callback_resources.get::<GlassRenderResources>() {
-            let mut bytes = Vec::with_capacity(64);
-            for value in self.params {
-                bytes.extend_from_slice(&value.to_ne_bytes());
-            }
-            queue.write_buffer(&resources.uniform_buffer, 0, &bytes);
-        }
-        Vec::new()
-    }
-
-    fn paint(
-        &self,
-        _info: egui::PaintCallbackInfo,
-        render_pass: &mut wgpu::RenderPass<'static>,
-        callback_resources: &egui_wgpu::CallbackResources,
-    ) {
-        if let Some(resources) = callback_resources.get::<GlassRenderResources>() {
-            render_pass.set_pipeline(&resources.pipeline);
-            render_pass.set_bind_group(0, &resources.bind_group, &[]);
-            render_pass.draw(0..6, 0..1);
-        }
-    }
-}
-
-fn add_island_glass_shader(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    size: Vec2,
-    design: &DesignSettings,
-    time: f32,
-    target_format: Option<wgpu::TextureFormat>,
-    corner: u8,
-    accent: Color32,
-) {
-    if let Some(target_format) = target_format {
-        painter.add(egui_wgpu::Callback::new_paint_callback(
-            rect,
-            GlassShaderCallback::new(size, design, time, target_format, corner),
-        ));
-    } else {
-        // Keep the existing egui glass rendering as a safe fallback if WGPU state
-        // is unavailable in a future renderer configuration.
-        paint_island_glass_body(painter, rect, corner, accent, design);
-    }
-}
-
-fn apply_island_glass_style(ui: &mut egui::Ui, accent: Color32, opacity: f32) {
-    let style = ui.style_mut();
-    style.spacing.item_spacing = Vec2::new(8.0, 4.0);
-    style.spacing.button_padding = Vec2::new(8.0, 3.0);
-    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 90));
-    let accent_line = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 170));
-    let visuals = &mut style.visuals;
-    visuals.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 16));
-    visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 16));
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 36)));
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(12);
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 38));
-    visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(opacity_alpha(opacity, 38));
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 84)));
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(12);
-    visuals.widgets.active.weak_bg_fill = accent_fill;
-    visuals.widgets.active.bg_fill = accent_fill;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, accent_line);
-    visuals.widgets.active.corner_radius = CornerRadius::same(12);
-    visuals.selection.bg_fill = accent_fill;
 }
 
 /// Layers of the frosted-glass card plate: base, tint, sheen, rim and specular top edge.
@@ -713,87 +399,6 @@ fn glass_progress(ui: &mut egui::Ui, width: f32, fraction: f32, color: Color32) 
     let filled = egui::Rect::from_min_size(bar.min, Vec2::new(bar.width() * fraction.clamp(0.0, 1.0), 4.0));
     ui.painter().rect_filled(filled, 2.0, color);
 }
-
-fn island_icon_button(ui: &mut egui::Ui, icon: IslandIcon, icons: Option<&IslandIconTextures>, tooltip: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-    let painter = ui.painter();
-    let foreground = if response.hovered() { Color32::WHITE } else { Color32::from_rgb(205, 216, 232) };
-    let background = if response.hovered() {
-        Color32::from_white_alpha(40)
-    } else {
-        Color32::from_white_alpha(16)
-    };
-    painter.circle_filled(rect.center(), 14.0, background);
-    painter.circle_stroke(
-        rect.center(),
-        13.5,
-        Stroke::new(1.0, Color32::from_white_alpha(if response.hovered() { 90 } else { 40 })),
-    );
-    if let Some(texture) = icons.and_then(|set| set.get(icon)) {
-        painter.image(
-            texture.id(),
-            rect.shrink(7.0),
-            egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            foreground,
-        );
-    } else if matches!(icon, IslandIcon::Return) {
-        let center = rect.center();
-        let stroke = Stroke::new(1.8, foreground);
-        painter.line_segment([Pos2::new(center.x + 6.0, center.y), Pos2::new(center.x - 5.0, center.y)], stroke);
-        painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y - 5.0)], stroke);
-        painter.line_segment([Pos2::new(center.x - 5.0, center.y), Pos2::new(center.x, center.y + 5.0)], stroke);
-    }
-    response.on_hover_text(tooltip).clicked()
-}
-
-#[cfg(windows)]
-fn apply_island_window_region(width_points: f32, height_points: f32, radius_points: f32, pixels_per_point: f32) {
-    use std::ffi::c_void;
-    use std::sync::atomic::{AtomicI32, AtomicUsize};
-    static LAST_REGION_WIDTH: AtomicI32 = AtomicI32::new(0);
-    static LAST_REGION_HEIGHT: AtomicI32 = AtomicI32::new(0);
-    static LAST_WINDOW_HANDLE: AtomicUsize = AtomicUsize::new(0);
-
-    let width = (width_points * pixels_per_point).round().max(1.0) as i32;
-    let height = (height_points * pixels_per_point).round().max(1.0) as i32;
-    let radius = (radius_points * pixels_per_point).round().clamp(2.0, height as f32) as i32;
-    let title: Vec<u16> = "Dynamic Island RU · Остров".encode_utf16().chain(std::iter::once(0)).collect();
-
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> *mut c_void;
-        fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
-    }
-    #[link(name = "gdi32")]
-    unsafe extern "system" {
-        fn CreateRoundRectRgn(left: i32, top: i32, right: i32, bottom: i32, ellipse_width: i32, ellipse_height: i32) -> *mut c_void;
-        fn DeleteObject(object: *mut c_void) -> i32;
-    }
-
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if hwnd.is_null() { return; }
-        let hwnd_key = hwnd as usize;
-        if LAST_WINDOW_HANDLE.load(Ordering::Relaxed) == hwnd_key
-            && LAST_REGION_WIDTH.load(Ordering::Relaxed) == width
-            && LAST_REGION_HEIGHT.load(Ordering::Relaxed) == height
-        {
-            return;
-        }
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
-        if region.is_null() { return; }
-        if SetWindowRgn(hwnd, region, 1) != 0 {
-            LAST_REGION_WIDTH.store(width, Ordering::Relaxed);
-            LAST_REGION_HEIGHT.store(height, Ordering::Relaxed);
-            LAST_WINDOW_HANDLE.store(hwnd_key, Ordering::Relaxed);
-        } else {
-            let _ = DeleteObject(region);
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn apply_island_window_region(_width_points: f32, _height_points: f32, _radius_points: f32, _pixels_per_point: f32) {}
 
 fn format_media_time(seconds: u64) -> String {
     let minutes = seconds / 60;
@@ -1138,132 +743,6 @@ impl Default for AppData {
     }
 }
 
-
-fn show_island_tabs(
-    ui: &mut egui::Ui,
-    tabs: &mut Vec<String>,
-    selected_state: &Arc<Mutex<String>>,
-    notes: &str,
-    tasks: &[TaskItem],
-    events: &[CalendarEvent],
-    focus_remaining: f64,
-    focus_running: bool,
-    media: &MediaSnapshot,
-    accent: Color32,
-    opacity: f32,
-    min_content_height: f32,
-) -> bool {
-    let mut changed = false;
-    tabs.retain(|tab| ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"].contains(&tab.as_str()));
-    if tabs.is_empty() { tabs.push("Обзор".to_owned()); changed = true; }
-    let mut selected = selected_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
-    if !tabs.contains(&selected) { selected = tabs[0].clone(); }
-    let text_main = Color32::from_rgb(244, 247, 252);
-    let text_muted = Color32::from_white_alpha(165);
-    let width = ui.available_width();
-    glass_card(ui, accent, 22, 10, width, 0.0, opacity, |ui| {
-        let mut remove_tab: Option<String> = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-            for tab in tabs.clone() {
-                let is_selected = selected == tab;
-                let font = FontId::proportional(12.5);
-                let galley = ui.painter().layout_no_wrap(tab.clone(), font.clone(), text_main);
-                let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 26.0), Sense::click());
-                if is_selected {
-                    ui.painter().rect_filled(rect, 13.0,
-                        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), opacity_alpha(opacity, 70)));
-                    ui.painter().rect_stroke(rect, 13.0,
-                        Stroke::new(1.0, Color32::from_white_alpha(opacity_alpha(opacity, 90))), StrokeKind::Inside);
-                } else if response.hovered() {
-                    ui.painter().rect_filled(rect, 13.0, Color32::from_white_alpha(opacity_alpha(opacity, 20)));
-                }
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &tab, font,
-                    if is_selected { Color32::WHITE } else { text_muted });
-                if response.clicked() {
-                    selected = tab.clone();
-                    if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
-                }
-                if is_selected && tabs.len() > 1 && glass_button(ui, "×", "Убрать вкладку", 20.0) {
-                    remove_tab = Some(tab.clone());
-                }
-            }
-            ui.menu_button("+", |ui| {
-                for candidate in ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"] {
-                    let exists = tabs.iter().any(|tab| tab == candidate);
-                    if ui.add_enabled(!exists, egui::Button::new(candidate)).clicked() {
-                        if !exists {
-                            tabs.push(candidate.to_owned());
-                            selected = candidate.to_owned();
-                            if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
-                            changed = true;
-                        }
-                        ui.close();
-                    }
-                }
-            }).response.on_hover_text("Добавить встроенную вкладку");
-        });
-        if let Some(removed) = remove_tab {
-            tabs.retain(|item| item != &removed);
-            selected = tabs.first().cloned().unwrap_or_else(|| "Обзор".to_owned());
-            if let Ok(mut state) = selected_state.lock() { *state = selected.clone(); }
-            changed = true;
-        }
-        ui.add_space(4.0);
-        ui.vertical(|ui| {
-            ui.set_min_height(min_content_height);
-            match selected.as_str() {
-                "Заметки" => {
-                    glass_text(ui, "Заметки", 13.0, text_main, true);
-                    let preview = if notes.trim().is_empty() {
-                        "Пока нет заметок".to_owned()
-                    } else {
-                        notes.chars().take(220).collect::<String>()
-                    };
-                    ui.label(egui::RichText::new(preview).size(12.0).color(text_muted));
-                }
-                "Календарь" => {
-                    glass_text(ui, "Ближайшие события", 13.0, text_main, true);
-                    let today = Local::now().format("%Y-%m-%d").to_string();
-                    let mut upcoming: Vec<&CalendarEvent> = events.iter().filter(|event| event.date >= today).collect();
-                    upcoming.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
-                    if upcoming.is_empty() {
-                        glass_text(ui, "Запланированных событий нет", 12.0, text_muted, false);
-                    }
-                    for event in upcoming.into_iter().take(2) {
-                        ui.label(egui::RichText::new(format!("{} · {}  {}", event.date, event.time, event.title))
-                            .size(12.0).color(text_muted));
-                    }
-                }
-                "Фокус" => {
-                    glass_text(ui, "Фокус", 13.0, text_main, true);
-                    glass_text(ui, format!("{} · {}", format_duration(focus_remaining.ceil().max(0.0) as u64),
-                        if focus_running { "Сессия выполняется" } else { "Ожидание" }), 12.0, text_muted, false);
-                }
-                "Музыка" => {
-                    glass_text(ui, "Сейчас играет", 13.0, text_main, true);
-                    glass_text(ui, if media.has_session { format!("{} · {}", media.title, media.artist) }
-                        else { "Нет активного воспроизведения".to_owned() }, 12.0, text_muted, false);
-                }
-                "Задачи" => {
-                    let completed = tasks.iter().filter(|task| task.completed).count();
-                    glass_text(ui, "Задачи", 13.0, text_main, true);
-                    glass_text(ui, format!("Выполнено {completed} из {}", tasks.len()), 12.0, text_muted, false);
-                    if let Some(task) = tasks.iter().find(|task| !task.completed) {
-                        glass_text(ui, format!("Следующая: {}", task.title), 12.0, text_muted, false);
-                    }
-                }
-                _ => {
-                    let completed = tasks.iter().filter(|task| task.completed).count();
-                    glass_text(ui, "Быстрый обзор", 13.0, text_main, true);
-                    glass_text(ui, format!("Задач: {completed}/{} · Фокус: {}", tasks.len(),
-                        format_duration(focus_remaining.ceil().max(0.0) as u64)), 12.0, text_muted, false);
-                }
-            }
-        });
-    });
-    changed
-}
 
 /// Short Russian date for the island header, e.g. «СР 09 ДЕК».
 fn short_date_ru(date: chrono::NaiveDate) -> String {
@@ -1658,6 +1137,20 @@ fn main() -> eframe::Result {
 struct DynamicIslandApp {
     active_page: String,
     island_open: Arc<AtomicBool>,
+    #[cfg(windows)]
+    native_island: Option<native_window::NativeIslandWindow>,
+    #[cfg(windows)]
+    native_mode: native_window::NativeIslandMode,
+    #[cfg(windows)]
+    native_last_mode: native_window::NativeIslandMode,
+    #[cfg(windows)]
+    native_last_visible: bool,
+    #[cfg(windows)]
+    native_last_scale: f32,
+    #[cfg(windows)]
+    native_island_status: String,
+    #[cfg(windows)]
+    native_artwork: Option<Arc<native_renderer::ArtworkRun>>,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
@@ -1670,11 +1163,6 @@ struct DynamicIslandApp {
     calendar_details: String,
     system_status: String,
     app_started_at: Instant,
-    // Shared monotonic origin: show_island_viewport is called repeatedly, so the shader clock
-    // must not be reset every frame or the Liquid Glass animation appears frozen.
-    glass_animation_started_at: Instant,
-    glass_target_format: Option<wgpu::TextureFormat>,
-    island_transparent: bool,
     graphics_backend: String,
     data_status: String,
     focus_total_secs: f64,
@@ -1689,7 +1177,6 @@ struct DynamicIslandApp {
     media_selection_pending: bool,
     media_artwork_texture: Option<egui::TextureHandle>,
     media_artwork_key: String,
-    island_icon_textures: Option<IslandIconTextures>,
     autostart: bool,
     github_token_input: String,
     update_status: Arc<Mutex<String>>,
@@ -1718,9 +1205,37 @@ impl DynamicIslandApp {
         let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
         let (media_snapshot, media_commands) = start_media_service();
         let (tray_icon, tray_action_rx) = create_system_tray(&cc.egui_ctx);
+        #[cfg(windows)]
+        let mut native_initial = native_window::NativeIslandSnapshot::default();
+        #[cfg(windows)]
+        {
+            native_initial.position = load_island_position().map(|position| [position[0] as i32, position[1] as i32]);
+            native_initial.ui_scale = design.island_scale.clamp(0.8, 1.2);
+            native_initial.font_scale = (design.font_size / 13.0).clamp(0.7, 1.5);
+            native_initial.force_monospace = design.font_family == "Моноширинный";
+        }
+        #[cfg(windows)]
+        let (native_island, native_island_status) = match native_window::NativeIslandWindow::spawn(native_initial) {
+            Ok(window) => (Some(window), "Нативный Direct2D остров готов".to_owned()),
+            Err(error) => (None, format!("Ошибка запуска нативного острова: {error}")),
+        };
         Self {
             active_page: "Главная".to_owned(),
             island_open: Arc::new(AtomicBool::new(false)),
+            #[cfg(windows)]
+            native_island,
+            #[cfg(windows)]
+            native_mode: native_window::NativeIslandMode::Full,
+            #[cfg(windows)]
+            native_last_mode: native_window::NativeIslandMode::Full,
+            #[cfg(windows)]
+            native_last_visible: false,
+            #[cfg(windows)]
+            native_last_scale: design.island_scale.clamp(0.8, 1.2),
+            #[cfg(windows)]
+            native_island_status,
+            #[cfg(windows)]
+            native_artwork: None,
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
@@ -1733,12 +1248,6 @@ impl DynamicIslandApp {
             calendar_details: String::new(),
             system_status: String::new(),
             app_started_at: Instant::now(),
-            glass_animation_started_at: Instant::now(),
-            glass_target_format: cc.wgpu_render_state.as_ref().map(|state| state.target_format),
-            // DX12 + DirectComposition visual (configured in main) gives a truly transparent swapchain.
-            island_transparent: cc.wgpu_render_state.as_ref()
-                .map(|state| state.adapter.get_info().backend == wgpu::Backend::Dx12)
-                .unwrap_or(false),
             graphics_backend: cc.wgpu_render_state.as_ref()
                 .map(|state| { let info = state.adapter.get_info(); format!("{:?} · {}", info.backend, info.name) })
                 .unwrap_or_else(|| "недоступно".to_owned()),
@@ -1755,7 +1264,6 @@ impl DynamicIslandApp {
             media_selection_pending: false,
             media_artwork_texture: None,
             media_artwork_key: String::new(),
-            island_icon_textures: IslandIconTextures::new(&cc.egui_ctx),
             autostart: get_autostart(),
             github_token_input: String::new(),
             update_status,
@@ -1846,7 +1354,10 @@ impl DynamicIslandApp {
                             .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(90)))
                             .corner_radius(CornerRadius::same(12))).clicked() {
                             self.island_open.store(true, Ordering::SeqCst);
-                            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                            #[cfg(windows)]
+                            { self.native_mode = native_window::NativeIslandMode::Full; }
+                            self.hide_root_after_island_open = true;
+                            ctx.request_repaint();
                         }
                     });
                     ui.add_space(20.0);
@@ -2124,7 +1635,33 @@ impl DynamicIslandApp {
             || (selected.artwork.is_some() && self.media_artwork_texture.is_none());
         if !needs_refresh { return; }
         self.media_artwork_key = key;
-        self.media_artwork_texture = selected.artwork.and_then(|bytes| {
+        #[cfg(windows)]
+        {
+            self.native_artwork = selected.artwork.as_ref().and_then(|bytes| {
+                let rgba = image::load_from_memory(bytes).ok()?.thumbnail(512, 512).to_rgba8();
+                let (width, height) = rgba.dimensions();
+                if width == 0 || height == 0 || width > 512 || height > 512 { return None; }
+                let mut bgra = Vec::with_capacity((width * height * 4) as usize);
+                for pixel in rgba.pixels() {
+                    let [red, green, blue, alpha] = pixel.0;
+                    bgra.extend_from_slice(&[
+                        ((blue as u16 * alpha as u16 + 127) / 255) as u8,
+                        ((green as u16 * alpha as u16 + 127) / 255) as u8,
+                        ((red as u16 * alpha as u16 + 127) / 255) as u8,
+                        alpha,
+                    ]);
+                }
+                Some(Arc::new(native_renderer::ArtworkRun {
+                    bgra_premultiplied: Arc::from(bgra),
+                    width,
+                    height,
+                    x: 0.0,
+                    y: 0.0,
+                    size: 1.0,
+                }))
+            });
+        }
+        self.media_artwork_texture = selected.artwork.clone().and_then(|bytes| {
             let decoded = image::load_from_memory(&bytes).ok()?;
             let rgba = decoded.to_rgba8();
             let size = [rgba.width() as usize, rgba.height() as usize];
@@ -2304,7 +1841,10 @@ impl DynamicIslandApp {
             ui.label(format!("Версия приложения: {}", APP_VERSION));
             ui.label("Графический интерфейс: egui / eframe 0.38 · WGPU");
             ui.label(format!("Видеоадаптер: {}", self.graphics_backend));
-            ui.label(format!("Прозрачность острова: {}", if self.island_transparent { "настоящая (DX12 + DirectComposition)" } else { "резервный режим (обрезка окна)" }));
+            #[cfg(windows)]
+            ui.label(format!("Прозрачность острова: {}", if self.native_island.is_some() { "DirectComposition · premultiplied alpha" } else { "рендерер недоступен" }));
+            #[cfg(not(windows))]
+            ui.label("Прозрачность острова: поддерживается в Windows-сборке");
             ui.label(format!("Время работы приложения: {}", format_duration(self.app_started_at.elapsed().as_secs())));
         });
         ui.add_space(10.0);
@@ -2317,6 +1857,8 @@ impl DynamicIslandApp {
             ui.label(format!("Статус медиаслужбы: {}", media.status));
             ui.label(format!("Автозапуск: {}", if self.autostart { "включён" } else { "выключен" }));
             ui.label(format!("Плавающий остров: {}", if self.island_open.load(Ordering::SeqCst) { "открыт" } else { "закрыт" }));
+            #[cfg(windows)]
+            ui.label(format!("Нативный рендерер: {}", self.native_island_status));
         });
         ui.add_space(10.0);
         glass_panel(ui, accent, 14, |ui| {
@@ -2616,369 +2158,7 @@ impl DynamicIslandApp {
         }
     }
 
-    fn show_island_viewport(&self, ctx: &egui::Context) {
-        if !self.island_open.load(Ordering::SeqCst) { return; }
 
-        let is_open = Arc::clone(&self.island_open);
-        let root_ctx = ctx.clone();
-        let island_position = Arc::clone(&self.island_position);
-        let media_state = Arc::clone(&self.media_snapshot);
-        let media_commands = self.media_commands.clone();
-        let artwork_texture = self.media_artwork_texture.clone();
-        let update_assets = Arc::clone(&self.update_assets);
-        let update_notification_dismissed = Arc::clone(&self.update_notification_dismissed);
-        let island_icons = self.island_icon_textures.clone();
-        let tasks = self.data.tasks.clone();
-        let notes_preview = self.data.notes.clone();
-        let focus_remaining = self.focus_remaining_secs;
-        let focus_running = self.focus_running;
-        let focus_total = self.focus_total_secs;
-        let focus_command = Arc::clone(&self.focus_command);
-        let island_tab_state = Arc::clone(&self.island_tab_state);
-        let island_tabs = Arc::clone(&self.island_tabs);
-        let island_design = Arc::new(Mutex::new(self.design.clone()));
-        let glass_target_format = self.glass_target_format;
-        let island_transparent = self.island_transparent;
-        let animation_started_at = self.glass_animation_started_at;
-        let calendar_events = self.data.calendar_events.clone();
-        let viewport_id = ViewportId::from_hash_of("dynamic-island-ru-floating-island");
-        let monitor_size = ctx.input(|input| input.viewport().monitor_size).unwrap_or(Vec2::new(1920.0, 1080.0));
-        let saved_position = *island_position.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let initial_position = saved_position.map(Pos2::from)
-            .unwrap_or_else(|| Pos2::new(((monitor_size.x - 660.0) * 0.5).max(0.0), 0.0));
-        let builder = ViewportBuilder::default()
-            .with_title("Dynamic Island RU · Остров")
-            .with_position(initial_position)
-            .with_inner_size([660.0 * island_design.lock().map(|d| d.island_scale).unwrap_or(1.0).clamp(0.8, 1.2), 344.0 * island_design.lock().map(|d| d.island_scale).unwrap_or(1.0).clamp(0.8, 1.2)])
-            .with_min_inner_size([190.0, 48.0])
-            .with_resizable(false)
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_always_on_top();
-
-        ctx.show_viewport_deferred(viewport_id, builder, move |island_ctx, _class| {
-            let media = media_state.lock().map(|state| state.clone()).unwrap_or_default();
-            let close_requested = island_ctx.input(|input| input.viewport().close_requested());
-            if close_requested {
-                is_open.store(false, Ordering::SeqCst);
-                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
-            }
-
-            let size = island_ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
-                .unwrap_or(Vec2::new(660.0, 344.0));
-            let minimal = size.x < 400.0;
-            let compact = !minimal && size.x < 560.0;
-            let compact_expanded = compact && size.y > 120.0;
-            let mut return_to_app = false;
-            let mut resize_to: Option<Vec2> = None;
-            let island_ui_ctx = island_ctx.clone();
-
-            let glass_design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
-            let shader_time = animation_started_at.elapsed().as_secs_f32();
-            let accent = Color32::from_rgb(glass_design.accent[0], glass_design.accent[1], glass_design.accent[2]);
-            let corner: u8 = if minimal { 28 } else if compact { if compact_expanded { 30 } else { 36 } } else { 32 };
-            let (pad_x, pad_y): (i8, i8) = if minimal { (10, 0) } else if compact { (14, 8) } else { (18, 12) };
-            // The glass body is painted on the background layer before the panel so it never depends on
-            // the content margins and always fills the whole (rounded-region) window.
-            add_island_glass_shader(
-                &island_ctx.layer_painter(egui::LayerId::background()),
-                egui::Rect::from_min_size(Pos2::ZERO, size),
-                size,
-                &glass_design,
-                shader_time,
-                glass_target_format,
-                corner,
-                accent,
-            );
-
-            egui::CentralPanel::default()
-                .frame(egui::Frame::default().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(pad_x, pad_y)))
-                .show(island_ctx, |ui| {
-                    let ppp = island_ui_ctx.input(|input| input.viewport().native_pixels_per_point).unwrap_or(1.0);
-                    if !island_transparent {
-                        // Fallback when the surface cannot be transparent: cut the window to the capsule.
-                        apply_island_window_region(size.x, size.y, corner as f32, ppp);
-                    }
-                    apply_island_glass_style(ui, accent, glass_design.opacity);
-
-                    let text_main = Color32::from_rgb(244, 247, 252);
-                    let text_muted = Color32::from_white_alpha(150);
-                    let warm = Color32::from_rgb(255, 156, 92);
-                    let cool = Color32::from_rgb(98, 176, 255);
-                    let violet = Color32::from_rgb(170, 140, 255);
-                    let next_task = tasks.iter().find(|task| !task.completed);
-                    let completed_tasks = tasks.iter().filter(|task| task.completed).count();
-                    let focus_fraction = if focus_total > 0.0 {
-                        (1.0 - focus_remaining / focus_total).clamp(0.0, 1.0) as f32
-                    } else { 0.0 };
-                    let clock = Local::now().format("%H:%M").to_string();
-                    let date = russian_short_date();
-
-                    if minimal {
-                        ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
-                            let drag = ui.allocate_response(Vec2::new(10.0, 28.0), Sense::click_and_drag());
-                            if drag.drag_started() { island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                            ui.label(egui::RichText::new(clock.as_str()).size(15.0).strong().monospace().color(text_main));
-                            let dot_color = if media.has_session && media.is_playing { accent }
-                                else if focus_running { Color32::from_rgb(255, 177, 82) }
-                                else { Color32::from_white_alpha(90) };
-                            let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 3.5, dot_color);
-                            if media.has_session {
-                                ui.label(egui::RichText::new("♫").size(14.0).color(text_muted));
-                            }
-                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                if glass_button(ui, "···", "Развернуть панель", 26.0) {
-                                    resize_to = Some(Vec2::new(460.0, 96.0));
-                                }
-                            });
-                        });
-                    } else if compact {
-                        ui.horizontal(|ui| {
-                            let drag = ui.allocate_response(Vec2::new(10.0, 26.0), Sense::click_and_drag());
-                            if drag.drag_started() { island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                            ui.label(egui::RichText::new(date.as_str()).size(11.0).strong().color(text_muted));
-                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                if glass_button(ui, "↗", "Полная панель", 24.0) { resize_to = Some(Vec2::new(660.0, 344.0)); }
-                                if glass_button(ui, if compact_expanded { "⌃" } else { "⌄" },
-                                    if compact_expanded { "Свернуть компактный остров" } else { "Развернуть компактный остров" }, 24.0) {
-                                    resize_to = Some(Vec2::new(460.0, if compact_expanded { 96.0 } else { 270.0 }));
-                                }
-                                if glass_button(ui, "—", "Свернуть в строку", 24.0) { resize_to = Some(Vec2::new(190.0, 48.0)); }
-                                ui.label(egui::RichText::new(clock.as_str()).size(14.0).strong().monospace().color(text_main));
-                            });
-                        });
-                        ui.add_space(2.0);
-                        let total = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(72.0));
-                        let gap = glass_design.card_spacing.clamp(4.0, 16.0);
-                        let compact_widgets = glass_design.island_widgets.iter()
-                            .filter(|name| !glass_design.hidden_island_widgets.contains(name))
-                            .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
-                            .cloned().collect::<Vec<_>>();
-                        let compact_widths = weighted_card_widths(&compact_widgets, total, gap);
-                        let card_h = 60.0;
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            for (card_index, widget) in compact_widgets.iter().enumerate() {
-                                let compact_width = compact_widths[card_index];
-                                match widget.as_str() {
-                                    "Задачи" => glass_card(ui, warm, 18, 8, compact_width, card_h, glass_design.opacity, |ui| {
-                                        glass_text(ui, "ЗАДАЧА", 9.0, text_muted, true);
-                                        glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                            12.0, text_main, true);
-                                    }),
-                                    "Музыка" => glass_card(ui, cool, 18, 8, compact_width, card_h, glass_design.opacity, |ui| {
-                                        let text_w = (compact_width - 16.0 - 36.0 - 30.0 - 16.0).max(40.0);
-                                        ui.horizontal(|ui| {
-                                            if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(36.0))).corner_radius(CornerRadius::same(10)));
-                                            } else {
-                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                                                ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(22));
-                                                ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
-                                                    FontId::proportional(18.0), Color32::from_white_alpha(210));
-                                            }
-                                            ui.vertical(|ui| {
-                                                ui.set_width(text_w);
-                                                glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
-                                                    else { "Музыка не играет".to_owned() }, 12.0, text_main, true);
-                                                glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                                    else if media.has_session { media.source_app.clone() }
-                                                    else { "Ожидание".to_owned() }, 10.0, text_muted, false);
-                                            });
-                                            if media.has_session && island_icon_button(ui,
-                                                if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                                island_icons.as_ref(), "Воспроизведение / пауза") {
-                                                let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                            }
-                                        });
-                                    }),
-                                    "Фокус" => glass_card(ui, violet, 18, 8, compact_width, card_h, glass_design.opacity, |ui| {
-                                        glass_text(ui, "ФОКУС", 9.0, text_muted, true);
-                                        ui.horizontal(|ui| {
-                                            ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
-                                                .size(15.0).strong().monospace().color(text_main));
-                                            if ui.small_button(if focus_running { "Ⅱ" } else { "▶" })
-                                                .on_hover_text(if focus_running { "Пауза таймера" } else { "Запустить таймер" }).clicked() {
-                                                if let Ok(mut command) = focus_command.lock() {
-                                                    *command = Some(FocusCommand::Toggle);
-                                                }
-                                                root_ctx.request_repaint();
-                                            }
-                                            if ui.small_button("↺").on_hover_text("Сбросить таймер").clicked() {
-                                                if let Ok(mut command) = focus_command.lock() {
-                                                    *command = Some(FocusCommand::Reset);
-                                                }
-                                                root_ctx.request_repaint();
-                                            }
-                                        });
-                                    }),
-                                    _ => {}
-                                }
-                            }
-                        });
-                        if compact_expanded {
-                            ui.add_space(6.0);
-                            if let Ok(mut tabs) = island_tabs.lock() {
-                                if show_island_tabs(ui, &mut tabs, &island_tab_state,
-                                    &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media, accent, glass_design.opacity, 0.0) {
-                                    let mut design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
-                                    design.island_tabs = tabs.clone();
-                                    let _ = save_design(&design);
-                                }
-                            }
-                        }
-                    } else {
-                        ui.horizontal(|ui| {
-                            let header_rect = ui.available_rect_before_wrap();
-                            let drag = ui.interact(egui::Rect::from_min_size(header_rect.min, Vec2::new(header_rect.width(), 30.0)),
-                                egui::Id::new("island-dashboard-drag"), Sense::click_and_drag());
-                            if drag.drag_started() { island_ui_ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-                            if drag.drag_stopped() {
-                                if let Some(rect) = island_ui_ctx.input(|input| input.viewport().outer_rect) {
-                                    let position = [rect.min.x, rect.min.y];
-                                    save_island_position(position);
-                                    if let Ok(mut stored) = island_position.lock() { *stored = Some(position); }
-                                }
-                            }
-                            ui.label(egui::RichText::new(date.as_str()).size(12.0).strong().color(text_muted));
-                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                if glass_button(ui, "↩", "Вернуться в приложение", 26.0) {
-                                    is_open.store(false, Ordering::SeqCst);
-                                    return_to_app = true;
-                                }
-                                if glass_button(ui, "▱", "Компактный режим", 26.0) { resize_to = Some(Vec2::new(460.0, 96.0)); }
-                                if glass_button(ui, "—", "Свернуть в минимальную строку", 26.0) { resize_to = Some(Vec2::new(190.0, 48.0)); }
-                                ui.label(egui::RichText::new(clock.as_str()).size(16.0).strong().monospace().color(text_main));
-                            });
-                        });
-                        ui.add_space(8.0);
-
-                        let configured = glass_design.island_widgets.clone();
-                        let visible_widgets: Vec<String> = configured.into_iter()
-                            .filter(|name| !glass_design.hidden_island_widgets.contains(name))
-                            .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
-                            .collect();
-                        let gap = glass_design.card_spacing.clamp(4.0, 24.0);
-                        let available_card_width = ui.available_width().min((size.x - 2.0 * pad_x as f32 - 4.0).max(110.0));
-                        let card_widths = weighted_card_widths(&visible_widgets, available_card_width, gap);
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            for (card_index, widget) in visible_widgets.iter().enumerate() {
-                                let card_width = card_widths[card_index];
-                                match widget.as_str() {
-                                    "Задачи" => glass_card(ui, warm, 24, 14, card_width, 146.0, glass_design.opacity, |ui| {
-                                        card_label(ui, "ЗАДАЧИ", warm, text_muted);
-                                        ui.add_space(6.0);
-                                        glass_text(ui, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
-                                            15.0, text_main, true);
-                                        glass_text(ui, format!("Выполнено {completed_tasks} из {}", tasks.len()), 11.0, text_muted, false);
-                                    }),
-                                    "Музыка" => glass_card(ui, cool, 24, 14, card_width, 146.0, glass_design.opacity, |ui| {
-                                        let inner_w = card_width - 28.0;
-                                        let text_w = (inner_w - 52.0 - 8.0).max(45.0);
-                                        ui.horizontal(|ui| {
-                                            if let Some(texture) = &artwork_texture {
-                                                ui.add(egui::Image::new((texture.id(), Vec2::splat(52.0))).corner_radius(CornerRadius::same(14)));
-                                            } else {
-                                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                                                ui.painter().rect_filled(rect, 14.0, Color32::from_white_alpha(22));
-                                                ui.painter().rect_stroke(rect, 14.0, Stroke::new(1.0, Color32::from_white_alpha(50)), StrokeKind::Inside);
-                                                ui.painter().text(rect.center(), Align2::CENTER_CENTER, "♫",
-                                                    FontId::proportional(24.0), Color32::from_white_alpha(210));
-                                            }
-                                            ui.vertical(|ui| {
-                                                ui.set_width(text_w);
-                                                ui.add_space(4.0);
-                                                glass_text(ui, if media.has_session && !media.title.is_empty() { media.title.clone() }
-                                                    else { "Нет воспроизведения".to_owned() }, 14.0, text_main, true);
-                                                glass_text(ui, if media.has_session && !media.artist.is_empty() { media.artist.clone() }
-                                                    else if media.has_session { media.source_app.clone() }
-                                                    else { "Запустите музыку в любом приложении".to_owned() }, 11.0, text_muted, false);
-                                            });
-                                        });
-                                        if media.has_session {
-                                            ui.horizontal(|ui| {
-                                                if island_icon_button(ui, IslandIcon::Previous, island_icons.as_ref(), "Предыдущий трек") {
-                                                    let _ = media_commands.send(MediaCommand::Previous);
-                                                }
-                                                if island_icon_button(ui, if media.is_playing { IslandIcon::Pause } else { IslandIcon::Play },
-                                                    island_icons.as_ref(), "Воспроизведение / пауза") {
-                                                    let _ = media_commands.send(MediaCommand::TogglePlayPause);
-                                                }
-                                                if island_icon_button(ui, IslandIcon::Next, island_icons.as_ref(), "Следующий трек") {
-                                                    let _ = media_commands.send(MediaCommand::Next);
-                                                }
-                                            });
-                                            ui.allocate_ui_with_layout(
-                                                Vec2::new(inner_w, 14.0),
-                                                Layout::right_to_left(egui::Align::Center),
-                                                |ui| {
-                                                    ui.label(egui::RichText::new(format!("{} / {}", format_media_time(media.position_secs),
-                                                        format_media_time(media.duration_secs))).size(10.0).monospace().color(text_muted));
-                                                },
-                                            );
-                                            let progress = if media.duration_secs > 0 { media.position_secs as f32 / media.duration_secs as f32 } else { 0.0 };
-                                            glass_progress(ui, inner_w, progress, accent);
-                                        }
-                                    }),
-                                    "Фокус" => glass_card(ui, violet, 24, 14, card_width, 146.0, glass_design.opacity, |ui| {
-                                        card_label(ui, "ФОКУС", violet, text_muted);
-                                        ui.add_space(4.0);
-                                        ui.label(egui::RichText::new(format_duration(focus_remaining.ceil().max(0.0) as u64))
-                                            .size(26.0).strong().monospace().color(text_main));
-                                        ui.horizontal(|ui| {
-                                            if ui.small_button(if focus_running { "Ⅱ Пауза" } else { "▶ Старт" }).clicked() {
-                                                if let Ok(mut command) = focus_command.lock() {
-                                                    *command = Some(FocusCommand::Toggle);
-                                                }
-                                                root_ctx.request_repaint();
-                                            }
-                                            if ui.small_button("↺ Сброс").clicked() {
-                                                if let Ok(mut command) = focus_command.lock() {
-                                                    *command = Some(FocusCommand::Reset);
-                                                }
-                                                root_ctx.request_repaint();
-                                            }
-                                        });
-                                        glass_text(ui, if focus_running { "В работе" } else { "Не запущен" }, 10.0, text_muted, false);
-                                        ui.add_space(4.0);
-                                        glass_progress(ui, card_width - 28.0, focus_fraction, violet);
-                                    }),
-                                    _ => {}
-                                }
-                            }
-                        });
-
-                        ui.add_space(10.0);
-                        if let Ok(mut tabs) = island_tabs.lock() {
-                            if show_island_tabs(ui, &mut tabs, &island_tab_state,
-                                &notes_preview, &tasks, &calendar_events, focus_remaining, focus_running, &media, accent, glass_design.opacity, 40.0) {
-                                let mut design = island_design.lock().map(|value| value.clone()).unwrap_or_default();
-                                design.island_tabs = tabs.clone();
-                                let _ = save_design(&design);
-                            }
-                        }
-                    }
-                });
-
-            show_update_notification(&island_ctx, &update_assets, &update_notification_dismissed);
-
-            if let Some(new_size) = resize_to {
-                island_ctx.send_viewport_cmd(ViewportCommand::InnerSize(new_size));
-                let x = ((monitor_size.x - new_size.x) * 0.5).max(0.0);
-                island_ctx.send_viewport_cmd(ViewportCommand::OuterPosition(Pos2::new(x, 0.0)));
-            }
-            if return_to_app {
-                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-                root_ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
-                island_ctx.send_viewport_cmd(ViewportCommand::Close);
-            }
-            // Keep the glass shader moving smoothly while the floating island is visible.
-            island_ctx.request_repaint_after(Duration::from_millis(16));
-        });
-    }
 }
 
 impl eframe::App for DynamicIslandApp {
@@ -2987,6 +2167,8 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
+        #[cfg(windows)]
+        self.process_native_island_events(ctx);
         if let Ok(mut pending) = self.focus_command.lock() {
             if let Some(command) = pending.take() {
                 match command {
@@ -3017,6 +2199,10 @@ impl eframe::App for DynamicIslandApp {
         } else {
             self.focus_last_tick = now;
         }
+        self.sync_media_artwork(ctx);
+        self.sync_media_artwork(ctx);
+        #[cfg(windows)]
+        self.sync_native_island(ctx);
         if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
             if let Ok(mut status) = self.update_status.lock() {
                 *status = "Автоматически проверяю GitHub…".to_owned();
@@ -3032,13 +2218,10 @@ impl eframe::App for DynamicIslandApp {
         self.process_tray_actions(&ctx);
         apply_app_style(&ctx, &self.design);
         let close_requested = ctx.input(|input| input.viewport().close_requested());
-        #[cfg(windows)]
-        let tray_available = self.tray_icon.is_some();
-        #[cfg(not(windows))]
-        let tray_available = false;
-        if close_requested && tray_available && !self.quit_requested {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        if close_requested {
+            self.island_open.store(false, Ordering::SeqCst);
+            #[cfg(windows)]
+            if let Some(window) = self.native_island.as_ref() { window.hide(); }
         }
         let now = Instant::now();
         self.sync_media_artwork(&ctx);
@@ -3138,10 +2321,14 @@ impl eframe::App for DynamicIslandApp {
             });
 
         show_update_notification(&ctx, &self.update_assets, &self.update_notification_dismissed);
-        self.show_island_viewport(&ctx);
-        if self.hide_root_after_island_open {
-            self.hide_root_after_island_open = false;
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        #[cfg(windows)]
+        {
+            self.process_native_island_events(&ctx);
+            self.sync_native_island(&ctx);
+            if self.hide_root_after_island_open && self.native_island.is_some() && self.native_island_status.starts_with("Нативный") {
+                self.hide_root_after_island_open = false;
+                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            }
         }
         let media_active = self.media_snapshot.lock().map(|state| state.has_session).unwrap_or(false);
         ctx.request_repaint_after(if self.focus_running || media_active {
@@ -3158,14 +2345,458 @@ impl eframe::App for DynamicIslandApp {
 }
 
 impl DynamicIslandApp {
+
+    #[cfg(windows)]
+    fn native_add_text(
+        snapshot: &mut native_window::NativeIslandSnapshot,
+        text: impl Into<String>,
+        x: f32, y: f32, width: f32, height: f32,
+        size: f32, color: [u8; 4], bold: bool, monospace: bool,
+    ) {
+        snapshot.text_runs.push(native_renderer::TextRun {
+            text: text.into(), x, y, width, height, font_size: size,
+            color, bold, monospace,
+        });
+    }
+
+    #[cfg(windows)]
+    fn native_add_shape(
+        snapshot: &mut native_window::NativeIslandSnapshot,
+        x: f32, y: f32, width: f32, height: f32, radius: f32,
+        fill: [u8; 4], stroke: [u8; 4],
+    ) {
+        snapshot.shapes.push(native_renderer::DrawRect {
+            x, y, width, height, radius, fill, stroke, stroke_width: 1.0,
+        });
+    }
+
+    #[cfg(windows)]
+    fn native_add_hit(
+        snapshot: &mut native_window::NativeIslandSnapshot,
+        x: f32, y: f32, width: f32, height: f32,
+        action: native_window::NativeIslandAction,
+    ) {
+        snapshot.hit_targets.push(native_window::HitTarget { x, y, width, height, action });
+    }
+
+    #[cfg(windows)]
+    fn build_native_island_snapshot(&self) -> native_window::NativeIslandSnapshot {
+        use native_window::{NativeIslandAction as Action, NativeIslandMode as Mode};
+
+        let mode = self.native_mode;
+        let media = self.media_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        let mut snapshot = native_window::NativeIslandSnapshot::default();
+        snapshot.visible = self.island_open.load(Ordering::SeqCst);
+        snapshot.position = self.island_position.lock().ok().and_then(|position| {
+            position.as_ref().map(|value| [value[0] as i32, value[1] as i32])
+        });
+        snapshot.mode = mode;
+        snapshot.ui_scale = self.design.island_scale.clamp(0.8, 1.2);
+        snapshot.font_scale = (self.design.font_size / 13.0).clamp(0.7, 1.5);
+        snapshot.force_monospace = self.design.font_family == "Моноширинный";
+        snapshot.glass = native_renderer::GlassStyle {
+            accent: self.design.accent,
+            opacity: self.design.opacity.clamp(0.0, 1.0),
+            glow: self.design.glow.clamp(0.0, 1.0),
+            radius: (self.design.radius.clamp(0.12, 0.36) * 100.0).clamp(8.0, 170.0),
+            border_strength: self.design.border_strength.clamp(0.0, 1.0),
+        };
+
+        let main = [244, 247, 252, 255];
+        let muted = [190, 199, 215, 225];
+        let soft = [150, 162, 181, 210];
+        let accent = self.design.accent;
+        let warm = [255, 156, 92];
+        let cool = [98, 176, 255];
+        let violet = [170, 140, 255];
+        let clock = Local::now().format("%H:%M").to_string();
+        let date = russian_short_date();
+        let next_task = self.data.tasks.iter().find(|task| !task.completed);
+        let completed = self.data.tasks.iter().filter(|task| task.completed).count();
+        let remaining = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
+        let selected_tab = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+
+        match mode {
+            Mode::Minimal => {
+                Self::native_add_text(&mut snapshot, clock, 18.0, 10.0, 72.0, 28.0,
+                    18.0, main, true, true);
+                let indicator = if media.has_session && media.is_playing { accent }
+                    else if self.focus_running { warm } else { [145, 153, 170] };
+                Self::native_add_shape(&mut snapshot, 104.0, 20.0, 7.0, 7.0, 4.0,
+                    [indicator[0], indicator[1], indicator[2], 255], [indicator[0], indicator[1], indicator[2], 0]);
+                if media.has_session {
+                    Self::native_add_text(&mut snapshot, "♫", 123.0, 11.0, 24.0, 24.0, 18.0, muted, true, false);
+                }
+                Self::native_add_text(&mut snapshot, "···", 151.0, 9.0, 28.0, 28.0, 18.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 145.0, 4.0, 40.0, 40.0, Action::SetMode(Mode::Compact));
+            }
+            Mode::Compact | Mode::CompactExpanded => {
+                Self::native_add_text(&mut snapshot, date, 16.0, 8.0, 110.0, 20.0, 11.0, muted, true, false);
+                Self::native_add_text(&mut snapshot, clock, 350.0, 7.0, 58.0, 24.0, 15.0, main, true, true);
+                Self::native_add_text(&mut snapshot, "↩", 290.0, 5.0, 24.0, 28.0, 17.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 286.0, 2.0, 32.0, 30.0, Action::ReturnToApp);
+                Self::native_add_text(&mut snapshot, "—", 324.0, 5.0, 18.0, 28.0, 16.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 320.0, 2.0, 26.0, 30.0, Action::SetMode(Mode::Minimal));
+                Self::native_add_text(&mut snapshot, "↗", 414.0, 5.0, 26.0, 28.0, 18.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 408.0, 2.0, 32.0, 30.0, Action::SetMode(Mode::Full));
+                let next_mode = if mode == Mode::CompactExpanded { Mode::Compact } else { Mode::CompactExpanded };
+                Self::native_add_text(&mut snapshot, if mode == Mode::CompactExpanded { "⌃" } else { "⌄" },
+                    442.0, 5.0, 18.0, 28.0, 17.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 438.0, 2.0, 22.0, 30.0, Action::SetMode(next_mode));
+                let widgets: Vec<String> = self.design.island_widgets.iter()
+                    .filter(|name| !self.design.hidden_island_widgets.contains(name))
+                    .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
+                    .cloned().collect();
+                let widths = weighted_card_widths(&widgets, 432.0, 6.0);
+                let mut x = 14.0;
+                for (index, widget) in widgets.iter().enumerate() {
+                    let width = widths.get(index).copied().unwrap_or(1.0);
+                    let color = match widget.as_str() { "Задачи" => warm, "Музыка" => cool, _ => violet };
+                    Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
+                        [color[0], color[1], color[2], 22], [color[0], color[1], color[2], 72]);
+                    match widget.as_str() {
+                        "Задачи" => {
+                            Self::native_add_text(&mut snapshot, "ЗАДАЧА", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
+                            Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                x + 10.0, 55.0, width - 18.0, 23.0, 11.0, main, true, false);
+                        }
+                        "Музыка" => {
+                            if let Some(base) = self.native_artwork.as_ref() {
+                                let mut art = (**base).clone();
+                                art.x = x + 10.0; art.y = 46.0; art.size = 26.0;
+                                snapshot.artwork = Some(art);
+                            }
+                            Self::native_add_text(&mut snapshot,
+                                if media.has_session { media.title.clone() } else { "Музыка не играет".to_owned() },
+                                x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
+                            Self::native_add_text(&mut snapshot,
+                                if media.has_session { media.artist.clone() } else { "Ожидание".to_owned() },
+                                x + 42.0, 59.0, width - 78.0, 15.0, 9.0, muted, false, false);
+                            if media.has_session {
+                                Self::native_add_text(&mut snapshot, if media.is_playing { "Ⅱ" } else { "▶" },
+                                    x + width - 34.0, 48.0, 24.0, 24.0, 15.0, main, true, false);
+                                Self::native_add_hit(&mut snapshot, x + width - 38.0, 42.0, 32.0, 36.0, Action::TogglePlayback);
+                            }
+                        }
+                        "Фокус" => {
+                            Self::native_add_text(&mut snapshot, "ФОКУС", x + 10.0, 39.0, width - 18.0, 13.0, 9.0, muted, true, false);
+                            Self::native_add_text(&mut snapshot, remaining, x + 10.0, 55.0, width - 45.0, 24.0, 14.0, main, true, true);
+                            Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ" } else { "▶" },
+                                x + width - 30.0, 55.0, 22.0, 22.0, 14.0, main, true, false);
+                            Self::native_add_hit(&mut snapshot, x + width - 36.0, 50.0, 34.0, 30.0, Action::FocusToggle);
+                        }
+                        _ => {}
+                    }
+                    x += width + 6.0;
+                }
+                if mode == Mode::CompactExpanded {
+                    let tabs = self.island_tabs.lock().map(|value| value.clone()).unwrap_or_else(|_| vec!["Обзор".to_owned()]);
+                    let mut tab_x = 14.0;
+                    for tab in tabs.iter().take(4) {
+                        let tab_width = (tab.chars().count() as f32 * 7.0 + 40.0).clamp(72.0, 108.0);
+                        let selected = selected_tab == *tab;
+                        if selected {
+                            Self::native_add_shape(&mut snapshot, tab_x, 96.0, tab_width, 26.0, 13.0,
+                                [accent[0], accent[1], accent[2], 64], [accent[0], accent[1], accent[2], 110]);
+                        }
+                        Self::native_add_text(&mut snapshot, tab.clone(), tab_x + 8.0, 101.0, tab_width - 28.0, 18.0,
+                            10.5, if selected { main } else { muted }, selected, false);
+                        Self::native_add_hit(&mut snapshot, tab_x, 94.0, tab_width - 18.0, 30.0, Action::SelectTab(tab.clone()));
+                        if selected && tabs.len() > 1 {
+                            Self::native_add_text(&mut snapshot, "×", tab_x + tab_width - 19.0, 100.0, 15.0, 18.0, 11.0, muted, true, false);
+                            Self::native_add_hit(&mut snapshot, tab_x + tab_width - 21.0, 94.0, 20.0, 30.0, Action::RemoveTab(tab.clone()));
+                        }
+                        tab_x += tab_width + 5.0;
+                    }
+                    Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 100.0, 18.0, 18.0, 15.0, accent, true, false);
+                    Self::native_add_hit(&mut snapshot, tab_x, 94.0, 24.0, 30.0, Action::AddTab);
+                    self.native_add_selected_tab_content(&mut snapshot, &media, 134.0, 445.0, &main, &muted);
+                }
+            }
+            Mode::Full => {
+                Self::native_add_text(&mut snapshot, date, 18.0, 11.0, 130.0, 22.0, 12.0, muted, true, false);
+                Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 62.0, 27.0, 17.0, main, true, true);
+                Self::native_add_text(&mut snapshot, "↩", 582.0, 7.0, 26.0, 28.0, 18.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 578.0, 4.0, 32.0, 32.0, Action::ReturnToApp);
+                Self::native_add_text(&mut snapshot, "▱", 614.0, 7.0, 22.0, 28.0, 16.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 610.0, 4.0, 28.0, 32.0, Action::SetMode(Mode::Compact));
+                Self::native_add_text(&mut snapshot, "—", 638.0, 7.0, 18.0, 28.0, 16.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 636.0, 4.0, 22.0, 32.0, Action::SetMode(Mode::Minimal));
+
+                let widgets: Vec<String> = self.design.island_widgets.iter()
+                    .filter(|name| !self.design.hidden_island_widgets.contains(name))
+                    .filter(|name| ["Задачи", "Музыка", "Фокус"].contains(&name.as_str()))
+                    .cloned().collect();
+                let gap = self.design.card_spacing.clamp(4.0, 24.0);
+                let widths = weighted_card_widths(&widgets, 624.0, gap);
+                let mut x = 18.0;
+                for (index, widget) in widgets.iter().enumerate() {
+                    let width = widths.get(index).copied().unwrap_or(1.0);
+                    let color = match widget.as_str() { "Задачи" => warm, "Музыка" => cool, _ => violet };
+                    Self::native_add_shape(&mut snapshot, x, 52.0, width, 146.0, 20.0,
+                        [color[0], color[1], color[2], 23], [color[0], color[1], color[2], 78]);
+                    match widget.as_str() {
+                        "Задачи" => {
+                            Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            Self::native_add_text(&mut snapshot, next_task.map(|task| task.title.clone()).unwrap_or_else(|| "Свободно".to_owned()),
+                                x + 14.0, 92.0, width - 28.0, 38.0, 15.0, main, true, false);
+                            Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {}", self.data.tasks.len()),
+                                x + 14.0, 160.0, width - 28.0, 18.0, 11.0, muted, false, false);
+                        }
+                        "Музыка" => {
+                            Self::native_add_text(&mut snapshot, "МУЗЫКА", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            if let Some(base) = self.native_artwork.as_ref() {
+                                let mut art = (**base).clone();
+                                art.x = x + 14.0; art.y = 91.0; art.size = 48.0;
+                                snapshot.artwork = Some(art);
+                            }
+                            Self::native_add_text(&mut snapshot,
+                                if media.has_session && !media.title.is_empty() { media.title.clone() } else { "Нет воспроизведения".to_owned() },
+                                x + 70.0, 91.0, width - 84.0, 36.0, 14.0, main, true, false);
+                            Self::native_add_text(&mut snapshot,
+                                if media.has_session && !media.artist.is_empty() { media.artist.clone() }
+                                else if media.has_session { media.source_app.clone() } else { "Запустите музыку".to_owned() },
+                                x + 70.0, 127.0, width - 84.0, 22.0, 11.0, muted, false, false);
+                            if media.has_session {
+                                let control_y = 157.0;
+                                for (label, action, offset) in [
+                                    ("|◀", Action::PreviousTrack, 14.0),
+                                    (if media.is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
+                                    ("▶|", Action::NextTrack, 118.0),
+                                ] {
+                                    Self::native_add_text(&mut snapshot, label, x + offset, control_y, 36.0, 24.0, 15.0, main, true, false);
+                                    Self::native_add_hit(&mut snapshot, x + offset - 3.0, control_y - 3.0, 42.0, 28.0, action);
+                                }
+                            }
+                        }
+                        "Фокус" => {
+                            Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            Self::native_add_text(&mut snapshot, remaining, x + 14.0, 91.0, width - 28.0, 40.0, 26.0, main, true, true);
+                            Self::native_add_text(&mut snapshot, if self.focus_running { "В работе" } else { "Не запущен" },
+                                x + 14.0, 137.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                            Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ Пауза" } else { "▶ Старт" },
+                                x + 14.0, 164.0, 64.0, 20.0, 11.0, main, true, false);
+                            Self::native_add_hit(&mut snapshot, x + 10.0, 158.0, 74.0, 30.0, Action::FocusToggle);
+                            Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 164.0, 64.0, 20.0, muted, false, false);
+                            Self::native_add_hit(&mut snapshot, x + 86.0, 158.0, 72.0, 30.0, Action::FocusReset);
+                        }
+                        _ => {}
+                    }
+                    x += width + gap;
+                }
+
+                let tabs = self.island_tabs.lock().map(|value| value.clone()).unwrap_or_else(|_| vec!["Обзор".to_owned()]);
+                let mut tab_x = 18.0;
+                for tab in tabs.iter().take(6) {
+                    let tab_width = (tab.chars().count() as f32 * 7.2 + 42.0).clamp(78.0, 116.0);
+                    let selected = selected_tab == *tab;
+                    if selected {
+                        Self::native_add_shape(&mut snapshot, tab_x, 211.0, tab_width, 28.0, 14.0,
+                            [accent[0], accent[1], accent[2], 70], [accent[0], accent[1], accent[2], 120]);
+                    }
+                    Self::native_add_text(&mut snapshot, tab.clone(), tab_x + 9.0, 216.0, tab_width - 28.0, 18.0,
+                        11.0, if selected { main } else { muted }, selected, false);
+                    Self::native_add_hit(&mut snapshot, tab_x, 209.0, tab_width - 18.0, 32.0, Action::SelectTab(tab.clone()));
+                    if selected && tabs.len() > 1 {
+                        Self::native_add_text(&mut snapshot, "×", tab_x + tab_width - 19.0, 215.0, 15.0, 18.0, 11.0, muted, true, false);
+                        Self::native_add_hit(&mut snapshot, tab_x + tab_width - 21.0, 209.0, 20.0, 32.0, Action::RemoveTab(tab.clone()));
+                    }
+                    tab_x += tab_width + 6.0;
+                }
+                Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 215.0, 18.0, 18.0, 15.0, accent, true, false);
+                Self::native_add_hit(&mut snapshot, tab_x, 209.0, 24.0, 32.0, Action::AddTab);
+                self.native_add_selected_tab_content(&mut snapshot, &media, 250.0, 620.0, &main, &muted);
+            }
+        }
+        snapshot
+    }
+
+    #[cfg(windows)]
+    fn native_add_selected_tab_content(
+        &self,
+        snapshot: &mut native_window::NativeIslandSnapshot,
+        media: &MediaSnapshot,
+        top: f32,
+        width: f32,
+        main: &[u8; 4],
+        muted: &[u8; 4],
+    ) {
+        let selected = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+        let mut add = |text: String, y: f32, size: f32, color: [u8; 4], bold: bool| {
+            Self::native_add_text(snapshot, text, 22.0, y, width, 22.0, size, color, bold, false);
+        };
+        match selected.as_str() {
+            "Заметки" => {
+                add("Заметки".to_owned(), top, 13.0, *main, true);
+                let preview = if self.data.notes.trim().is_empty() { "Пока нет заметок".to_owned() }
+                    else { self.data.notes.chars().take(180).collect::<String>() };
+                add(preview, top + 28.0, 11.0, *muted, false);
+            }
+            "Календарь" => {
+                add("Ближайшие события".to_owned(), top, 13.0, *main, true);
+                let today = Local::now().format("%Y-%m-%d").to_string();
+                let mut events: Vec<&CalendarEvent> = self.data.calendar_events.iter().filter(|event| event.date >= today).collect();
+                events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
+                if events.is_empty() {
+                    add("Запланированных событий нет".to_owned(), top + 28.0, 11.0, *muted, false);
+                } else {
+                    for (index, event) in events.into_iter().take(3).enumerate() {
+                        add(format!("{} · {}  {}", event.date, event.time, event.title),
+                            top + 26.0 + index as f32 * 24.0, 11.0, *muted, false);
+                    }
+                }
+            }
+            "Задачи" => {
+                let done = self.data.tasks.iter().filter(|task| task.completed).count();
+                add(format!("Задачи · выполнено {done} из {}", self.data.tasks.len()), top, 13.0, *main, true);
+                for (index, task) in self.data.tasks.iter().take(3).enumerate() {
+                    add(format!("{} {}", if task.completed { "✓" } else { "○" }, task.title),
+                        top + 28.0 + index as f32 * 24.0, 11.0, *muted, false);
+                }
+            }
+            "Музыка" => {
+                add("Сейчас играет".to_owned(), top, 13.0, *main, true);
+                add(if media.has_session { format!("{} · {}", media.title, media.artist) }
+                    else { "Нет активного воспроизведения".to_owned() }, top + 28.0, 11.0, *muted, false);
+                if media.has_session {
+                    add(format!("{} / {}", format_media_time(media.position_secs), format_media_time(media.duration_secs)),
+                        top + 54.0, 10.0, *muted, false);
+                }
+            }
+            "Фокус" => {
+                add(format!("Фокус · {}", format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64)),
+                    top, 13.0, *main, true);
+                add(if self.focus_running { "Сессия выполняется".to_owned() } else { "Ожидание".to_owned() },
+                    top + 28.0, 11.0, *muted, false);
+            }
+            _ => {
+                let done = self.data.tasks.iter().filter(|task| task.completed).count();
+                add("Быстрый обзор".to_owned(), top, 13.0, *main, true);
+                add(format!("Задач: {done}/{} · Фокус: {}", self.data.tasks.len(),
+                    format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64)),
+                    top + 28.0, 11.0, *muted, false);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn sync_native_island(&mut self, ctx: &egui::Context) {
+        let visible = self.island_open.load(Ordering::SeqCst);
+        let mode = self.native_mode;
+        if let Some(window) = self.native_island.as_ref() {
+            window.update(self.build_native_island_snapshot());
+            let scale = self.design.island_scale.clamp(0.8, 1.2);
+            if mode != self.native_last_mode || (scale - self.native_last_scale).abs() > 0.001 {
+                window.set_mode(mode);
+                self.native_last_mode = mode;
+                self.native_last_scale = scale;
+            }
+            if visible != self.native_last_visible {
+                if visible { window.show(); } else { window.hide(); }
+                self.native_last_visible = visible;
+            }
+        }
+        if visible {
+            ctx.request_repaint_after(Duration::from_millis(32));
+        }
+    }
+
+    #[cfg(windows)]
+    fn process_native_island_events(&mut self, ctx: &egui::Context) {
+        use native_window::{NativeIslandAction as Action, NativeIslandEvent as Event, NativeIslandMode as Mode};
+        let events: Vec<Event> = self.native_island.as_ref()
+            .map(|window| std::iter::from_fn(|| window.try_recv_event()).collect())
+            .unwrap_or_default();
+        for event in events {
+            match event {
+                Event::ToggleExpanded => {
+                    self.native_mode = if self.native_mode == Mode::Full { Mode::Compact } else { Mode::Full };
+                }
+                Event::CloseRequested => {
+                    self.island_open.store(false, Ordering::SeqCst);
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                Event::DisplayChanged => {
+                    if let Some(window) = self.native_island.as_ref() { window.set_mode(self.native_mode); }
+                }
+                Event::Moved { x, y } => {
+                    let position = [x as f32, y as f32];
+                    save_island_position(position);
+                    if let Ok(mut stored) = self.island_position.lock() { *stored = Some(position); }
+                }
+                Event::RendererFailed(error) => {
+                    self.native_island_status = format!("Ошибка Direct2D: {error}");
+                    self.island_open.store(false, Ordering::SeqCst);
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                Event::RendererRecovered => {
+                    self.native_island_status = "Нативный Direct2D renderer восстановлен".to_owned();
+                }
+                Event::Action(action) => match action {
+                    Action::ToggleExpanded => {
+                        self.native_mode = if self.native_mode == Mode::Full { Mode::Compact } else { Mode::Full };
+                    }
+                    Action::SetMode(mode) => self.native_mode = mode,
+                    Action::ReturnToApp => {
+                        self.island_open.store(false, Ordering::SeqCst);
+                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(ViewportCommand::Focus);
+                    }
+                    Action::TogglePlayback => { let _ = self.media_commands.send(MediaCommand::TogglePlayPause); }
+                    Action::PreviousTrack => { let _ = self.media_commands.send(MediaCommand::Previous); }
+                    Action::NextTrack => { let _ = self.media_commands.send(MediaCommand::Next); }
+                    Action::FocusToggle => {
+                        if let Ok(mut command) = self.focus_command.lock() { *command = Some(FocusCommand::Toggle); }
+                    }
+                    Action::FocusReset => {
+                        if let Ok(mut command) = self.focus_command.lock() { *command = Some(FocusCommand::Reset); }
+                    }
+                    Action::SelectTab(tab) => {
+                        if let Ok(mut selected) = self.island_tab_state.lock() { *selected = tab; }
+                    }
+                    Action::AddTab => {
+                        const AVAILABLE: [&str; 6] = ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"];
+                        let mut changed = false;
+                        if let Ok(mut tabs) = self.island_tabs.lock() {
+                            if let Some(next) = AVAILABLE.iter().find(|candidate| !tabs.iter().any(|tab| tab.as_str() == *candidate)) {
+                                tabs.push((*next).to_owned());
+                                if let Ok(mut selected) = self.island_tab_state.lock() { *selected = (*next).to_owned(); }
+                                self.design.island_tabs = tabs.clone();
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            if let Err(error) = save_design(&self.design) { self.settings_status = error; }
+                        }
+                    }
+                    Action::RemoveTab(tab) => {
+                        let mut changed = false;
+                        if let Ok(mut tabs) = self.island_tabs.lock() {
+                            if tabs.len() > 1 {
+                                tabs.retain(|candidate| candidate != &tab);
+                                let next = tabs.first().cloned().unwrap_or_else(|| "Обзор".to_owned());
+                                if let Ok(mut selected) = self.island_tab_state.lock() { *selected = next; }
+                                self.design.island_tabs = tabs.clone();
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            if let Err(error) = save_design(&self.design) { self.settings_status = error; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn process_update_exit(&mut self, ctx: &egui::Context) {
         if self.update_exit_requested.swap(false, Ordering::SeqCst) {
             self.quit_requested = true;
             self.island_open.store(false, Ordering::SeqCst);
-            ctx.send_viewport_cmd_to(
-                ViewportId::from_hash_of("dynamic-island-ru-floating-island"),
-                ViewportCommand::Close,
-            );
+            #[cfg(windows)]
+            if let Some(window) = self.native_island.as_ref() { window.hide(); }
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     }
@@ -3175,17 +2806,15 @@ impl DynamicIslandApp {
             match action {
                 TrayAction::OpenApp => {
                     self.island_open.store(false, Ordering::SeqCst);
-                    ctx.send_viewport_cmd_to(
-                        ViewportId::from_hash_of("dynamic-island-ru-floating-island"),
-                        ViewportCommand::Close,
-                    );
+                    #[cfg(windows)]
+                    if let Some(window) = self.native_island.as_ref() { window.hide(); }
                     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                 }
                 TrayAction::OpenIsland => {
                     self.island_open.store(true, Ordering::SeqCst);
-                    // Let the next visible UI pass create the deferred island
-                    // viewport before hiding the root window.
+                    #[cfg(windows)]
+                    { self.native_mode = native_window::NativeIslandMode::Full; }
                     self.hide_root_after_island_open = true;
                     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                     ctx.request_repaint();
@@ -3193,10 +2822,8 @@ impl DynamicIslandApp {
                 TrayAction::Exit => {
                     self.quit_requested = true;
                     self.island_open.store(false, Ordering::SeqCst);
-                    ctx.send_viewport_cmd_to(
-                        ViewportId::from_hash_of("dynamic-island-ru-floating-island"),
-                        ViewportCommand::Close,
-                    );
+                    #[cfg(windows)]
+                    if let Some(window) = self.native_island.as_ref() { window.hide(); }
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
             }
@@ -3441,17 +3068,3 @@ mod app_data_tests {
     }
 }
 
-#[cfg(test)]
-mod shader_tests {
-    #[test]
-    fn liquid_glass_wgsl_parses_and_validates() {
-        let source = include_str!("shaders/island_glass.wgsl");
-        let module = naga::front::wgsl::parse_str(source)
-            .unwrap_or_else(|error| panic!("WGSL parse error: {error:?}"));
-        let mut validator = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        );
-        validator.validate(&module).expect("Liquid Glass shader validation failed");
-    }
-}

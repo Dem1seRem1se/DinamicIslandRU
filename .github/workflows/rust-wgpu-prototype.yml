@@ -1,4 +1,4 @@
-name: Rust WGPU Prototype
+name: Rust Native Island · Windows CI
 
 on:
   push:
@@ -20,7 +20,7 @@ permissions:
 
 # Keep only the newest branch build active; older commits are superseded.
 concurrency:
-  group: rust-wgpu-prototype-${{ github.ref }}
+  group: rust-native-island-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +45,7 @@ jobs:
       - name: Check project
         run: cargo check
 
-      - name: Validate WGSL and run tests
+      - name: Run unit and integration tests
         run: cargo test
 
       - name: Build release

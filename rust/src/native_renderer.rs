@@ -7,7 +7,8 @@
 
 #![cfg(windows)]
 
-use windows::core::{Interface, Result};
+use std::{collections::HashMap, sync::Arc};
+use windows::core::{Interface, Result, w};
 use windows_numerics::Vector2;
 use windows::Win32::{
     Foundation::{HMODULE, HWND},
@@ -15,18 +16,25 @@ use windows::Win32::{
         Direct2D::{
             Common::{
                 D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
-                D2D1_GRADIENT_STOP, D2D_RECT_F,
+                D2D1_GRADIENT_STOP, D2D_SIZE_U, D2D_RECT_F,
             },
             D2D1CreateDevice, ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
             D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
             D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT,
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, D2D1_BITMAP_PROPERTIES,
+            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, ID2D1Bitmap,
+            D2D1_DRAW_TEXT_OPTIONS_NONE,
         },
         Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1},
         Direct3D11::{
             D3D11CreateDevice, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION,
         },
         DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual},
+        DirectWrite::{
+            DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
+            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL,
+        },
         Dxgi::{
             Common::{
                 DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -59,6 +67,41 @@ impl Default for GlassStyle {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct ArtworkRun {
+    pub bgra_premultiplied: Arc<[u8]>,
+    pub width: u32,
+    pub height: u32,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DrawRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub radius: f32,
+    pub fill: [u8; 4],
+    pub stroke: [u8; 4],
+    pub stroke_width: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct TextRun {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub font_size: f32,
+    pub color: [u8; 4],
+    pub bold: bool,
+    pub monospace: bool,
+}
+
 pub struct NativeGlassRenderer {
     context: ID2D1DeviceContext,
     factory: ID2D1Factory,
@@ -66,6 +109,9 @@ pub struct NativeGlassRenderer {
     _composition_device: IDCompositionDevice,
     _composition_target: IDCompositionTarget,
     _composition_visual: IDCompositionVisual,
+    text_factory: IDWriteFactory,
+    text_formats: HashMap<(u32, bool, bool), IDWriteTextFormat>,
+    artwork_cache: Option<(Arc<[u8]>, u32, u32, ID2D1Bitmap)>,
     width: u32,
     height: u32,
 }
@@ -114,6 +160,7 @@ impl NativeGlassRenderer {
         let d2d_device = D2D1CreateDevice(&dxgi_device, None)?;
         let context = d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
         let d2d_factory = d2d_device.GetFactory()?;
+        let text_factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
         let back_buffer: IDXGISurface = swap_chain.GetBuffer(0)?;
         let bitmap_properties = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
@@ -142,6 +189,9 @@ impl NativeGlassRenderer {
             _composition_device: composition_device,
             _composition_target: composition_target,
             _composition_visual: composition_visual,
+            text_factory,
+            text_formats: HashMap::new(),
+            artwork_cache: None,
             width,
             height,
         })
@@ -150,11 +200,22 @@ impl NativeGlassRenderer {
     /// Draw the project's Liquid Glass body using the saved design values.
     /// All colors are supplied as straight-alpha inputs; Direct2D writes the
     /// premultiplied result required by the composition swap chain.
-    pub fn draw_glass(&self, style: GlassStyle, animation_time: f32) -> Result<()> {
+    /// Draw the Liquid Glass surface and all text in one Direct2D frame.
+    pub fn draw_glass(
+        &mut self,
+        style: GlassStyle,
+        animation_time: f32,
+        scale: f32,
+        font_scale: f32,
+        force_monospace: bool,
+        artwork: Option<&ArtworkRun>,
+        shapes: &[DrawRect],
+        text_runs: &[TextRun],
+    ) -> Result<()> {
         let opacity = style.opacity.clamp(0.0, 1.0);
         let glow = style.glow.clamp(0.0, 1.0);
         let border = style.border_strength.clamp(0.0, 1.0);
-        let radius = style.radius.clamp(8.0, self.height as f32 * 0.5);
+        let radius = (style.radius * scale).clamp(8.0, self.height as f32 * 0.5);
 
         unsafe {
             let target: ID2D1RenderTarget = self.context.cast()?;
@@ -270,11 +331,127 @@ impl NativeGlassRenderer {
                 None,
             );
 
+
+
+            for shape in shapes {
+                let rect = D2D_RECT_F {
+                    left: shape.x * scale,
+                    top: shape.y * scale,
+                    right: (shape.x + shape.width).max(shape.x + 1.0) * scale,
+                    bottom: (shape.y + shape.height).max(shape.y + 1.0) * scale,
+                };
+                let rounded = D2D1_ROUNDED_RECT {
+                    rect,
+                    radiusX: shape.radius.max(0.0) * scale,
+                    radiusY: shape.radius.max(0.0) * scale,
+                };
+                let fill = self.context.CreateSolidColorBrush(
+                    &D2D1_COLOR_F {
+                        r: shape.fill[0] as f32 / 255.0,
+                        g: shape.fill[1] as f32 / 255.0,
+                        b: shape.fill[2] as f32 / 255.0,
+                        a: shape.fill[3] as f32 / 255.0,
+                    },
+                    None,
+                )?;
+                self.context.FillRoundedRectangle(&rounded, &fill);
+                if shape.stroke_width > 0.0 && shape.stroke[3] > 0 {
+                    let stroke = self.context.CreateSolidColorBrush(
+                        &D2D1_COLOR_F {
+                            r: shape.stroke[0] as f32 / 255.0,
+                            g: shape.stroke[1] as f32 / 255.0,
+                            b: shape.stroke[2] as f32 / 255.0,
+                            a: shape.stroke[3] as f32 / 255.0,
+                        },
+                        None,
+                    )?;
+                    self.context.DrawRoundedRectangle(&rounded, &stroke, shape.stroke_width * scale, None);
+                }
+            }
+
+            if let Some(art) = artwork {
+                let recreate = self.artwork_cache.as_ref().map(|(pixels, width, height, _)| {
+                    pixels.as_ref() != art.bgra_premultiplied.as_ref()
+                        || *width != art.width || *height != art.height
+                }).unwrap_or(true);
+                if recreate {
+                    let bitmap_properties = D2D1_BITMAP_PROPERTIES {
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                    };
+                    let bitmap = self.context.CreateBitmap(
+                        D2D_SIZE_U { width: art.width, height: art.height },
+                        Some(art.bgra_premultiplied.as_ptr() as *const std::ffi::c_void),
+                        art.width.saturating_mul(4),
+                        &bitmap_properties,
+                    )?;
+                    self.artwork_cache = Some((Arc::clone(&art.bgra_premultiplied), art.width, art.height, bitmap));
+                }
+                if let Some((_, _, _, bitmap)) = self.artwork_cache.as_ref() {
+                    let destination = D2D_RECT_F {
+                        left: art.x * scale,
+                        top: art.y * scale,
+                        right: (art.x + art.size) * scale,
+                        bottom: (art.y + art.size) * scale,
+                    };
+                    self.context.DrawBitmap(bitmap, Some(&destination), 1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                }
+            }
+
+            for run in text_runs {
+                let size_key = (run.font_size.clamp(8.0, 64.0) * scale * font_scale * 10.0).round() as u32;
+                let effective_monospace = run.monospace || force_monospace;
+                let key = (size_key, run.bold, effective_monospace);
+                if !self.text_formats.contains_key(&key) {
+                    let font_name = if effective_monospace { w!("Consolas") } else { w!("Segoe UI") };
+                    let format = self.text_factory.CreateTextFormat(
+                        font_name,
+                        None,
+                        if run.bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL },
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        size_key as f32 / 10.0,
+                        w!("ru-RU"),
+                    )?;
+                    self.text_formats.insert(key, format);
+                }
+                let brush = self.context.CreateSolidColorBrush(
+                    &D2D1_COLOR_F {
+                        r: run.color[0] as f32 / 255.0,
+                        g: run.color[1] as f32 / 255.0,
+                        b: run.color[2] as f32 / 255.0,
+                        a: run.color[3] as f32 / 255.0,
+                    },
+                    None,
+                )?;
+                let utf16: Vec<u16> = run.text.encode_utf16().collect();
+                let text_rect = D2D_RECT_F {
+                    left: run.x * scale,
+                    top: run.y * scale,
+                    right: (run.x + run.width).max(run.x + 1.0) * scale,
+                    bottom: (run.y + run.height).max(run.y + 1.0) * scale,
+                };
+                let format = self.text_formats.get(&key).expect("text format was inserted");
+                self.context.DrawText(
+                    &utf16,
+                    format,
+                    &text_rect,
+                    &brush,
+                    D2D1_DRAW_TEXT_OPTIONS_NONE,
+                    DWRITE_MEASURING_MODE_NATURAL,
+                );
+            }
             self.context.EndDraw(None, None)?;
             self.swap_chain.Present(1, DXGI_PRESENT(0)).ok()?;
         }
         Ok(())
     }
+
 
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         self.width = width.max(1);
