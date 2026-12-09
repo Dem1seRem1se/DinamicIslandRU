@@ -150,7 +150,7 @@ impl NativeIslandWindow {
         let thread_snapshot = Arc::clone(&snapshot);
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
 
         let worker = thread::Builder::new()
             .name("dynamic-island-native-window".to_owned())
@@ -292,7 +292,7 @@ fn run_window(
             }
         }
 
-        let _ = SetTimer(hwnd, TIMER_ID, refresh_interval_ms(hwnd), None);
+        let _ = SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None);
         let _ = ShowWindow(hwnd, SW_HIDE);
         let _ = ready.send(Ok(()));
 
@@ -425,7 +425,7 @@ unsafe extern "system" fn window_proc(
         }
         WM_DISPLAYCHANGE => {
             clamp_window_to_monitor(hwnd);
-            let _ = unsafe { SetTimer(hwnd, TIMER_ID, refresh_interval_ms(hwnd), None) };
+            let _ = unsafe { SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None) };
             send_event(NativeIslandEvent::DisplayChanged);
             LRESULT(0)
         }

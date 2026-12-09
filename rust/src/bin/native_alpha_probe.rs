@@ -123,6 +123,7 @@ mod win {
 
     // BGRA premultiplied alpha: the key difference from drawing opaque egui panels.
     unsafe fn paint_dib() {
+        unsafe {
         let ptr = PIXELS.load(Ordering::Acquire);
         if ptr.is_null() { return; }
         let opacity = OPACITY.load(Ordering::Relaxed) as f32 / 255.0;
@@ -145,11 +146,13 @@ mod win {
                 ptr.add(y * WIDTH + x).write(pixel);
             }
         }
+        }
     }
 
     const fn forty() -> f32 { 40.0 }
 
     unsafe fn present(hwnd: Hwnd, mem_dc: Hdc) {
+        unsafe {
         paint_dib();
         let screen = GetDC(0);
         let dst = Point { x: 0, y: 30 };
@@ -160,10 +163,11 @@ mod win {
         let _ = UpdateLayeredWindow(hwnd, screen, &dst, &size, mem_dc, &src,
             0, &blend, ULW_ALPHA);
         let _ = ReleaseDC(0, screen);
+        }
     }
 
     unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, wp: Wparam, lp: Lparam) -> Lresult {
-        match msg {
+        unsafe { match msg {
             WM_KEYDOWN => {
                 match wp {
                     VK_1 => OPACITY.store(0, Ordering::Relaxed),
@@ -178,7 +182,7 @@ mod win {
             }
             WM_DESTROY => { PostQuitMessage(0); 0 }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
-        }
+        } }
     }
 
     pub fn run() {

@@ -21,8 +21,8 @@ use windows::Win32::{
             D2D1CreateDevice, ID2D1DeviceContext, ID2D1Factory, ID2D1RenderTarget,
             D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
             D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, D2D1_BITMAP_PROPERTIES,
-            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, ID2D1Bitmap,
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT,
+            D2D1_BITMAP_OPTIONS_NONE, D2D1_INTERPOLATION_MODE_LINEAR, ID2D1Bitmap1,
             D2D1_DRAW_TEXT_OPTIONS_NONE,
         },
         Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1},
@@ -111,7 +111,7 @@ pub struct NativeGlassRenderer {
     _composition_visual: IDCompositionVisual,
     text_factory: IDWriteFactory,
     text_formats: HashMap<(u32, bool, bool), IDWriteTextFormat>,
-    artwork_cache: Option<(Arc<[u8]>, u32, u32, ID2D1Bitmap)>,
+    artwork_cache: Option<(Arc<[u8]>, u32, u32, ID2D1Bitmap1)>,
     width: u32,
     height: u32,
 }
@@ -120,6 +120,7 @@ impl NativeGlassRenderer {
     /// Attach a premultiplied-alpha Direct2D surface to an existing borderless HWND.
     /// The caller owns the HWND and its message loop.
     pub unsafe fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self> {
+        unsafe {
         let width = width.max(1);
         let height = height.max(1);
         let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
@@ -195,6 +196,7 @@ impl NativeGlassRenderer {
             width,
             height,
         })
+        }
     }
 
     /// Draw the project's Liquid Glass body using the saved design values.
@@ -375,13 +377,15 @@ impl NativeGlassRenderer {
                         || *width != art.width || *height != art.height
                 }).unwrap_or(true);
                 if recreate {
-                    let bitmap_properties = D2D1_BITMAP_PROPERTIES {
+                    let bitmap_properties = D2D1_BITMAP_PROPERTIES1 {
                         pixelFormat: D2D1_PIXEL_FORMAT {
                             format: DXGI_FORMAT_B8G8R8A8_UNORM,
                             alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
                         },
                         dpiX: 96.0,
                         dpiY: 96.0,
+                        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                        colorContext: None,
                     };
                     let bitmap = self.context.CreateBitmap(
                         D2D_SIZE_U { width: art.width, height: art.height },
@@ -399,7 +403,7 @@ impl NativeGlassRenderer {
                         bottom: (art.y + art.size) * scale,
                     };
                     self.context.DrawBitmap(bitmap, Some(&destination), 1.0,
-                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                        D2D1_INTERPOLATION_MODE_LINEAR, None, None);
                 }
             }
 

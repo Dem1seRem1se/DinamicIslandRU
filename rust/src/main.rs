@@ -802,10 +802,9 @@ fn save_app_data(data: &AppData) -> Result<(), String> {
     let path = app_data_path();
     std::fs::create_dir_all(path.parent().ok_or("Нет каталога пользовательских данных")?)
         .map_err(|error| error.to_string())?;
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(data).map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())?;
-    std::fs::rename(temp, path).map_err(|error| error.to_string())
+    // std::fs::rename does not replace an existing destination on Windows.
+    let bytes = serde_json::to_vec_pretty(data).map_err(|error| error.to_string())?;
+    std::fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
 fn settings_path() -> PathBuf {
@@ -838,9 +837,9 @@ fn save_island_position(position: [f32; 2]) {
     if let Some(parent) = path.parent() {
         if std::fs::create_dir_all(parent).is_err() { return; }
     }
-    let temp = path.with_extension("json.tmp");
     if let Ok(bytes) = serde_json::to_vec(&position) {
-        if std::fs::write(&temp, bytes).is_ok() { let _ = std::fs::rename(temp, path); }
+        // Position updates happen after a drag; write directly so later moves also persist on Windows.
+        let _ = std::fs::write(path, bytes);
     }
 }
 #[cfg(windows)]
@@ -2223,7 +2222,6 @@ impl eframe::App for DynamicIslandApp {
             #[cfg(windows)]
             if let Some(window) = self.native_island.as_ref() { window.hide(); }
         }
-        let now = Instant::now();
         self.sync_media_artwork(&ctx);
         // The root window is transparent-capable (see main); panels below use slightly translucent
         // fills, so paint a solid backdrop first to keep the main window opaque.
@@ -2406,6 +2404,7 @@ impl DynamicIslandApp {
         let muted = [190, 199, 215, 225];
         let soft = [150, 162, 181, 210];
         let accent = self.design.accent;
+        let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let warm = [255, 156, 92];
         let cool = [98, 176, 255];
         let violet = [170, 140, 255];
@@ -2508,7 +2507,7 @@ impl DynamicIslandApp {
                         }
                         tab_x += tab_width + 5.0;
                     }
-                    Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 100.0, 18.0, 18.0, 15.0, accent, true, false);
+                    Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 100.0, 18.0, 18.0, 15.0, accent_rgba, true, false);
                     Self::native_add_hit(&mut snapshot, tab_x, 94.0, 24.0, 30.0, Action::AddTab);
                     self.native_add_selected_tab_content(&mut snapshot, &media, 134.0, 445.0, &main, &muted);
                 }
@@ -2577,7 +2576,7 @@ impl DynamicIslandApp {
                             Self::native_add_text(&mut snapshot, if self.focus_running { "Ⅱ Пауза" } else { "▶ Старт" },
                                 x + 14.0, 164.0, 64.0, 20.0, 11.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + 10.0, 158.0, 74.0, 30.0, Action::FocusToggle);
-                            Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 164.0, 64.0, 20.0, muted, false, false);
+                            Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 164.0, 64.0, 20.0, 10.0, muted, false, false);
                             Self::native_add_hit(&mut snapshot, x + 86.0, 158.0, 72.0, 30.0, Action::FocusReset);
                         }
                         _ => {}
@@ -2760,7 +2759,7 @@ impl DynamicIslandApp {
                         const AVAILABLE: [&str; 6] = ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"];
                         let mut changed = false;
                         if let Ok(mut tabs) = self.island_tabs.lock() {
-                            if let Some(next) = AVAILABLE.iter().find(|candidate| !tabs.iter().any(|tab| tab.as_str() == *candidate)) {
+                            if let Some(next) = AVAILABLE.iter().find(|candidate| !tabs.iter().any(|tab| tab.as_str() == **candidate)) {
                                 tabs.push((*next).to_owned());
                                 if let Ok(mut selected) = self.island_tab_state.lock() { *selected = (*next).to_owned(); }
                                 self.design.island_tabs = tabs.clone();
