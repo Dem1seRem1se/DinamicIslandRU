@@ -3138,10 +3138,8 @@ mod app_data_tests {
     }
 
     fn temporary_settings_path() -> PathBuf {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system clock should be after UNIX epoch")
-            .as_nanos();
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir()
             .join(format!("dynamic-island-ru-settings-{}-{unique}", std::process::id()))
             .join("settings.json")
@@ -3182,6 +3180,16 @@ mod app_data_tests {
 
         let restored = load_design_from(&path);
         assert_eq!(restored.accent, [70, 80, 90]);
+
+        let mut updated = DesignSettings::default();
+        updated.accent = [100, 110, 120];
+        save_design_to(&path, &updated)
+            .expect("saving after recovery should preserve the valid backup");
+        assert_eq!(read_design_file(&path).unwrap().accent, [100, 110, 120]);
+        assert_eq!(
+            read_design_file(&path.with_extension("json.bak")).unwrap().accent,
+            [70, 80, 90],
+        );
 
         let _ = std::fs::remove_dir_all(path.parent().expect("settings path has a parent"));
     }
