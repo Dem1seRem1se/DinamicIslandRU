@@ -31,7 +31,7 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
         let mut networks = Networks::new_with_refreshed_list();
         let mut components = Components::new_with_refreshed_list();
         let mut gpu_monitor = GpuMonitor::new();
-        let mut last_gpu_retry = std::time::Instant::now();
+        let mut last_gpu_refresh = std::time::Instant::now();
 
         // CPU and network rates are calculated from differences between samples.
         thread::sleep(Duration::from_secs(1));
@@ -64,9 +64,11 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
                 .reduce(f32::max);
 
             let cpu_usage = system.global_cpu_usage();
-            if gpu_monitor.is_none() && last_gpu_retry.elapsed() >= Duration::from_secs(30) {
+            // Re-enumerate GPU Engine instances periodically so games and other
+            // processes started after Dynamic Island RU are included in telemetry.
+            if last_gpu_refresh.elapsed() >= Duration::from_secs(30) {
                 gpu_monitor = GpuMonitor::new();
-                last_gpu_retry = std::time::Instant::now();
+                last_gpu_refresh = std::time::Instant::now();
             }
             let gpu_usage_percent = gpu_monitor.as_mut().and_then(GpuMonitor::sample);
             let snapshot = SystemSnapshot {
