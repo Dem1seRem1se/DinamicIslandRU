@@ -512,17 +512,31 @@ fn process_commands(hwnd: HWND) -> bool {
                     let scale = DPI_SCALE.with(Cell::get) * ui_scale;
                     let width = (width as f32 * scale).round() as i32;
                     let height = (height as f32 * scale).round() as i32;
+
+                    // Resize around the current horizontal center instead of anchoring
+                    // the left edge. This keeps Minimal/Compact modes centered after
+                    // switching from a wider mode, including on secondary monitors.
+                    let mut current = RECT::default();
+                    let _ = unsafe { GetWindowRect(hwnd, &mut current) };
+                    let current_width = (current.right - current.left).max(1);
+                    let x = centered_window_left(current.left, current_width, width);
+                    let y = current.top;
                     let _ = unsafe {
                         SetWindowPos(
                             hwnd,
                             Some(HWND_TOPMOST),
-                            0,
-                            0,
+                            x,
+                            y,
                             width,
                             height,
                             SWP_NOACTIVATE | SWP_NOZORDER,
                         )
                     };
+                    clamp_window_to_monitor(hwnd);
+                    let mut updated = RECT::default();
+                    if unsafe { GetWindowRect(hwnd, &mut updated) }.is_ok() {
+                        send_event(NativeIslandEvent::Moved { x: updated.left, y: updated.top });
+                    }
                 }
                 Ok(WindowCommand::Shutdown) => shutdown = true,
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
@@ -620,6 +634,10 @@ fn foreground_is_fullscreen(island_hwnd: HWND) -> bool {
     }
 }
 
+fn centered_window_left(current_left: i32, current_width: i32, new_width: i32) -> i32 {
+    current_left + (current_width.max(1) - new_width.max(1)) / 2
+}
+
 fn clamp_window_to_monitor(hwnd: HWND) {
     unsafe {
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -636,6 +654,18 @@ fn clamp_window_to_monitor(hwnd: HWND) {
         if x != rect.left || y != rect.top {
             let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE);
         }
+    }
+}
+
+#[cfg(test)]
+mod positioning_tests {
+    use super::centered_window_left;
+
+    #[test]
+    fn resizing_keeps_the_window_horizontal_center() {
+        assert_eq!(centered_window_left(310, 660, 190), 545);
+        assert_eq!(centered_window_left(545, 190, 660), 310);
+        assert_eq!(centered_window_left(-900, 460, 460), -900);
     }
 }
 
