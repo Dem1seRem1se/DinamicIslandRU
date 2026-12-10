@@ -6,8 +6,9 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 # Dynamic Island RU — Rust / Native Direct2D Island
 
-**Branch:** `rust/wgpu-prototype`  
-**Version:** `0.4.0` (PR #11 candidate; not published)  
+**Base branch:** `rust/wgpu-prototype`  
+**Current development branch:** `dev/0.4.1`  
+**Version:** `0.4.0` (PR #11 merged; release not published)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -26,6 +27,8 @@ The floating island is a separate Win32 popup rendered by Direct2D and presented
 - DirectWrite for text layout, font selection and rendering
 - `windows 0.101` / `windows-numerics 0.101` for Windows APIs
 - `chrono` for local system time
+- `sysinfo 0.38.4` (component, network and system features) for CPU/RAM, temperature sensors and network throughput
+- `reqwest` for background Open-Meteo geocoding and current-weather requests
 
 WGPU remains the renderer for the main eframe window. The floating island owns a native HWND, message loop and Direct2D/DirectComposition resources on a dedicated thread. Only plain snapshots and user actions cross between the main and island threads; COM interfaces remain on the renderer thread.
 
