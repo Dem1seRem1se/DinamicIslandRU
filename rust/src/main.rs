@@ -3292,7 +3292,7 @@ impl DynamicIslandApp {
                         let page_count = (count + page_size - 1) / page_size;
                         if page_count > 0 {
                             let current = if matches!(mode, Mode::Full) { &mut self.full_widget_page } else { &mut self.compact_widget_page };
-                            *current = ((*current as isize + delta).clamp(0, page_count as isize - 1)) as usize;
+                            *current = ((*current as isize + delta as isize).clamp(0, page_count as isize - 1)) as usize;
                         }
                     }
                     Action::ReturnToApp => {
