@@ -2121,7 +2121,7 @@ impl DynamicIslandApp {
                         });
                     }
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new("Заметки  ·  Календарь  ·  Быстрые вкладки")
+                    ui.label(egui::RichText::new("Заметки  ·  События  ·  Быстрые вкладки")
                         .size(10.0).color(Color32::from_white_alpha(130)));
                 });
                 });
@@ -2905,10 +2905,10 @@ impl DynamicIslandApp {
                         Some(widgets::WidgetContent::Tasks { next_task, completed, total }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "ЗАДАЧИ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                                Self::native_add_text(&mut snapshot, next_task,
-                                    x + 14.0, 78.0, width - 28.0, 30.0, 13.0, main, true, false);
                             }
                             if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, next_task,
+                                    x + 14.0, 78.0, width - 28.0, 30.0, 13.0, main, true, false);
                                 Self::native_add_text(&mut snapshot, format!("Выполнено {completed} из {total}"),
                                     x + 14.0, 130.0, width - 28.0, 18.0, 11.0, muted, false, false);
                             }
@@ -2948,9 +2948,9 @@ impl DynamicIslandApp {
                         Some(widgets::WidgetContent::Focus { remaining, running }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "ФОКУС", x + 14.0, 64.0, width - 28.0, 18.0, 10.0, muted, true, false);
-                                Self::native_add_text(&mut snapshot, remaining, x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
                             }
                             if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, remaining, x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
                                 Self::native_add_text(&mut snapshot, if running { "В работе" } else { "Не запущен" },
                                     x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
                             }
