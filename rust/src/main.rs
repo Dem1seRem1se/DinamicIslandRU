@@ -1146,6 +1146,22 @@ fn show_update_notification(
         });
 }
 
+fn expected_sha256_for_asset(manifest: &str, file_name: &str) -> Option<String> {
+    manifest.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let hash = fields.next()?;
+        let name = fields.next()?.trim_start_matches('*');
+        if name == file_name
+            && hash.len() == 64
+            && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            Some(hash.to_ascii_lowercase())
+        } else {
+            None
+        }
+    })
+}
+
 fn download_verified_update(url: String, file_name: &'static str, checksums_url: String, status: Arc<Mutex<String>>, launch_installer: bool, exit_request: Arc<AtomicBool>, repaint_ctx: egui::Context) {
     thread::spawn(move || {
         let result = (|| -> Result<PathBuf, String> {
@@ -1153,12 +1169,8 @@ fn download_verified_update(url: String, file_name: &'static str, checksums_url:
             if let Ok(mut state) = status.lock() { *state = format!("Загружаю {file_name}…"); }
             let bytes = client.get(&url).send().map_err(|e| format!("Ошибка загрузки: {e}"))?.error_for_status().map_err(|e| e.to_string())?.bytes().map_err(|e| e.to_string())?;
             let manifest = client.get(&checksums_url).send().map_err(|e| format!("Не удалось получить SHA-256 манифест: {e}"))?.error_for_status().map_err(|e| e.to_string())?.text().map_err(|e| e.to_string())?;
-            let expected = manifest.lines().find_map(|line| {
-                let mut fields = line.split_whitespace();
-                let hash = fields.next()?;
-                let name = fields.next()?.trim_start_matches('*');
-                if name == file_name { Some(hash.to_ascii_lowercase()) } else { None }
-            }).ok_or_else(|| format!("В SHA256SUMS.txt нет записи для {file_name}"))?;
+            let expected = expected_sha256_for_asset(&manifest, file_name)
+                .ok_or_else(|| format!("В SHA256SUMS.txt нет корректной SHA-256 записи для {file_name}"))?;
             use sha2::{Digest, Sha256};
             let actual = format!("{:x}", Sha256::digest(&bytes));
             if actual != expected { return Err("Проверка SHA-256 не пройдена. Файл не будет открыт.".to_owned()); }
@@ -3398,6 +3410,28 @@ fn info_card(ui: &mut egui::Ui, title: &str, value: &str) {
         });
 }
 
+
+#[cfg(test)]
+mod updater_tests {
+    use super::*;
+
+    #[test]
+    fn checksum_parser_accepts_standard_sha256_manifest_entries() {
+        let digest = "a".repeat(64);
+        let manifest = format!("{digest}  installer.exe\n{digest} *portable.zip\n");
+        assert_eq!(expected_sha256_for_asset(&manifest, "installer.exe"), Some(digest.clone()));
+        assert_eq!(expected_sha256_for_asset(&manifest, "portable.zip"), Some(digest));
+    }
+
+    #[test]
+    fn checksum_parser_rejects_missing_malformed_and_wrong_asset_entries() {
+        let manifest = format!("{}  other.exe\nnot-a-hash  installer.exe\n{}  short.exe\n",
+            "b".repeat(64), "c".repeat(63));
+        assert_eq!(expected_sha256_for_asset(&manifest, "installer.exe"), None);
+        assert_eq!(expected_sha256_for_asset(&manifest, "missing.exe"), None);
+        assert_eq!(expected_sha256_for_asset(&manifest, "short.exe"), None);
+    }
+}
 
 #[cfg(test)]
 mod app_data_tests {
