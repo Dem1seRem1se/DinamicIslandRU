@@ -2009,6 +2009,11 @@ impl DynamicIslandApp {
             ui.label("GPU: недоступно через текущий универсальный источник данных");
             ui.label(format!("Максимум доступных датчиков: {temperature}"));
             ui.label(format!("Сетевые интерфейсы: {}", monitor.network_interfaces));
+            ui.label(format!("Интернет-подключение: {}", match monitor.internet_connected {
+                Some(true) => "обнаружено Windows",
+                Some(false) => "не обнаружено Windows",
+                None => "недоступно на этой платформе",
+            }));
             ui.label(format!("Входящий трафик: {}", format_network_rate(monitor.download_bytes_per_sec)));
             ui.label(format!("Исходящий трафик: {}", format_network_rate(monitor.upload_bytes_per_sec)));
             let weather = self.weather_snapshot.lock().map(|value| value.clone()).unwrap_or_default();

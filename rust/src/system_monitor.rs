@@ -77,10 +77,11 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
 fn internet_connected() -> Option<bool> {
     #[link(name = "wininet")]
     unsafe extern "system" {
-        fn InternetGetConnectedState(flags: *mut u32, reserved: u32) -> i32;
+        #[link_name = "InternetGetConnectedState"]
+        fn internet_get_connected_state(flags: *mut u32, reserved: u32) -> i32;
     }
     let mut flags = 0u32;
-    Some(unsafe { InternetGetConnectedState(&mut flags, 0) != 0 })
+    Some(unsafe { internet_get_connected_state(&mut flags, 0) != 0 })
 }
 
 #[cfg(not(windows))]
@@ -96,6 +97,7 @@ mod tests {
         assert_eq!(snapshot.cpu_usage_percent, None);
         assert_eq!(snapshot.max_sensor_temperature_c, None);
         assert_eq!(snapshot.network_interfaces, 0);
+        assert_eq!(snapshot.internet_connected, None);
         assert_eq!(snapshot.total_memory_bytes, 0);
     }
 }
