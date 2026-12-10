@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 mod widgets;
 mod system_monitor;
+mod weather;
 
 #[cfg(windows)]
 mod native_renderer;
@@ -123,6 +124,8 @@ struct DesignSettings {
     border_strength: f32,
     #[serde(default = "default_animation_intensity")]
     animation_intensity: f32,
+    #[serde(default = "default_weather_city")]
+    weather_city: String,
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
@@ -706,6 +709,7 @@ fn island_card_gap(value: f32) -> f32 {
 fn default_island_scale() -> f32 { 1.0 }
 fn default_border_strength() -> f32 { 0.55 }
 fn default_animation_intensity() -> f32 { 0.65 }
+fn default_weather_city() -> String { String::new() }
 
 #[derive(Clone, Copy)]
 enum IslandPreset { SystemBlue, Emerald, Violet, Graphite }
@@ -1293,6 +1297,9 @@ struct DynamicIslandApp {
     calendar_details: String,
     system_status: String,
     system_snapshot: Arc<Mutex<system_monitor::SystemSnapshot>>,
+    weather_snapshot: Arc<Mutex<weather::WeatherSnapshot>>,
+    weather_commands: std::sync::mpsc::Sender<String>,
+    weather_city_input: String,
     app_started_at: Instant,
     graphics_backend: String,
     data_status: String,
@@ -1334,6 +1341,8 @@ impl DynamicIslandApp {
         check_github_release(Arc::clone(&update_status), Arc::clone(&update_assets));
         let data = load_app_data();
         let system_snapshot = system_monitor::start_system_monitor();
+        let (weather_snapshot, weather_commands) = weather::start_weather_service(design.weather_city.clone());
+        let weather_city_input = design.weather_city.clone();
         let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
         let (media_snapshot, media_commands) = start_media_service();
         let (tray_icon, tray_action_rx) = create_system_tray(&cc.egui_ctx);
@@ -1380,6 +1389,9 @@ impl DynamicIslandApp {
             calendar_details: String::new(),
             system_status: String::new(),
             system_snapshot,
+            weather_snapshot,
+            weather_commands,
+            weather_city_input,
             app_started_at: Instant::now(),
             graphics_backend: cc.wgpu_render_state.as_ref()
                 .map(|state| { let info = state.adapter.get_info(); format!("{:?} · {}", info.backend, info.name) })
@@ -1998,6 +2010,9 @@ impl DynamicIslandApp {
             ui.label(format!("Сетевые интерфейсы: {}", monitor.network_interfaces));
             ui.label(format!("Входящий трафик: {}", format_network_rate(monitor.download_bytes_per_sec)));
             ui.label(format!("Исходящий трафик: {}", format_network_rate(monitor.upload_bytes_per_sec)));
+            let weather = self.weather_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+            ui.label(format!("Погода: {} · {} · {}", weather.city, weather.temperature, weather.condition));
+            ui.label(format!("Статус погоды: {}", weather.status));
         });
         ui.add_space(10.0);
         glass_panel(ui, accent, 14, |ui| {
@@ -2291,6 +2306,28 @@ impl DynamicIslandApp {
                     Err(error) => self.settings_status = format!("Не удалось изменить автозапуск: {error}"),
                 }
             }
+        });
+
+        ui.add_space(12.0);
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ПОГОДА").size(10.0).strong().color(accent));
+            ui.add_space(8.0);
+            ui.label("Город для погодного виджета");
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.weather_city_input)
+                    .desired_width(260.0).hint_text("Например, Ставрополь"));
+                if ui.button("Применить и обновить").clicked() {
+                    let city = self.weather_city_input.trim().to_owned();
+                    self.design.weather_city = city.clone();
+                    let send_result = self.weather_commands.send(city);
+                    self.settings_status = match (send_result, save_design(&self.design)) {
+                        (Ok(()), Ok(())) => "Город сохранён. Погода обновляется в фоне.".to_owned(),
+                        (Err(error), _) => format!("Не удалось передать запрос погоде: {error}"),
+                        (_, Err(error)) => format!("Город применён, но настройки не сохранены: {error}"),
+                    };
+                }
+            });
+            ui.label("Данные: Open-Meteo · обновление каждые 30 минут. Запрос выполняется в фоновом потоке.");
         });
 
         ui.add_space(12.0);
@@ -2640,9 +2677,10 @@ impl DynamicIslandApp {
         let network_status = if monitor.network_interfaces > 0 { format!("Интерфейсы: {}", monitor.network_interfaces) } else { "Интерфейсы не обнаружены".to_owned() };
         let network_download = format_network_rate(monitor.download_bytes_per_sec);
         let network_upload = format_network_rate(monitor.upload_bytes_per_sec);
-        let weather_city = "Город не выбран".to_owned();
-        let weather_condition = "Настройте погоду".to_owned();
-        let weather_temperature = "—".to_owned();
+        let weather = self.weather_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        let weather_city = weather.city;
+        let weather_condition = weather.condition;
+        let weather_temperature = weather.temperature;
         let next_task = self.data.tasks.iter().find(|task| !task.completed);
         let completed = self.data.tasks.iter().filter(|task| task.completed).count();
         let remaining = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
