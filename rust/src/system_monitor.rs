@@ -15,6 +15,7 @@ pub struct SystemSnapshot {
     pub total_memory_bytes: u64,
     pub max_sensor_temperature_c: Option<f32>,
     pub network_interfaces: usize,
+    pub internet_connected: Option<bool>,
     pub download_bytes_per_sec: u64,
     pub upload_bytes_per_sec: u64,
 }
@@ -57,6 +58,7 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
                 total_memory_bytes: system.total_memory(),
                 max_sensor_temperature_c,
                 network_interfaces: networks.len(),
+                internet_connected: internet_connected(),
                 download_bytes_per_sec,
                 upload_bytes_per_sec,
             };
@@ -70,6 +72,19 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
 
     shared
 }
+
+#[cfg(windows)]
+fn internet_connected() -> Option<bool> {
+    #[link(name = "wininet")]
+    unsafe extern "system" {
+        fn InternetGetConnectedState(flags: *mut u32, reserved: u32) -> i32;
+    }
+    let mut flags = 0u32;
+    Some(unsafe { InternetGetConnectedState(&mut flags, 0) != 0 })
+}
+
+#[cfg(not(windows))]
+fn internet_connected() -> Option<bool> { None }
 
 #[cfg(test)]
 mod tests {

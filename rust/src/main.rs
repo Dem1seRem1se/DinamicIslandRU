@@ -2678,7 +2678,12 @@ impl DynamicIslandApp {
         } else { "Недоступно".to_owned() };
         let system_gpu = "Недоступно".to_owned();
         let system_temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
-        let network_status = if monitor.network_interfaces > 0 { format!("Интерфейсы: {}", monitor.network_interfaces) } else { "Интерфейсы не обнаружены".to_owned() };
+        let network_status = match monitor.internet_connected {
+            Some(true) => format!("Подключение обнаружено · интерфейсов: {}", monitor.network_interfaces),
+            Some(false) => format!("Нет подключения · интерфейсов: {}", monitor.network_interfaces),
+            None if monitor.network_interfaces > 0 => format!("Интерфейсы: {}", monitor.network_interfaces),
+            None => "Интерфейсы не обнаружены".to_owned(),
+        };
         let network_download = format_network_rate(monitor.download_bytes_per_sec);
         let network_upload = format_network_rate(monitor.upload_bytes_per_sec);
         let weather = self.weather_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
