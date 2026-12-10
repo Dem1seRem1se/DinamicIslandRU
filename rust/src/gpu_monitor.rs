@@ -106,7 +106,7 @@ mod platform {
         fn PdhOpenQueryW(data_source: *const u16, user_data: usize, query: *mut PdhQuery) -> u32;
         fn PdhCloseQuery(query: PdhQuery) -> u32;
         fn PdhAddEnglishCounterW(query: PdhQuery, path: *const u16, user_data: usize, counter: *mut PdhCounter) -> u32;
-        fn PdhGetCounterInfoW(counter: PdhCounter, explain: i32, buffer_size: *mut u32, info: *mut PdhCounterInfoW) -> u32;
+        fn PdhGetCounterInfoW(counter: PdhCounter, explain: u8, buffer_size: *mut u32, info: *mut PdhCounterInfoW) -> u32;
         fn PdhExpandWildCardPathW(data_source: *const u16, wildcard_path: *const u16, paths: *mut u16, path_chars: *mut u32, flags: u32) -> u32;
         fn PdhRemoveCounter(counter: PdhCounter) -> u32;
         fn PdhAddCounterW(query: PdhQuery, path: *const u16, user_data: usize, counter: *mut PdhCounter) -> u32;
@@ -123,13 +123,14 @@ mod platform {
             return None;
         }
         let mut length = 0usize;
-        while *pointer.add(length) != 0 {
+        while unsafe { *pointer.add(length) } != 0 {
             length += 1;
             if length > 32_768 {
                 return None;
             }
         }
-        Some(String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length)))
+        let characters = unsafe { std::slice::from_raw_parts(pointer, length) };
+        Some(String::from_utf16_lossy(characters))
     }
 
     pub struct GpuMonitor {
