@@ -2665,7 +2665,10 @@ impl DynamicIslandApp {
         upcoming_events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
         let next_event = upcoming_events.first().copied();
         let next_event_title = next_event.map(|event| event.title.as_str()).unwrap_or("Нет событий");
-        let next_event_date = next_event.map(|event| event.date.as_str()).unwrap_or("—");
+        let next_event_date = next_event
+            .and_then(|event| chrono::NaiveDate::parse_from_str(&event.date, "%Y-%m-%d").ok())
+            .map(|date| date.format("%d.%m").to_string())
+            .unwrap_or_else(|| "—".to_owned());
         let next_event_time = next_event.map(|event| event.time.as_str()).unwrap_or("—");
         let upcoming_event_count = upcoming_events.len();
         let monitor = self.system_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
@@ -2701,7 +2704,7 @@ impl DynamicIslandApp {
             current_weekday,
             current_time: &clock,
             next_event_title,
-            next_event_date,
+            next_event_date: &next_event_date,
             next_event_time,
             upcoming_events: upcoming_event_count,
             system_cpu: &system_cpu,
@@ -2811,14 +2814,14 @@ impl DynamicIslandApp {
                                 Self::native_add_text(&mut snapshot, time, x + 9.0, 69.0, width - 16.0, 13.0, 9.0, muted, false, true);
                             }
                         }
-                        Some(widgets::WidgetContent::Events { next_title, next_time, upcoming, .. }) => {
+                        Some(widgets::WidgetContent::Events { next_title, next_date, next_time, upcoming }) => {
                             if widget_options.show_title {
                                 Self::native_add_text(&mut snapshot, "СОБЫТИЯ", x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false);
                             }
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot, next_title, x + 9.0, 53.0, width - 16.0, 17.0, 9.5, main, true, false);
-                                Self::native_add_text(&mut snapshot, if upcoming > 0 { next_time } else { "Нет планов" },
-                                    x + 9.0, 69.0, width - 16.0, 13.0, 8.5, muted, false, false);
+                                Self::native_add_text(&mut snapshot, if upcoming > 0 { format!("{next_date} · {next_time}") } else { "Нет планов".to_owned() },
+                                    x + 9.0, 69.0, width - 16.0, 13.0, 8.0, muted, false, false);
                             }
                         }
                         Some(widgets::WidgetContent::System { cpu, memory, .. }) => {
