@@ -2491,7 +2491,6 @@ impl eframe::App for DynamicIslandApp {
             self.focus_last_tick = now;
         }
         self.sync_media_artwork(ctx);
-        self.sync_media_artwork(ctx);
         #[cfg(windows)]
         self.sync_native_island(ctx);
         if self.last_update_check.elapsed() >= Duration::from_secs(6 * 60 * 60) {
