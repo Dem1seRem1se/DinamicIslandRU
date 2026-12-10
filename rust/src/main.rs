@@ -3574,7 +3574,7 @@ mod app_data_tests {
         };
         normalize_widget_config(&mut design);
         assert_eq!(design.island_widgets, vec!["music".to_owned(), "tasks".to_owned()]);
-        assert!(design.hidden_island_widgets.is_empty());
+        assert_eq!(design.hidden_island_widgets, vec!["music".to_owned()]);
         assert_eq!(design.compact_hidden_island_widgets, vec!["tasks".to_owned()]);
         assert_eq!(design.full_hidden_island_widgets, vec!["music".to_owned()]);
         assert_eq!(design.widget_settings.get("music"), Some(&widgets::WidgetSettings { show_title: false, show_details: true }));
@@ -3597,6 +3597,7 @@ mod app_data_tests {
         let path = temporary_settings_path();
         let mut design = DesignSettings::default();
         design.island_widgets = vec!["music".to_owned(), "tasks".to_owned()];
+        design.hidden_island_widgets = vec!["tasks".to_owned()];
         design.compact_hidden_island_widgets = vec!["tasks".to_owned()];
         design.full_hidden_island_widgets = vec!["music".to_owned()];
         design.widget_settings.insert("music".to_owned(), widgets::WidgetSettings {
@@ -3606,6 +3607,7 @@ mod app_data_tests {
         save_design_to(&path, &design).expect("widget configuration should save");
         let restored = load_design_from(&path);
         assert_eq!(restored.island_widgets, design.island_widgets);
+        assert_eq!(restored.hidden_island_widgets, design.hidden_island_widgets);
         assert_eq!(restored.compact_hidden_island_widgets, design.compact_hidden_island_widgets);
         assert_eq!(restored.full_hidden_island_widgets, design.full_hidden_island_widgets);
         assert_eq!(restored.widget_settings.get("music"), design.widget_settings.get("music"));
