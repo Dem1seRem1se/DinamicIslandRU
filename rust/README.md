@@ -7,8 +7,8 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 # Dynamic Island RU — Rust / Native Direct2D Island
 
 **Base branch:** `rust/wgpu-prototype`  
-**Current development branch:** `dev/0.4.1`  
-**Version:** `0.4.0` (PR #11 merged; release not published)  
+**Current development branch:** `rust/wgpu-prototype`  
+**Version:** `0.4.1` (release candidate; tag and GitHub Release not published)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -75,9 +75,9 @@ The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\Dyn
 
 The 0.4.0 milestone introduced the built-in widget registry, stable IDs, migration of localized legacy IDs, ordering, compact/full visibility and per-widget title/detail settings. Third-party plugins are excluded.
 
-## Additional built-in widgets — 0.4.1 (in development)
+## Additional built-in widgets — 0.4.1 (release candidate)
 
-The 0.4.1 work is isolated on branch `dev/0.4.1`; the app/package version remains `0.4.0` until the milestone is complete.
+The 0.4.1 milestone is implemented on the main development branch `rust/wgpu-prototype`. The application, Cargo package and installer now report version `0.4.1`. The release has not been tagged or published.
 
 - The catalogue contains seven cards: Tasks, Music, Focus, Planned events, System, Network and Weather. **Music is the only card enabled by default**; all other cards are added manually in the island builder.
 - Date and time are a permanent part of the island header in compact and full modes, not a standalone card or tab.
@@ -90,7 +90,7 @@ The 0.4.1 work is isolated on branch `dev/0.4.1`; the app/package version remain
 
 ## Next milestones
 
-- **0.4.1:** in development — optional built-in cards, widget catalogue/navigation, system monitoring, network status and weather; date/time stays in the island header.
+- **0.4.1:** implementation and Windows verification complete; release candidate prepared, publication pending explicit approval.
 - **0.5.0:** expanded music center and active media-session selection.
 - **0.6.0:** Windows notification center and Do Not Disturb.
 - **0.7.0:** advanced themes, profiles, design customization and import/export.
@@ -102,7 +102,7 @@ Third-party plugins are excluded. Android development remains postponed while Wi
 
 ## Verification
 
-The 0.4.0 candidate commit `d8a12f4d4afa7912e410f9a861a58f40044d3d28` passed Windows CI run #210: `cargo check`, all 25 tests, release build and both executable artifact uploads succeeded. The final 0.4.0 candidate run #211 also passed. The 0.4.1 branch has not been built or tested by GitHub Actions because Actions were explicitly left untouched. Static source review is not a substitute for `cargo check`, `cargo test` and Windows runtime validation. The 0.4.1 branch adds `sysinfo 0.38.4` with only the component, network and system features; the weather service reuses the existing `reqwest` dependency.
+Windows CI run [#48490998780](https://github.com/Dem1seRem1se/DinamicIslandRU/actions/runs/48490998780) for commit `740894528efb4a233b76f4d3fb9b4bdef4aab670` passed `cargo check`, `cargo test`, `cargo build --release` and both executable artifact uploads. The user also completed Windows runtime checks for widget management, compact/full paging, persistence after restart, weather, system metrics, network status and legacy-settings migration. The separate release-candidate packaging workflow builds the portable ZIP and Inno Setup installer, calculates SHA-256 checksums and uploads the packages as artifacts; it does not create a GitHub Release. The 0.4.1 release remains unpublished until its tag and publication are explicitly approved. The milestone adds `sysinfo 0.38.4` with only the component, network and system features; the weather service reuses the existing `reqwest` dependency.
 
 ## Design editor
 
