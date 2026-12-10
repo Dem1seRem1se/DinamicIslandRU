@@ -3574,7 +3574,7 @@ mod app_data_tests {
         };
         normalize_widget_config(&mut design);
         assert_eq!(design.island_widgets, vec!["music".to_owned(), "tasks".to_owned()]);
-        assert_eq!(design.hidden_island_widgets, vec!["focus".to_owned()]);
+        assert!(design.hidden_island_widgets.is_empty());
         assert_eq!(design.compact_hidden_island_widgets, vec!["tasks".to_owned()]);
         assert_eq!(design.full_hidden_island_widgets, vec!["music".to_owned()]);
         assert_eq!(design.widget_settings.get("music"), Some(&widgets::WidgetSettings { show_title: false, show_details: true }));
