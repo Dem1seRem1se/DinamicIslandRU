@@ -748,6 +748,7 @@ impl Default for DesignSettings {
             island_scale: default_island_scale(),
             border_strength: default_border_strength(),
             animation_intensity: default_animation_intensity(),
+            weather_city: default_weather_city(),
         }
     }
 }
