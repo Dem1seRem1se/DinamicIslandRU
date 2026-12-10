@@ -36,8 +36,8 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
             system.refresh_cpu_usage();
             system.refresh_memory();
 
-            let network_sample_time = std::time::Instant::now();
             networks.refresh(true);
+            let network_sample_time = std::time::Instant::now();
             let elapsed_seconds = network_sample_time
                 .duration_since(last_network_sample)
                 .as_secs_f64()
