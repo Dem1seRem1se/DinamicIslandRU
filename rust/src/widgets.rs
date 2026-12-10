@@ -183,7 +183,8 @@ pub fn normalize_config(
 ) {
     let previous_schema_version = *schema_version;
     normalize_ids(active);
-    if previous_schema_version < WIDGET_CONFIG_SCHEMA_VERSION {
+    let had_existing_widgets = !active.is_empty();
+    if previous_schema_version < WIDGET_CONFIG_SCHEMA_VERSION && had_existing_widgets {
         for required_id in ["date_time", "events"] {
             if !active.iter().any(|id| id == required_id) {
                 active.push(required_id.to_owned());
@@ -270,6 +271,19 @@ mod tests {
         assert_eq!(version, 4);
         assert_eq!(active, vec!["date_time".to_owned(), "events".to_owned()]);
     }
+    #[test]
+    fn migration_preserves_an_intentionally_empty_widget_list() {
+        let mut version = 3;
+        let mut active = Vec::new();
+        let mut hidden = Vec::new();
+        let mut compact_hidden = Vec::new();
+        let mut full_hidden = Vec::new();
+        let mut options = BTreeMap::new();
+        normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
+        assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
+        assert!(active.is_empty());
+    }
+
     #[test]
     fn default_cards_include_separate_date_and_events_but_not_optional_monitors() {
         let ids = default_widget_ids();
