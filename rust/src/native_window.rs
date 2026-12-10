@@ -114,6 +114,7 @@ pub enum NativeIslandAction {
     TogglePlayback,
     PreviousTrack,
     NextTrack,
+    WidgetPage(NativeIslandMode, i32),
     FocusToggle,
     FocusReset,
     SelectTab(String),

@@ -842,6 +842,16 @@ fn weighted_card_widths(names: &[String], total: f32, gap: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Returns the visible slice for a paged card row, clamping stale page indices safely.
+fn widget_page_bounds(total: usize, page: usize, page_size: usize) -> (usize, usize) {
+    if total == 0 { return (0, 0); }
+    let page_size = page_size.max(1);
+    let page_count = (total + page_size - 1) / page_size;
+    let safe_page = page.min(page_count - 1);
+    let start = safe_page * page_size;
+    (start, (start + page_size).min(total))
+}
+
 fn format_duration(seconds: u64) -> String {
     let minutes = seconds / 60;
     let remaining_seconds = seconds % 60;
@@ -1294,6 +1304,10 @@ struct DynamicIslandApp {
     #[cfg(windows)]
     native_last_scale: f32,
     #[cfg(windows)]
+    compact_widget_page: usize,
+    #[cfg(windows)]
+    full_widget_page: usize,
+    #[cfg(windows)]
     native_island_status: String,
     #[cfg(windows)]
     native_artwork: Option<Arc<native_renderer::ArtworkRun>>,
@@ -1385,6 +1399,10 @@ impl DynamicIslandApp {
             native_last_visible: false,
             #[cfg(windows)]
             native_last_scale: design.island_scale.clamp(0.8, 1.2),
+            #[cfg(windows)]
+            compact_widget_page: 0,
+            #[cfg(windows)]
+            full_widget_page: 0,
             #[cfg(windows)]
             native_island_status,
             #[cfg(windows)]
@@ -2771,10 +2789,22 @@ impl DynamicIslandApp {
                 Self::native_add_hit(&mut snapshot, 438.0, 2.0, 22.0, 30.0, Action::SetMode(next_mode));
                 let widgets = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
                     &self.design.compact_hidden_island_widgets);
+                const COMPACT_PAGE_SIZE: usize = 3;
+                let (page_start, page_end) = widget_page_bounds(widgets.len(), self.compact_widget_page, COMPACT_PAGE_SIZE);
+                let page_count = (widgets.len() + COMPACT_PAGE_SIZE - 1) / COMPACT_PAGE_SIZE;
+                let page = if page_count == 0 { 0 } else { self.compact_widget_page.min(page_count - 1) };
+                if page_count > 1 {
+                    Self::native_add_text(&mut snapshot, "‹", 208.0, 5.0, 20.0, 28.0, 17.0, main, true, false);
+                    Self::native_add_hit(&mut snapshot, 204.0, 2.0, 24.0, 30.0, Action::WidgetPage(Mode::Compact, -1));
+                    Self::native_add_text(&mut snapshot, "›", 234.0, 5.0, 20.0, 28.0, 17.0, main, true, false);
+                    Self::native_add_hit(&mut snapshot, 230.0, 2.0, 24.0, 30.0, Action::WidgetPage(Mode::Compact, 1));
+                    Self::native_add_text(&mut snapshot, format!("{}/{}", page + 1, page_count), 257.0, 8.0, 30.0, 20.0, 9.0, muted, false, true);
+                }
+                let visible_page = &widgets[page_start..page_end];
                 let gap = island_card_gap(self.design.card_spacing);
-                let widths = weighted_card_widths(&widgets, 432.0, gap);
+                let widths = weighted_card_widths(visible_page, 432.0, gap);
                 let mut x = 14.0;
-                for (index, widget) in widgets.iter().enumerate() {
+                for (index, widget) in visible_page.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
@@ -2898,10 +2928,22 @@ impl DynamicIslandApp {
 
                 let widgets = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
                     &self.design.full_hidden_island_widgets);
+                const FULL_PAGE_SIZE: usize = 4;
+                let (page_start, page_end) = widget_page_bounds(widgets.len(), self.full_widget_page, FULL_PAGE_SIZE);
+                let page_count = (widgets.len() + FULL_PAGE_SIZE - 1) / FULL_PAGE_SIZE;
+                let page = if page_count == 0 { 0 } else { self.full_widget_page.min(page_count - 1) };
+                if page_count > 1 {
+                    Self::native_add_text(&mut snapshot, "‹", 426.0, 7.0, 20.0, 28.0, 17.0, main, true, false);
+                    Self::native_add_hit(&mut snapshot, 422.0, 4.0, 24.0, 32.0, Action::WidgetPage(Mode::Full, -1));
+                    Self::native_add_text(&mut snapshot, "›", 452.0, 7.0, 20.0, 28.0, 17.0, main, true, false);
+                    Self::native_add_hit(&mut snapshot, 448.0, 4.0, 24.0, 32.0, Action::WidgetPage(Mode::Full, 1));
+                    Self::native_add_text(&mut snapshot, format!("{}/{}", page + 1, page_count), 477.0, 10.0, 30.0, 20.0, 9.0, muted, false, true);
+                }
+                let visible_page = &widgets[page_start..page_end];
                 let gap = island_card_gap(self.design.card_spacing);
-                let widths = weighted_card_widths(&widgets, 624.0, gap);
+                let widths = weighted_card_widths(visible_page, 624.0, gap);
                 let mut x = 18.0;
-                for (index, widget) in widgets.iter().enumerate() {
+                for (index, widget) in visible_page.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
@@ -3158,6 +3200,29 @@ impl DynamicIslandApp {
                         self.native_mode = if self.native_mode == Mode::Full { Mode::Compact } else { Mode::Full };
                     }
                     Action::SetMode(mode) => self.native_mode = mode,
+                    Action::WidgetPage(mode, delta) => {
+                        let (active, globally_hidden, mode_hidden, page_size) = match mode {
+                            Mode::Compact | Mode::CompactExpanded => (
+                                &self.design.island_widgets,
+                                &self.design.hidden_island_widgets,
+                                &self.design.compact_hidden_island_widgets,
+                                3usize,
+                            ),
+                            Mode::Full => (
+                                &self.design.island_widgets,
+                                &self.design.hidden_island_widgets,
+                                &self.design.full_hidden_island_widgets,
+                                4usize,
+                            ),
+                            Mode::Minimal => continue,
+                        };
+                        let count = widgets::visible_widget_ids(active, globally_hidden, mode_hidden).len();
+                        let page_count = (count + page_size - 1) / page_size;
+                        if page_count > 0 {
+                            let current = if matches!(mode, Mode::Full) { &mut self.full_widget_page } else { &mut self.compact_widget_page };
+                            *current = ((*current as isize + delta).clamp(0, page_count as isize - 1)) as usize;
+                        }
+                    }
                     Action::ReturnToApp => {
                         self.island_open.store(false, Ordering::SeqCst);
                         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -3393,6 +3458,16 @@ mod app_data_tests {
             }
         }
         assert!(weighted_card_widths(&[], 400.0, 10.0).is_empty());
+    }
+
+    #[test]
+    fn widget_page_bounds_clamp_and_cover_all_cards_without_overlap() {
+        assert_eq!(widget_page_bounds(0, 0, 3), (0, 0));
+        assert_eq!(widget_page_bounds(7, 0, 3), (0, 3));
+        assert_eq!(widget_page_bounds(7, 1, 3), (3, 6));
+        assert_eq!(widget_page_bounds(7, 2, 3), (6, 7));
+        assert_eq!(widget_page_bounds(7, 99, 3), (6, 7));
+        assert_eq!(widget_page_bounds(7, 1, 0), (1, 2));
     }
 
     #[test]
