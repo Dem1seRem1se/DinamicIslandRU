@@ -79,12 +79,14 @@ The 0.4.0 milestone introduced the built-in widget registry, stable IDs, migrati
 
 The 0.4.1 work is isolated on branch `dev/0.4.1`; the app/package version remains `0.4.0` until the milestone is complete.
 
-- The former calendar meaning is split into **Date and time** and **Planned events**. Existing calendar widget IDs migrate to the date/time card; legacy settings are upgraded to schema 4 and add both calendar cards to existing configurations.
-- The date card uses local system date, weekday and time. The events card reads the local event store, sorts by date/time and excludes events whose time has already passed.
+- The catalogue contains seven cards: Tasks, Music, Focus, Planned events, System, Network and Weather. **Music is the only card enabled by default**; all other cards are added manually in the island builder.
+- Date and time are a permanent part of the island header in compact and full modes, not a standalone card or tab.
+- Existing calendar identifiers migrate to **Planned events**. Legacy date/time widget identifiers are removed; user-selected cards and their order are preserved. Widget configuration schema is now version 5.
+- Compact mode displays up to three cards per page; full mode displays up to four. Arrow controls navigate through the remaining cards without changing their saved order.
+- The builder supports adding/removing cards, reordering, independent compact/full visibility and per-card title/detail settings. Its full-panel preview uses horizontal scrolling to keep cards readable.
 - Added CPU and RAM sampling, available temperature sensors, network throughput and a Windows internet-connection indicator. GPU metrics and unavailable temperature sensors are explicitly labelled unavailable rather than fabricated.
 - Added a weather card backed by Open-Meteo. The user selects a city in Settings; geocoding and current weather requests run in a background thread and refresh every 30 minutes.
-- The widget catalogue contains Tasks, Music, Focus, Date and time, Planned events, System, Network and Weather. The first five remain the default set; optional system/network/weather cards can be added in the island builder.
-- Added tests for widget migration, typed content, upcoming-event time filtering, network-rate formatting and weather-code descriptions.
+- Added tests for widget migration, typed content, paging bounds, upcoming-event time filtering, network-rate formatting and weather-code descriptions.
 
 ## Next milestones
 
