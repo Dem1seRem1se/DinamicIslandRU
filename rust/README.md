@@ -90,7 +90,7 @@ The 0.4.1 work is isolated on branch `dev/0.4.1`; the app/package version remain
 
 ## Next milestones
 
-- **0.4.1:** in development — date/time and planned-events cards, system monitoring, network status and weather.
+- **0.4.1:** in development — optional built-in cards, widget catalogue/navigation, system monitoring, network status and weather; date/time stays in the island header.
 - **0.5.0:** expanded music center and active media-session selection.
 - **0.6.0:** Windows notification center and Do Not Disturb.
 - **0.7.0:** advanced themes, profiles, design customization and import/export.
