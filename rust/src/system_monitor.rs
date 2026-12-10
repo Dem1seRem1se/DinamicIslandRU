@@ -7,10 +7,12 @@ use std::{
     time::Duration,
 };
 use sysinfo::{Components, Networks, System};
+use crate::gpu_monitor::GpuMonitor;
 
 #[derive(Clone, Debug, Default)]
 pub struct SystemSnapshot {
     pub cpu_usage_percent: Option<f32>,
+    pub gpu_usage_percent: Option<f32>,
     pub used_memory_bytes: u64,
     pub total_memory_bytes: u64,
     pub max_sensor_temperature_c: Option<f32>,
@@ -28,6 +30,8 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
         let mut system = System::new();
         let mut networks = Networks::new_with_refreshed_list();
         let mut components = Components::new_with_refreshed_list();
+        let mut gpu_monitor = GpuMonitor::new();
+        let mut last_gpu_retry = std::time::Instant::now();
 
         // CPU and network rates are calculated from differences between samples.
         thread::sleep(Duration::from_secs(1));
@@ -60,8 +64,14 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
                 .reduce(f32::max);
 
             let cpu_usage = system.global_cpu_usage();
+            if gpu_monitor.is_none() && last_gpu_retry.elapsed() >= Duration::from_secs(30) {
+                gpu_monitor = GpuMonitor::new();
+                last_gpu_retry = std::time::Instant::now();
+            }
+            let gpu_usage_percent = gpu_monitor.as_mut().and_then(GpuMonitor::sample);
             let snapshot = SystemSnapshot {
                 cpu_usage_percent: cpu_usage.is_finite().then_some(cpu_usage.clamp(0.0, 100.0)),
+                gpu_usage_percent,
                 used_memory_bytes: system.used_memory(),
                 total_memory_bytes: system.total_memory(),
                 max_sensor_temperature_c,
@@ -103,6 +113,7 @@ mod tests {
     fn default_snapshot_does_not_invent_sensor_values() {
         let snapshot = SystemSnapshot::default();
         assert_eq!(snapshot.cpu_usage_percent, None);
+        assert_eq!(snapshot.gpu_usage_percent, None);
         assert_eq!(snapshot.max_sensor_temperature_c, None);
         assert_eq!(snapshot.network_interfaces, 0);
         assert_eq!(snapshot.internet_connected, None);
