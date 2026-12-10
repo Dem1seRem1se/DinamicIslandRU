@@ -755,6 +755,12 @@ struct CalendarEvent {
     details: String,
 }
 
+fn calendar_event_is_upcoming(event: &CalendarEvent, now: chrono::NaiveDateTime) -> bool {
+    let Ok(date) = chrono::NaiveDate::parse_from_str(&event.date, "%Y-%m-%d") else { return false; };
+    let Ok(time) = chrono::NaiveTime::parse_from_str(&event.time, "%H:%M") else { return false; };
+    date.and_time(time) >= now
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 struct TaskItem {
     title: String,
@@ -2584,7 +2590,7 @@ impl DynamicIslandApp {
         let current_weekday = russian_weekday(now.date_naive());
         let today = now.format("%Y-%m-%d").to_string();
         let mut upcoming_events: Vec<&CalendarEvent> = self.data.calendar_events.iter()
-            .filter(|event| event.date >= today)
+            .filter(|event| calendar_event_is_upcoming(event, now.naive_local()))
             .collect();
         upcoming_events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
         let next_event = upcoming_events.first().copied();
@@ -2909,8 +2915,10 @@ impl DynamicIslandApp {
             }
             "События" => {
                 add("Планируемые события".to_owned(), top, 13.0, *main, true);
-                let today = Local::now().format("%Y-%m-%d").to_string();
-                let mut events: Vec<&CalendarEvent> = self.data.calendar_events.iter().filter(|event| event.date >= today).collect();
+                let now = Local::now();
+                let mut events: Vec<&CalendarEvent> = self.data.calendar_events.iter()
+                    .filter(|event| calendar_event_is_upcoming(event, now.naive_local()))
+                    .collect();
                 events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
                 if events.is_empty() {
                     add("Запланированных событий нет".to_owned(), top + 28.0, 11.0, *muted, false);
