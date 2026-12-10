@@ -3373,14 +3373,17 @@ mod app_data_tests {
 
     #[test]
     fn weighted_card_widths_never_exceed_the_available_width() {
-        let names = widgets::default_widget_ids();
+        let names: Vec<String> = widgets::BUILTIN_WIDGETS.iter()
+            .map(|definition| definition.id.to_owned())
+            .collect();
         for total in [150.0_f32, 300.0, 428.0, 624.0] {
             for gap in [4.0_f32, 10.0, 16.0] {
                 let widths = weighted_card_widths(&names, total, gap);
-                assert_eq!(widths.len(), 3);
-                let used: f32 = widths.iter().sum::<f32>() + gap * 2.0;
-                assert!(used <= total.max(gap * 2.0 + 3.0), "total {total}, gap {gap}, used {used}");
-                assert!(widths[1] > widths[0], "music card must be the widest");
+                assert_eq!(widths.len(), widgets::BUILTIN_WIDGETS.len());
+                let used: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
+                assert!(used <= total.max(gap * (widths.len() - 1) as f32 + widths.len() as f32),
+                    "total {total}, gap {gap}, used {used}");
+                assert!(widths[1] > widths[0], "music card must be wider than the tasks card");
             }
         }
         assert!(weighted_card_widths(&[], 400.0, 10.0).is_empty());
