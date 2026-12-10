@@ -2069,7 +2069,7 @@ impl DynamicIslandApp {
         // Live visual mock-up of the island, using the current saved card order and visibility.
         glass_panel(ui, accent, 20, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("ПРЕДПРОСМОТР").size(10.0).strong().color(accent));
+                ui.label(egui::RichText::new("ПРЕДПРОСМОТР ПОЛНОЙ ПАНЕЛИ").size(10.0).strong().color(accent));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(egui::RichText::new("Пример внешнего вида").size(10.0).color(Color32::from_rgb(150, 164, 184)));
                 });
@@ -2104,21 +2104,27 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new("Все карточки скрыты — добавьте виджет ниже")
                             .size(12.0).color(Color32::from_white_alpha(170)));
                     } else {
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = island_card_gap(self.design.card_spacing);
-                            let width = ((ui.available_width() - island_card_gap(self.design.card_spacing) * (visible.len().saturating_sub(1)) as f32)
-                                / visible.len() as f32).max(90.0);
-                            for name in &visible {
-                                let definition = widgets::widget_definition(name);
-                                let color = definition.map(|item| Color32::from_rgb(item.accent[0], item.accent[1], item.accent[2])).unwrap_or(accent);
-                                let subtitle = definition.map(|item| item.preview_value).unwrap_or("Встроенный виджет");
-                                glass_card(ui, color, 18, 10, width, 76.0, self.design.opacity, |ui| {
-                                    glass_text(ui, widgets::widget_definition(name).map(|item| item.title.to_uppercase()).unwrap_or_else(|| "ВИДЖЕТ".to_owned()), 9.0, Color32::from_white_alpha(155), true);
-                                    ui.add_space(5.0);
-                                    glass_text(ui, subtitle, 12.0, Color32::WHITE, true);
+                        egui::ScrollArea::horizontal()
+                            .id_salt("island-builder-full-preview-cards")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = island_card_gap(self.design.card_spacing);
+                                    // Keep preview cards readable; overflow is horizontally scrollable instead of
+                                    // squeezing every card into an unusably narrow column.
+                                    let width = 148.0_f32;
+                                    for name in &visible {
+                                        let definition = widgets::widget_definition(name);
+                                        let color = definition.map(|item| Color32::from_rgb(item.accent[0], item.accent[1], item.accent[2])).unwrap_or(accent);
+                                        let subtitle = definition.map(|item| item.preview_value).unwrap_or("Встроенный виджет");
+                                        glass_card(ui, color, 18, 10, width, 76.0, self.design.opacity, |ui| {
+                                            glass_text(ui, widgets::widget_definition(name).map(|item| item.title.to_uppercase()).unwrap_or_else(|| "ВИДЖЕТ".to_owned()), 9.0, Color32::from_white_alpha(155), true);
+                                            ui.add_space(5.0);
+                                            glass_text(ui, subtitle, 12.0, Color32::WHITE, true);
+                                        });
+                                    }
                                 });
-                            }
-                        });
+                            });
                     }
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new("Заметки  ·  События  ·  Быстрые вкладки")
