@@ -1,0 +1,678 @@
+//! Dedicated Win32 host for the native Direct2D island.
+//!
+//! The HWND, message loop and all Direct2D/DirectComposition objects are owned
+//! by one worker thread. The application communicates with it only through
+//! plain Rust snapshots and channel events; COM interfaces never cross threads.
+
+#![cfg(windows)]
+
+use std::{
+    cell::{Cell, RefCell},
+    sync::{
+        mpsc::{self, Receiver, Sender, TryRecvError},
+        Arc, RwLock,
+    },
+    thread::{self, JoinHandle},
+    time::Instant,
+};
+
+use windows::{
+    core::w,
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, HBRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST, MonitorFromWindow, GetMonitorInfoW, VREFRESH},
+        System::{Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED}, LibraryLoader::GetModuleHandleW},
+        UI::HiDpi::GetDpiForWindow,
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect, GetClientRect, GetForegroundWindow,
+            GetSystemMetrics, LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer,
+            SetWindowPos, ShowWindow, TranslateMessage, WNDCLASSW, CS_HREDRAW, CS_VREDRAW,
+            IDC_ARROW, MSG, SW_HIDE, SW_SHOWNA, HTCAPTION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+            SM_CXSCREEN, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_MOVE, WM_NCHITTEST,
+            WM_LBUTTONUP, WM_SIZE, WM_TIMER, WM_EXITSIZEMOVE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            HWND_TOPMOST,
+        },
+    },
+};
+
+use crate::native_renderer::{ArtworkRun, DrawRect, GlassStyle, NativeGlassRenderer, TextRun};
+
+const WINDOW_CLASS: PCWSTR = w!("DynamicIslandRU.NativeIsland.0.2");
+const TIMER_ID: usize = 1;
+const FALLBACK_FRAME_INTERVAL_MS: u32 = 16;
+
+use windows::core::PCWSTR;
+
+#[derive(Clone, Debug)]
+pub struct NativeIslandSnapshot {
+    pub glass: GlassStyle,
+    pub visible: bool,
+    pub position: Option<[i32; 2]>,
+    pub mode: NativeIslandMode,
+    pub ui_scale: f32,
+    pub font_scale: f32,
+    pub force_monospace: bool,
+    pub artwork: Option<ArtworkRun>,
+    pub text_runs: Vec<TextRun>,
+    pub shapes: Vec<DrawRect>,
+    pub hit_targets: Vec<HitTarget>,
+}
+
+impl Default for NativeIslandSnapshot {
+    fn default() -> Self {
+        Self {
+            glass: GlassStyle::default(),
+            visible: false,
+            position: None,
+            mode: NativeIslandMode::Full,
+            ui_scale: 1.0,
+            font_scale: 1.0,
+            force_monospace: false,
+            artwork: None,
+            text_runs: Vec::new(),
+            shapes: Vec::new(),
+            hit_targets: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum NativeIslandEvent {
+    ToggleExpanded,
+    Action(NativeIslandAction),
+    CloseRequested,
+    DisplayChanged,
+    Moved { x: i32, y: i32 },
+    RendererFailed(String),
+    RendererRecovered,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeIslandMode {
+    Minimal,
+    Compact,
+    CompactExpanded,
+    Full,
+}
+
+impl NativeIslandMode {
+    fn dimensions(self) -> (i32, i32) {
+        match self {
+            Self::Minimal => (190, 48),
+            Self::Compact => (460, 96),
+            Self::CompactExpanded => (460, 224),
+            Self::Full => (660, 296),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum NativeIslandAction {
+    ToggleExpanded,
+    SetMode(NativeIslandMode),
+    ReturnToApp,
+    TogglePlayback,
+    PreviousTrack,
+    NextTrack,
+    WidgetPage(NativeIslandMode, i32),
+    FocusToggle,
+    FocusReset,
+    SelectTab(String),
+    AddTab,
+    RemoveTab(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct HitTarget {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub action: NativeIslandAction,
+}
+
+enum WindowCommand {
+    Show,
+    Hide,
+    SetMode(NativeIslandMode),
+    Shutdown,
+}
+
+pub struct NativeIslandWindow {
+    commands: Sender<WindowCommand>,
+    snapshot: Arc<RwLock<Arc<NativeIslandSnapshot>>>,
+    events: Receiver<NativeIslandEvent>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl NativeIslandWindow {
+    pub fn spawn(initial: NativeIslandSnapshot) -> Result<Self, String> {
+        let snapshot = Arc::new(RwLock::new(Arc::new(initial)));
+        let thread_snapshot = Arc::clone(&snapshot);
+        let (command_tx, command_rx) = mpsc::channel();
+        let (event_tx, event_rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+
+        let worker = thread::Builder::new()
+            .name("dynamic-island-native-window".to_owned())
+            .spawn(move || {
+                let result = run_window(thread_snapshot, command_rx, event_tx, ready_tx.clone());
+                if let Err(error) = result {
+                    let _ = ready_tx.send(Err(error.clone()));
+                }
+            })
+            .map_err(|error| format!("Не удалось создать поток острова: {error}"))?;
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                commands: command_tx,
+                snapshot,
+                events: event_rx,
+                worker: Some(worker),
+            }),
+            Ok(Err(error)) => {
+                let _ = worker.join();
+                Err(error)
+            }
+            Err(error) => {
+                let _ = worker.join();
+                Err(format!("Поток острова завершился при запуске: {error}"))
+            }
+        }
+    }
+
+    pub fn update(&self, snapshot: NativeIslandSnapshot) {
+        if let Ok(mut current) = self.snapshot.write() {
+            *current = Arc::new(snapshot);
+        }
+    }
+
+    pub fn show(&self) {
+        let _ = self.commands.send(WindowCommand::Show);
+    }
+
+    pub fn hide(&self) {
+        let _ = self.commands.send(WindowCommand::Hide);
+    }
+
+    pub fn set_mode(&self, mode: NativeIslandMode) {
+        let _ = self.commands.send(WindowCommand::SetMode(mode));
+    }
+
+    pub fn try_recv_event(&self) -> Option<NativeIslandEvent> {
+        self.events.try_recv().ok()
+    }
+}
+
+impl Drop for NativeIslandWindow {
+    fn drop(&mut self) {
+        let _ = self.commands.send(WindowCommand::Shutdown);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+thread_local! {
+    static RENDERER: RefCell<Option<NativeGlassRenderer>> = const { RefCell::new(None) };
+    static COMMANDS: RefCell<Option<Receiver<WindowCommand>>> = const { RefCell::new(None) };
+    static EVENTS: RefCell<Option<Sender<NativeIslandEvent>>> = const { RefCell::new(None) };
+    static SNAPSHOT: RefCell<Option<Arc<RwLock<Arc<NativeIslandSnapshot>>>>> = const { RefCell::new(None) };
+    static STARTED_AT: Instant = Instant::now();
+    static DPI_SCALE: Cell<f32> = const { Cell::new(1.0) };
+    static LAST_RECREATE_ATTEMPT: RefCell<Option<Instant>> = const { RefCell::new(None) };
+}
+
+fn run_window(
+    snapshot: Arc<RwLock<Arc<NativeIslandSnapshot>>>,
+    commands: Receiver<WindowCommand>,
+    events: Sender<NativeIslandEvent>,
+    ready: Sender<Result<(), String>>,
+) -> Result<(), String> {
+    let _com_apartment = ComApartment::initialize()?;
+    COMMANDS.with(|slot| *slot.borrow_mut() = Some(commands));
+    EVENTS.with(|slot| *slot.borrow_mut() = Some(events));
+    SNAPSHOT.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&snapshot)));
+
+    unsafe {
+        let instance = GetModuleHandleW(None)
+            .map_err(|error| format!("GetModuleHandleW: {error}"))?;
+        let cursor = LoadCursorW(None, IDC_ARROW)
+            .map_err(|error| format!("LoadCursorW: {error}"))?;
+
+        let class = WNDCLASSW {
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance.into(),
+            hCursor: cursor,
+            hbrBackground: HBRUSH::default(),
+            lpszClassName: WINDOW_CLASS,
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err("RegisterClassW не зарегистрировал класс окна".to_owned());
+        }
+
+        let initial_mode = snapshot.read().map(|state| state.mode).unwrap_or(NativeIslandMode::Full);
+        let (window_width, window_height) = initial_mode.dimensions();
+        let initial_ui_scale = snapshot.read().map(|state| state.ui_scale.clamp(0.8, 1.2)).unwrap_or(1.0);
+        let screen_width = GetSystemMetrics(SM_CXSCREEN).max(window_width);
+        let saved_position = snapshot.read().ok().and_then(|state| state.position);
+        let x = saved_position.map(|position| position[0]).unwrap_or_else(|| (screen_width - window_width) / 2);
+        let y = saved_position.map(|position| position[1]).unwrap_or(12);
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            WINDOW_CLASS,
+            w!("Dynamic Island RU"),
+            WS_POPUP,
+            x,
+            y,
+            window_width,
+            window_height,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .map_err(|error| format!("CreateWindowExW: {error}"))?;
+
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let initial_scale = dpi as f32 / 96.0;
+        DPI_SCALE.with(|scale| scale.set(initial_scale));
+        let layout_scale = initial_scale * initial_ui_scale;
+        let physical_width = (window_width as f32 * layout_scale).round() as i32;
+        let physical_height = (window_height as f32 * layout_scale).round() as i32;
+        let initial_x = if saved_position.is_some() { x } else { (GetSystemMetrics(SM_CXSCREEN) - physical_width) / 2 };
+        let _ = SetWindowPos(hwnd, None, initial_x, y, physical_width, physical_height,
+            SWP_NOZORDER | SWP_NOACTIVATE);
+        match NativeGlassRenderer::new(hwnd, physical_width as u32, physical_height as u32) {
+            Ok(renderer) => RENDERER.with(|slot| *slot.borrow_mut() = Some(renderer)),
+            Err(error) => {
+                let _ = DestroyWindow(hwnd);
+                return Err(format!("Не удалось создать Direct2D renderer: {error}"));
+            }
+        }
+
+        let _ = SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None);
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let _ = ready.send(Ok(()));
+
+        let mut message = MSG::default();
+        loop {
+            let result = GetMessageW(&mut message, None, 0, 0);
+            if result.0 <= 0 {
+                break;
+            }
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+
+        RENDERER.with(|slot| *slot.borrow_mut() = None);
+        COMMANDS.with(|slot| *slot.borrow_mut() = None);
+        EVENTS.with(|slot| *slot.borrow_mut() = None);
+        SNAPSHOT.with(|slot| *slot.borrow_mut() = None);
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_TIMER if wparam.0 == TIMER_ID => {
+            if process_commands(hwnd) {
+                unsafe { DestroyWindow(hwnd) }.ok();
+                return LRESULT(0);
+            }
+
+            let current = SNAPSHOT.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .and_then(|state| state.read().ok().map(|value| Arc::clone(&value)))
+            });
+            if let Some(state) = current {
+                let fullscreen = foreground_is_fullscreen(hwnd);
+                if fullscreen {
+                    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+                } else if state.visible {
+                    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+                }
+                if state.visible && !fullscreen {
+                    let animation_time = STARTED_AT.with(|started| started.elapsed().as_secs_f32());
+                    let scale = DPI_SCALE.with(Cell::get) * state.ui_scale.clamp(0.8, 1.2);
+                    let render_result = RENDERER.with(|slot| {
+                        slot.borrow_mut().as_mut().map(|renderer| {
+                            renderer.draw_glass(state.glass, animation_time, scale,
+                                state.font_scale.clamp(0.7, 1.5), state.force_monospace,
+                                state.artwork.as_ref(), &state.shapes, &state.text_runs)
+                        })
+                    });
+                    match render_result {
+                        Some(Ok(())) => {}
+                        Some(Err(error)) => {
+                            send_event(NativeIslandEvent::RendererFailed(error.to_string()));
+                            RENDERER.with(|slot| *slot.borrow_mut() = None);
+                            match recreate_renderer_throttled(hwnd) {
+                                Ok(true) => send_event(NativeIslandEvent::RendererRecovered),
+                                Ok(false) => {}
+                                Err(recreate_error) => send_event(NativeIslandEvent::RendererFailed(recreate_error)),
+                            }
+                        }
+                        None => match recreate_renderer_throttled(hwnd) {
+                            Ok(true) => send_event(NativeIslandEvent::RendererRecovered),
+                            Ok(false) => {}
+                            Err(error) => send_event(NativeIslandEvent::RendererFailed(error)),
+                        },
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            let x = (lparam.0 as u16 as i16) as f32;
+            let y = ((lparam.0 >> 16) as u16 as i16) as f32;
+            let action = SNAPSHOT.with(|slot| {
+                slot.borrow().as_ref().and_then(|state| state.read().ok()).and_then(|snapshot| {
+                    snapshot.hit_targets.iter().find(|target| {
+                        let scale = DPI_SCALE.with(Cell::get) * snapshot.ui_scale.clamp(0.8, 1.2);
+                        x >= target.x * scale && x <= (target.x + target.width) * scale
+                            && y >= target.y * scale && y <= (target.y + target.height) * scale
+                    }).map(|target| target.action.clone())
+                })
+            });
+            if let Some(action) = action {
+                send_event(NativeIslandEvent::Action(action));
+            } else {
+                send_event(NativeIslandEvent::ToggleExpanded);
+            }
+            LRESULT(0)
+        }
+        WM_SIZE => {
+            let width = (lparam.0 as u32 & 0xffff).max(1);
+            let height = ((lparam.0 as u32 >> 16) & 0xffff).max(1);
+            RENDERER.with(|slot| {
+                if let Some(renderer) = slot.borrow_mut().as_mut() {
+                    if let Err(error) = renderer.resize(width, height) {
+                        send_event(NativeIslandEvent::RendererFailed(error.to_string()));
+                    }
+                }
+            });
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            let dpi = (wparam.0 & 0xffff) as u32;
+            DPI_SCALE.with(|scale| scale.set((dpi.max(96)) as f32 / 96.0));
+            let suggested = lparam.0 as *const RECT;
+            if !suggested.is_null() {
+                let rect = unsafe { *suggested };
+                let width = (rect.right - rect.left).max(1);
+                let height = (rect.bottom - rect.top).max(1);
+                let _ = unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        None,
+                        rect.left,
+                        rect.top,
+                        width,
+                        height,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+            }
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            clamp_window_to_monitor(hwnd);
+            let _ = unsafe { SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None) };
+            send_event(NativeIslandEvent::DisplayChanged);
+            LRESULT(0)
+        }
+        WM_MOVE => {
+            let _ = unsafe { SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None) };
+            LRESULT(0)
+        }
+        WM_EXITSIZEMOVE => {
+            let mut rect = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                send_event(NativeIslandEvent::Moved { x: rect.left, y: rect.top });
+            }
+            LRESULT(0)
+        }
+        WM_NCHITTEST => {
+            let screen_x = (lparam.0 as u16 as i16) as i32;
+            let screen_y = ((lparam.0 >> 16) as u16 as i16) as i32;
+            let mut rect = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                let local_x = screen_x - rect.left;
+                let local_y = screen_y - rect.top;
+                let width = rect.right - rect.left;
+                let scale = DPI_SCALE.with(Cell::get) * SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
+                    .and_then(|state| state.read().ok().map(|value| value.ui_scale))
+                    .unwrap_or(1.0).clamp(0.8, 1.2));
+                let drag_right = if width < (250.0 * scale) as i32 {
+                    0
+                } else if width < (500.0 * scale) as i32 {
+                    (280.0 * scale) as i32
+                } else {
+                    width - (90.0 * scale) as i32
+                };
+                if local_y > (4.0 * scale) as i32 && local_y < (34.0 * scale) as i32
+                    && local_x > (140.0 * scale) as i32 && local_x < drag_right {
+                    return LRESULT(HTCAPTION as isize);
+                }
+            }
+            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+        }
+        WM_CLOSE => {
+            send_event(NativeIslandEvent::CloseRequested);
+            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
+}
+
+fn process_commands(hwnd: HWND) -> bool {
+    let mut shutdown = false;
+    COMMANDS.with(|slot| {
+        let borrow = slot.borrow();
+        let Some(receiver) = borrow.as_ref() else { return };
+        loop {
+            match receiver.try_recv() {
+                Ok(WindowCommand::Show) => {
+                    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+                    let _ = unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            Some(HWND_TOPMOST),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                        )
+                    };
+                }
+                Ok(WindowCommand::Hide) => {
+                    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+                }
+                Ok(WindowCommand::SetMode(mode)) => {
+                    let (width, height) = mode.dimensions();
+                    let ui_scale = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
+                        .and_then(|state| state.read().ok().map(|value| value.ui_scale))
+                        .unwrap_or(1.0).clamp(0.8, 1.2));
+                    let scale = DPI_SCALE.with(Cell::get) * ui_scale;
+                    let width = (width as f32 * scale).round() as i32;
+                    let height = (height as f32 * scale).round() as i32;
+
+                    // Resize around the current horizontal center instead of anchoring
+                    // the left edge. This keeps Minimal/Compact modes centered after
+                    // switching from a wider mode, including on secondary monitors.
+                    let mut current = RECT::default();
+                    let _ = unsafe { GetWindowRect(hwnd, &mut current) };
+                    let current_width = (current.right - current.left).max(1);
+                    let x = centered_window_left(current.left, current_width, width);
+                    let y = current.top;
+                    let _ = unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            Some(HWND_TOPMOST),
+                            x,
+                            y,
+                            width,
+                            height,
+                            SWP_NOACTIVATE | SWP_NOZORDER,
+                        )
+                    };
+                    clamp_window_to_monitor(hwnd);
+                    let mut updated = RECT::default();
+                    if unsafe { GetWindowRect(hwnd, &mut updated) }.is_ok() {
+                        send_event(NativeIslandEvent::Moved { x: updated.left, y: updated.top });
+                    }
+                }
+                Ok(WindowCommand::Shutdown) => shutdown = true,
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+        }
+    });
+    shutdown
+}
+
+fn recreate_renderer(hwnd: HWND) -> Result<(), String> {
+    let mut client = RECT::default();
+    unsafe { GetClientRect(hwnd, &mut client) }
+        .map_err(|error| format!("GetClientRect при восстановлении Direct2D: {error}"))?;
+    let width = (client.right - client.left).max(1) as u32;
+    let height = (client.bottom - client.top).max(1) as u32;
+    let renderer = unsafe { NativeGlassRenderer::new(hwnd, width, height) }
+        .map_err(|error| format!("Повторное создание Direct2D: {error}"))?;
+    RENDERER.with(|slot| *slot.borrow_mut() = Some(renderer));
+    Ok(())
+}
+
+fn recreate_renderer_throttled(hwnd: HWND) -> Result<bool, String> {
+    let should_attempt = LAST_RECREATE_ATTEMPT.with(|last| {
+        let now = Instant::now();
+        let mut last = last.borrow_mut();
+        if last.as_ref().map(|previous| now.duration_since(*previous).as_secs_f32() >= 1.0).unwrap_or(true) {
+            *last = Some(now);
+            true
+        } else {
+            false
+        }
+    });
+    if !should_attempt { return Ok(false); }
+    recreate_renderer(hwnd)?;
+    Ok(true)
+}
+
+fn refresh_interval_ms(hwnd: HWND) -> u32 {
+    unsafe {
+        let dc = GetDC(Some(hwnd));
+        if dc.0.is_null() {
+            return FALLBACK_FRAME_INTERVAL_MS;
+        }
+        let refresh_hz = GetDeviceCaps(Some(dc), VREFRESH);
+        let _ = ReleaseDC(Some(hwnd), dc);
+        if refresh_hz > 1 {
+            (1000 / refresh_hz as u32).max(1)
+        } else {
+            FALLBACK_FRAME_INTERVAL_MS
+        }
+    }
+}
+
+struct ComApartment;
+
+impl ComApartment {
+    fn initialize() -> Result<Self, String> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .map_err(|error| format!("COM initialization failed: {error}"))?;
+        Ok(Self)
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        RENDERER.with(|slot| *slot.borrow_mut() = None);
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn foreground_is_fullscreen(island_hwnd: HWND) -> bool {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground == island_hwnd || foreground.0.is_null() {
+            return false;
+        }
+        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut info = MONITORINFO::default();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(foreground, &mut rect).is_err() {
+            return false;
+        }
+        rect.left <= info.rcMonitor.left + 1
+            && rect.top <= info.rcMonitor.top + 1
+            && rect.right >= info.rcMonitor.right - 1
+            && rect.bottom >= info.rcMonitor.bottom - 1
+    }
+}
+
+fn centered_window_left(current_left: i32, current_width: i32, new_width: i32) -> i32 {
+    current_left + (current_width.max(1) - new_width.max(1)) / 2
+}
+
+fn clamp_window_to_monitor(hwnd: HWND) {
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.0.is_null() { return; }
+        let mut info = MONITORINFO::default();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() { return; }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() { return; }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        let x = rect.left.clamp(info.rcWork.left, (info.rcWork.right - width).max(info.rcWork.left));
+        let y = rect.top.clamp(info.rcWork.top, (info.rcWork.bottom - height).max(info.rcWork.top));
+        if x != rect.left || y != rect.top {
+            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE);
+        }
+    }
+}
+
+#[cfg(test)]
+mod positioning_tests {
+    use super::centered_window_left;
+
+    #[test]
+    fn resizing_keeps_the_window_horizontal_center() {
+        assert_eq!(centered_window_left(310, 660, 190), 545);
+        assert_eq!(centered_window_left(545, 190, 660), 310);
+        assert_eq!(centered_window_left(-900, 460, 460), -900);
+    }
+}
+
+fn send_event(event: NativeIslandEvent) {
+    EVENTS.with(|slot| {
+        if let Some(sender) = slot.borrow().as_ref() {
+            let _ = sender.send(event);
+        }
+    });
+}
