@@ -1,15 +1,12 @@
-name: Rust WGPU Prototype
+name: Rust Native Island · Windows CI
 
 on:
+  # Build each branch commit once. The commit status is also visible in its PR,
+  # so a separate pull_request trigger would compile the same commit twice.
   push:
     branches:
       - rust/wgpu-prototype
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-wgpu-prototype.yml"
-  pull_request:
-    branches:
-      - rust/wgpu-prototype
+      - sync/test-folder-0.2.12
     paths:
       - "rust/**"
       - ".github/workflows/rust-wgpu-prototype.yml"
@@ -20,7 +17,7 @@ permissions:
 
 # Keep only the newest branch build active; older commits are superseded.
 concurrency:
-  group: rust-wgpu-prototype-${{ github.ref }}
+  group: rust-native-island-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +42,7 @@ jobs:
       - name: Check project
         run: cargo check
 
-      - name: Validate WGSL and run tests
+      - name: Run unit and integration tests
         run: cargo test
 
       - name: Build release
