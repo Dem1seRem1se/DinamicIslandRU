@@ -13,12 +13,12 @@ pub struct BuiltinWidget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WidgetKind { Tasks, Music, Focus, DateTime, Events }
+pub enum WidgetKind { Tasks, Music, Focus, DateTime, Events, System, Network, Weather }
 
-pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 3;
+pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 4;
 pub fn current_schema_version() -> u32 { WIDGET_CONFIG_SCHEMA_VERSION }
 
-pub const BUILTIN_WIDGETS: [BuiltinWidget; 5] = [
+pub const BUILTIN_WIDGETS: [BuiltinWidget; 8] = [
     BuiltinWidget { id: "tasks", kind: WidgetKind::Tasks, title: "Задачи", description: "Следующая задача и прогресс выполнения",
         preview_value: "Следующая задача", accent: [255, 156, 92], width_weight: 1.0 },
     BuiltinWidget { id: "music", kind: WidgetKind::Music, title: "Музыка", description: "Активный трек и управление воспроизведением",
@@ -29,6 +29,12 @@ pub const BUILTIN_WIDGETS: [BuiltinWidget; 5] = [
         preview_value: "10 декабря · 12:45", accent: [105, 190, 255], width_weight: 1.0 },
     BuiltinWidget { id: "events", kind: WidgetKind::Events, title: "Планируемые события", description: "Ближайшее событие и список предстоящих записей календаря",
         preview_value: "Следующее событие", accent: [104, 205, 164], width_weight: 1.4 },
+    BuiltinWidget { id: "system", kind: WidgetKind::System, title: "Система", description: "Загрузка процессора, память, датчики температуры и GPU",
+        preview_value: "CPU · RAM", accent: [255, 184, 96], width_weight: 1.2 },
+    BuiltinWidget { id: "network", kind: WidgetKind::Network, title: "Сеть", description: "Скорость входящего и исходящего трафика",
+        preview_value: "↓ 0 · ↑ 0", accent: [90, 205, 190], width_weight: 1.0 },
+    BuiltinWidget { id: "weather", kind: WidgetKind::Weather, title: "Погода", description: "Текущая погода для выбранного города",
+        preview_value: "Выберите город", accent: [110, 170, 255], width_weight: 1.2 },
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +67,16 @@ pub struct WidgetDataSnapshot<'a> {
     pub next_event_date: &'a str,
     pub next_event_time: &'a str,
     pub upcoming_events: usize,
+    pub system_cpu: &'a str,
+    pub system_memory: &'a str,
+    pub system_gpu: &'a str,
+    pub system_temperature: &'a str,
+    pub network_status: &'a str,
+    pub network_download: &'a str,
+    pub network_upload: &'a str,
+    pub weather_city: &'a str,
+    pub weather_condition: &'a str,
+    pub weather_temperature: &'a str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +86,9 @@ pub enum WidgetContent<'a> {
     Focus { remaining: &'a str, running: bool },
     DateTime { date: &'a str, weekday: &'a str, time: &'a str },
     Events { next_title: &'a str, next_date: &'a str, next_time: &'a str, upcoming: usize },
+    System { cpu: &'a str, memory: &'a str, gpu: &'a str, temperature: &'a str },
+    Network { status: &'a str, download: &'a str, upload: &'a str },
+    Weather { city: &'a str, condition: &'a str, temperature: &'a str },
 }
 
 pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<WidgetContent<'a>> {
@@ -102,11 +121,29 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
             next_time: data.next_event_time,
             upcoming: data.upcoming_events,
         },
+        WidgetKind::System => WidgetContent::System {
+            cpu: data.system_cpu,
+            memory: data.system_memory,
+            gpu: data.system_gpu,
+            temperature: data.system_temperature,
+        },
+        WidgetKind::Network => WidgetContent::Network {
+            status: data.network_status,
+            download: data.network_download,
+            upload: data.network_upload,
+        },
+        WidgetKind::Weather => WidgetContent::Weather {
+            city: data.weather_city,
+            condition: data.weather_condition,
+            temperature: data.weather_temperature,
+        },
     })
 }
 
+/// Keep the familiar task/music/focus cards and add the two requested calendar cards by default.
+/// System, network and weather widgets remain available in the built-in catalogue.
 pub fn default_widget_ids() -> Vec<String> {
-    BUILTIN_WIDGETS.iter().map(|widget| widget.id.to_owned()).collect()
+    ["tasks", "music", "focus", "date_time", "events"].iter().map(|id| (*id).to_owned()).collect()
 }
 pub fn default_widget_settings() -> BTreeMap<String, WidgetSettings> {
     BUILTIN_WIDGETS.iter().map(|widget| (widget.id.to_owned(), WidgetSettings::default())).collect()
@@ -119,8 +156,11 @@ fn canonical_widget_id(value: &str) -> Option<&'static str> {
         "tasks" | "Задачи" => Some("tasks"),
         "music" | "Музыка" => Some("music"),
         "focus" | "Фокус" => Some("focus"),
-        "date_time" | "Дата и время" | "Календарь" => Some("date_time"),
+        "date_time" | "Дата и время" | "Календарь" | "Дата" => Some("date_time"),
         "events" | "События" | "Планируемые события" => Some("events"),
+        "system" | "Система" => Some("system"),
+        "network" | "Сеть" => Some("network"),
+        "weather" | "Погода" => Some("weather"),
         _ => None,
     }
 }
@@ -166,23 +206,17 @@ mod tests {
     use super::*;
     fn sample_data<'a>() -> WidgetDataSnapshot<'a> {
         WidgetDataSnapshot {
-            next_task: "Проверить сборку",
-            completed_tasks: 2,
-            total_tasks: 5,
-            has_media_session: true,
-            media_title: "Тестовый трек",
-            media_artist: "Исполнитель",
-            media_source_app: "Yandex Music",
-            media_is_playing: true,
-            focus_remaining: "12:30",
-            focus_running: true,
-            current_date: "10 декабря",
-            current_weekday: "Четверг",
-            current_time: "12:45",
-            next_event_title: "Проверка версии",
-            next_event_date: "11 декабря",
-            next_event_time: "09:00",
-            upcoming_events: 2,
+            next_task: "Проверить сборку", completed_tasks: 2, total_tasks: 5,
+            has_media_session: true, media_title: "Тестовый трек", media_artist: "Исполнитель",
+            media_source_app: "Yandex Music", media_is_playing: true,
+            focus_remaining: "12:30", focus_running: true,
+            current_date: "10 декабря", current_weekday: "Четверг", current_time: "12:45",
+            next_event_title: "Проверка версии", next_event_date: "11 декабря",
+            next_event_time: "09:00", upcoming_events: 2,
+            system_cpu: "15%", system_memory: "8/16 ГБ", system_gpu: "Недоступно",
+            system_temperature: "Недоступно", network_status: "Интерфейсы: 2",
+            network_download: "120 КБ/с", network_upload: "12 КБ/с",
+            weather_city: "Ставрополь", weather_condition: "Облачно", weather_temperature: "+8 °C",
         }
     }
     #[test]
@@ -199,6 +233,9 @@ mod tests {
         assert_eq!(widget_definition("focus").unwrap().kind, WidgetKind::Focus);
         assert_eq!(widget_definition("date_time").unwrap().kind, WidgetKind::DateTime);
         assert_eq!(widget_definition("events").unwrap().kind, WidgetKind::Events);
+        assert_eq!(widget_definition("system").unwrap().kind, WidgetKind::System);
+        assert_eq!(widget_definition("network").unwrap().kind, WidgetKind::Network);
+        assert_eq!(widget_definition("weather").unwrap().kind, WidgetKind::Weather);
     }
     #[test]
     fn legacy_russian_names_migrate_to_stable_ids_and_current_schema() {
@@ -222,8 +259,17 @@ mod tests {
         let mut full_hidden = Vec::new();
         let mut options = BTreeMap::new();
         normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         assert_eq!(active, vec!["date_time".to_owned(), "events".to_owned()]);
+    }
+    #[test]
+    fn default_cards_include_separate_date_and_events_but_not_optional_monitors() {
+        let ids = default_widget_ids();
+        assert!(ids.contains(&"date_time".to_owned()));
+        assert!(ids.contains(&"events".to_owned()));
+        assert!(!ids.contains(&"system".to_owned()));
+        assert!(!ids.contains(&"network".to_owned()));
+        assert!(!ids.contains(&"weather".to_owned()));
     }
     #[test]
     fn visible_widgets_keep_order_and_apply_global_and_mode_visibility() {
@@ -236,21 +282,23 @@ mod tests {
     #[test]
     fn widget_content_is_built_from_typed_registry_and_snapshot() {
         let data = sample_data();
-        assert_eq!(widget_content("tasks", &data), Some(WidgetContent::Tasks {
-            next_task: "Проверить сборку", completed: 2, total: 5,
-        }));
+        assert_eq!(widget_content("tasks", &data), Some(WidgetContent::Tasks { next_task: "Проверить сборку", completed: 2, total: 5 }));
         assert_eq!(widget_content("music", &data), Some(WidgetContent::Music {
-            has_session: true, title: "Тестовый трек", artist: "Исполнитель",
-            source_app: "Yandex Music", is_playing: true,
+            has_session: true, title: "Тестовый трек", artist: "Исполнитель", source_app: "Yandex Music", is_playing: true,
         }));
-        assert_eq!(widget_content("focus", &data), Some(WidgetContent::Focus {
-            remaining: "12:30", running: true,
-        }));
-        assert_eq!(widget_content("date_time", &data), Some(WidgetContent::DateTime {
-            date: "10 декабря", weekday: "Четверг", time: "12:45",
-        }));
+        assert_eq!(widget_content("focus", &data), Some(WidgetContent::Focus { remaining: "12:30", running: true }));
+        assert_eq!(widget_content("date_time", &data), Some(WidgetContent::DateTime { date: "10 декабря", weekday: "Четверг", time: "12:45" }));
         assert_eq!(widget_content("events", &data), Some(WidgetContent::Events {
             next_title: "Проверка версии", next_date: "11 декабря", next_time: "09:00", upcoming: 2,
+        }));
+        assert_eq!(widget_content("system", &data), Some(WidgetContent::System {
+            cpu: "15%", memory: "8/16 ГБ", gpu: "Недоступно", temperature: "Недоступно",
+        }));
+        assert_eq!(widget_content("network", &data), Some(WidgetContent::Network {
+            status: "Интерфейсы: 2", download: "120 КБ/с", upload: "12 КБ/с",
+        }));
+        assert_eq!(widget_content("weather", &data), Some(WidgetContent::Weather {
+            city: "Ставрополь", condition: "Облачно", temperature: "+8 °C",
         }));
         assert_eq!(widget_content("unknown", &data), None);
     }
