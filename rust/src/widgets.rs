@@ -13,20 +13,18 @@ pub struct BuiltinWidget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WidgetKind { Tasks, Music, Focus, DateTime, Events, System, Network, Weather }
+pub enum WidgetKind { Tasks, Music, Focus, Events, System, Network, Weather }
 
-pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 4;
+pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 5;
 pub fn current_schema_version() -> u32 { WIDGET_CONFIG_SCHEMA_VERSION }
 
-pub const BUILTIN_WIDGETS: [BuiltinWidget; 8] = [
+pub const BUILTIN_WIDGETS: [BuiltinWidget; 7] = [
     BuiltinWidget { id: "tasks", kind: WidgetKind::Tasks, title: "Задачи", description: "Следующая задача и прогресс выполнения",
         preview_value: "Следующая задача", accent: [255, 156, 92], width_weight: 1.0 },
     BuiltinWidget { id: "music", kind: WidgetKind::Music, title: "Музыка", description: "Активный трек и управление воспроизведением",
         preview_value: "Сейчас играет", accent: [98, 176, 255], width_weight: 1.5 },
     BuiltinWidget { id: "focus", kind: WidgetKind::Focus, title: "Фокус", description: "Таймер концентрации и управление сессией",
         preview_value: "25:00", accent: [170, 140, 255], width_weight: 1.2 },
-    BuiltinWidget { id: "date_time", kind: WidgetKind::DateTime, title: "Дата и время", description: "Текущая системная дата, день недели и время",
-        preview_value: "10 декабря · 12:45", accent: [105, 190, 255], width_weight: 1.0 },
     BuiltinWidget { id: "events", kind: WidgetKind::Events, title: "Планируемые события", description: "Ближайшее событие и список предстоящих записей календаря",
         preview_value: "Следующее событие", accent: [104, 205, 164], width_weight: 1.4 },
     BuiltinWidget { id: "system", kind: WidgetKind::System, title: "Система", description: "Загрузка процессора, память, датчики температуры и GPU",
@@ -60,9 +58,6 @@ pub struct WidgetDataSnapshot<'a> {
     pub media_is_playing: bool,
     pub focus_remaining: &'a str,
     pub focus_running: bool,
-    pub current_date: &'a str,
-    pub current_weekday: &'a str,
-    pub current_time: &'a str,
     pub next_event_title: &'a str,
     pub next_event_date: &'a str,
     pub next_event_time: &'a str,
@@ -84,7 +79,6 @@ pub enum WidgetContent<'a> {
     Tasks { next_task: &'a str, completed: usize, total: usize },
     Music { has_session: bool, title: &'a str, artist: &'a str, source_app: &'a str, is_playing: bool },
     Focus { remaining: &'a str, running: bool },
-    DateTime { date: &'a str, weekday: &'a str, time: &'a str },
     Events { next_title: &'a str, next_date: &'a str, next_time: &'a str, upcoming: usize },
     System { cpu: &'a str, memory: &'a str, gpu: &'a str, temperature: &'a str },
     Network { status: &'a str, download: &'a str, upload: &'a str },
@@ -109,11 +103,6 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
         WidgetKind::Focus => WidgetContent::Focus {
             remaining: data.focus_remaining,
             running: data.focus_running,
-        },
-        WidgetKind::DateTime => WidgetContent::DateTime {
-            date: data.current_date,
-            weekday: data.current_weekday,
-            time: data.current_time,
         },
         WidgetKind::Events => WidgetContent::Events {
             next_title: data.next_event_title,
@@ -140,10 +129,9 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
     })
 }
 
-/// Keep the familiar task/music/focus cards and add the two requested calendar cards by default.
-/// System, network and weather widgets remain available in the built-in catalogue.
+/// Music is the only widget enabled by default; all other cards are opt-in catalogue entries.
 pub fn default_widget_ids() -> Vec<String> {
-    ["tasks", "music", "focus", "date_time", "events"].iter().map(|id| (*id).to_owned()).collect()
+    ["music"].iter().map(|id| (*id).to_owned()).collect()
 }
 pub fn default_widget_settings() -> BTreeMap<String, WidgetSettings> {
     BUILTIN_WIDGETS.iter().map(|widget| (widget.id.to_owned(), WidgetSettings::default())).collect()
@@ -156,8 +144,8 @@ fn canonical_widget_id(value: &str) -> Option<&'static str> {
         "tasks" | "Задачи" => Some("tasks"),
         "music" | "Музыка" => Some("music"),
         "focus" | "Фокус" => Some("focus"),
-        "date_time" | "Дата и время" | "Календарь" | "Дата" => Some("date_time"),
-        "events" | "События" | "Планируемые события" => Some("events"),
+        "date_time" | "Дата и время" | "Дата" => None,
+        "Календарь" | "events" | "События" | "Планируемые события" => Some("events"),
         "system" | "Система" => Some("system"),
         "network" | "Сеть" => Some("network"),
         "weather" | "Погода" => Some("weather"),
@@ -181,16 +169,7 @@ pub fn normalize_config(
     full_hidden: &mut Vec<String>,
     options: &mut BTreeMap<String, WidgetSettings>,
 ) {
-    let previous_schema_version = *schema_version;
     normalize_ids(active);
-    let had_existing_widgets = !active.is_empty();
-    if previous_schema_version < WIDGET_CONFIG_SCHEMA_VERSION && had_existing_widgets {
-        for required_id in ["date_time", "events"] {
-            if !active.iter().any(|id| id == required_id) {
-                active.push(required_id.to_owned());
-            }
-        }
-    }
     normalize_ids(globally_hidden);
     normalize_ids(compact_hidden);
     normalize_ids(full_hidden);
@@ -219,7 +198,6 @@ mod tests {
             has_media_session: true, media_title: "Тестовый трек", media_artist: "Исполнитель",
             media_source_app: "Yandex Music", media_is_playing: true,
             focus_remaining: "12:30", focus_running: true,
-            current_date: "10 декабря", current_weekday: "Четверг", current_time: "12:45",
             next_event_title: "Проверка версии", next_event_date: "11 декабря",
             next_event_time: "09:00", upcoming_events: 2,
             system_cpu: "15%", system_memory: "8/16 ГБ", system_gpu: "Недоступно",
@@ -240,7 +218,6 @@ mod tests {
         assert_eq!(widget_definition("tasks").unwrap().kind, WidgetKind::Tasks);
         assert_eq!(widget_definition("music").unwrap().kind, WidgetKind::Music);
         assert_eq!(widget_definition("focus").unwrap().kind, WidgetKind::Focus);
-        assert_eq!(widget_definition("date_time").unwrap().kind, WidgetKind::DateTime);
         assert_eq!(widget_definition("events").unwrap().kind, WidgetKind::Events);
         assert_eq!(widget_definition("system").unwrap().kind, WidgetKind::System);
         assert_eq!(widget_definition("network").unwrap().kind, WidgetKind::Network);
@@ -256,11 +233,11 @@ mod tests {
         let mut options = BTreeMap::new();
         normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
         assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
-        assert_eq!(active, vec!["tasks".to_owned(), "music".to_owned(), "focus".to_owned(), "date_time".to_owned(), "events".to_owned()]);
+        assert_eq!(active, vec!["tasks".to_owned(), "music".to_owned(), "focus".to_owned()]);
         assert_eq!(options.len(), BUILTIN_WIDGETS.len());
     }
     #[test]
-    fn calendar_legacy_identifier_migrates_to_date_widget_and_events_stay_separate() {
+    fn calendar_legacy_identifier_migrates_to_events_not_a_date_widget() {
         let mut version = 2;
         let mut active = vec!["Календарь".to_owned(), "События".to_owned()];
         let mut hidden = Vec::new();
@@ -268,8 +245,8 @@ mod tests {
         let mut full_hidden = Vec::new();
         let mut options = BTreeMap::new();
         normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
-        assert_eq!(version, 4);
-        assert_eq!(active, vec!["date_time".to_owned(), "events".to_owned()]);
+        assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
+        assert_eq!(active, vec!["events".to_owned()]);
     }
     #[test]
     fn migration_preserves_an_intentionally_empty_widget_list() {
@@ -285,13 +262,13 @@ mod tests {
     }
 
     #[test]
-    fn default_cards_include_separate_date_and_events_but_not_optional_monitors() {
-        let ids = default_widget_ids();
-        assert!(ids.contains(&"date_time".to_owned()));
-        assert!(ids.contains(&"events".to_owned()));
-        assert!(!ids.contains(&"system".to_owned()));
-        assert!(!ids.contains(&"network".to_owned()));
-        assert!(!ids.contains(&"weather".to_owned()));
+    fn only_music_is_enabled_by_default_and_all_other_cards_are_optional() {
+        assert_eq!(default_widget_ids(), vec!["music".to_owned()]);
+        for id in ["tasks", "focus", "events", "system", "network", "weather"] {
+            assert!(widget_definition(id).is_some());
+            assert!(!default_widget_ids().iter().any(|enabled| enabled == id));
+        }
+        assert!(widget_definition("date_time").is_none());
     }
     #[test]
     fn visible_widgets_keep_order_and_apply_global_and_mode_visibility() {
@@ -309,7 +286,6 @@ mod tests {
             has_session: true, title: "Тестовый трек", artist: "Исполнитель", source_app: "Yandex Music", is_playing: true,
         }));
         assert_eq!(widget_content("focus", &data), Some(WidgetContent::Focus { remaining: "12:30", running: true }));
-        assert_eq!(widget_content("date_time", &data), Some(WidgetContent::DateTime { date: "10 декабря", weekday: "Четверг", time: "12:45" }));
         assert_eq!(widget_content("events", &data), Some(WidgetContent::Events {
             next_title: "Проверка версии", next_date: "11 декабря", next_time: "09:00", upcoming: 2,
         }));

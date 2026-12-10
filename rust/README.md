@@ -238,3 +238,10 @@ Windows-сборка использует именованный системн�
 ### Consistent card spacing across island modes
 
 The card-spacing control in the island builder now applies to the compact, expanded-compact, and full layouts, as well as the live preview. All layouts use one bounded spacing rule (4–24 px); invalid persisted floating-point values fall back to the default instead of propagating into layout calculations.
+
+
+### Состав острова по умолчанию (0.4.1)
+
+- В стандартной конфигурации включена только карточка музыки.
+- Дата и время постоянно отображаются в верхней панели компактного и полного режимов и не входят в каталог карточек.
+- Задачи, фокус, события, система, сеть и погода доступны в каталоге и добавляются пользователем вручную.
