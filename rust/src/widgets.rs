@@ -181,7 +181,7 @@ pub fn normalize_config(
     normalize_ids(compact_hidden);
     normalize_ids(full_hidden);
     let active_ids: std::collections::BTreeSet<&str> = active.iter().map(String::as_str).collect();
-    globally_hidden.retain(|id| !active_ids.contains(id.as_str()));
+    globally_hidden.retain(|id| active_ids.contains(id.as_str()));
     compact_hidden.retain(|id| active_ids.contains(id.as_str()));
     full_hidden.retain(|id| active_ids.contains(id.as_str()));
     options.retain(|id, _| widget_definition(id.as_str()).is_some());
@@ -266,6 +266,26 @@ mod tests {
         normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
         assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
         assert!(active.is_empty());
+    }
+
+    #[test]
+    fn migration_preserves_global_and_mode_visibility_for_active_widgets() {
+        let mut version = 4;
+        let mut active = vec!["music".to_owned(), "tasks".to_owned(), "focus".to_owned()];
+        let mut hidden = vec!["tasks".to_owned(), "weather".to_owned()];
+        let mut compact_hidden = vec!["focus".to_owned(), "events".to_owned()];
+        let mut full_hidden = vec!["music".to_owned(), "system".to_owned()];
+        let mut options = BTreeMap::new();
+
+        normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
+
+        assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
+        assert_eq!(hidden, vec!["tasks".to_owned()]);
+        assert_eq!(compact_hidden, vec!["focus".to_owned()]);
+        assert_eq!(full_hidden, vec!["music".to_owned()]);
+        assert_eq!(visible_widget_ids(&active, &hidden, &[]), vec!["music", "focus"]);
+        assert_eq!(visible_widget_ids(&active, &[], &compact_hidden), vec!["music", "tasks"]);
+        assert_eq!(visible_widget_ids(&active, &[], &full_hidden), vec!["tasks", "focus"]);
     }
 
     #[test]
