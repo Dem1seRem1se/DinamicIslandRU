@@ -423,6 +423,51 @@ fn format_media_time(seconds: u64) -> String {
     format!("{minutes:02}:{remaining_seconds:02}")
 }
 
+/// Recognize Yandex Music across Store and desktop package identifiers.
+fn is_yandex_music_app(source_app: &str) -> bool {
+    let app_id = source_app.to_ascii_lowercase();
+    app_id.contains("yandex") && app_id.contains("music")
+}
+
+/// Keep a user's selected player stable when Windows changes the order of media sessions.
+/// When no preferred player remains, favor the active Windows session, then playing sessions,
+/// with Yandex Music ahead of other players as the automatic fallback.
+fn choose_media_session_index(
+    sessions: &[MediaSessionInfo],
+    preferred_app: Option<&str>,
+    current_app: Option<&str>,
+) -> Option<usize> {
+    if sessions.is_empty() {
+        return None;
+    }
+
+    if let Some(preferred) = preferred_app {
+        if let Some(index) = sessions.iter().position(|session| session.source_app == preferred) {
+            return Some(index);
+        }
+    }
+
+    let current_index = current_app.and_then(|app_id| {
+        sessions.iter().position(|session| session.source_app == app_id)
+    });
+    if let Some(index) = current_index.filter(|index| sessions[*index].is_playing) {
+        return Some(index);
+    }
+
+    if let Some(index) = sessions.iter().position(|session| {
+        session.is_playing && is_yandex_music_app(&session.source_app)
+    }) {
+        return Some(index);
+    }
+    if let Some(index) = sessions.iter().position(|session| session.is_playing) {
+        return Some(index);
+    }
+    if current_index.is_some() {
+        return current_index;
+    }
+    sessions.iter().position(|session| is_yandex_music_app(&session.source_app)).or(Some(0))
+}
+
 fn estimate_media_position(
     raw_position: u64,
     is_playing: bool,
@@ -489,6 +534,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             const TICKS_PER_SECOND: i64 = 10_000_000;
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
             let mut selected_session_index: Option<usize> = None;
+            let mut selected_session_app: Option<String> = None;
             // Some media providers keep TimelineProperties.Position static while playing.
             // Track the last raw sample and extrapolate monotonically between polls.
             let mut timeline_samples: HashMap<String, (u64, Instant)> = HashMap::new();
@@ -604,12 +650,13 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                         }
                     }
 
-                    if session_infos.is_empty() {
-                        selected_session_index = None;
-                    } else if selected_session_index.is_none_or(|index| index >= session_infos.len()) {
-                        selected_session_index = current_app_id.as_ref()
-                            .and_then(|app_id| session_infos.iter().position(|item| &item.source_app == app_id))
-                            .or(Some(0));
+                    selected_session_index = choose_media_session_index(
+                        &session_infos,
+                        selected_session_app.as_deref(),
+                        current_app_id.as_deref(),
+                    );
+                    if selected_session_index.is_none() {
+                        selected_session_app = None;
                     }
 
                     while let Ok(command) = receiver.try_recv() {
@@ -617,6 +664,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                             MediaCommand::SelectSession(index) => {
                                 if index < session_handles.len() {
                                     selected_session_index = Some(index);
+                                    selected_session_app = session_infos.get(index)
+                                        .map(|session| session.source_app.clone());
                                 }
                                 continue;
                             }
@@ -3872,6 +3921,34 @@ mod app_data_tests {
         assert_eq!(sessions.get(0).unwrap().source_app, "player.a");
         assert_eq!(sessions.get(1).unwrap().source_app, "player.b");
         assert!(sessions.get(2).is_none());
+    }
+
+    #[test]
+    fn media_selection_tracks_preferred_player_when_session_order_changes() {
+        let sessions = [
+            MediaSessionInfo { source_app: "player.b".to_owned(), ..Default::default() },
+            MediaSessionInfo { source_app: "player.a".to_owned(), ..Default::default() },
+        ];
+        assert_eq!(choose_media_session_index(&sessions, Some("player.a"), None), Some(1));
+    }
+
+    #[test]
+    fn yandex_music_is_the_automatic_fallback_when_nothing_is_playing() {
+        let sessions = [
+            MediaSessionInfo { source_app: "player.other".to_owned(), ..Default::default() },
+            MediaSessionInfo { source_app: "ru.yandex.desktop.music".to_owned(), ..Default::default() },
+        ];
+        assert_eq!(choose_media_session_index(&sessions, None, None), Some(1));
+        assert!(is_yandex_music_app("Yandex.Music"));
+    }
+
+    #[test]
+    fn active_playing_session_precedes_yandex_automatic_fallback() {
+        let sessions = [
+            MediaSessionInfo { source_app: "player.active".to_owned(), is_playing: true, ..Default::default() },
+            MediaSessionInfo { source_app: "ru.yandex.desktop.music".to_owned(), ..Default::default() },
+        ];
+        assert_eq!(choose_media_session_index(&sessions, None, Some("player.active")), Some(0));
     }
 }
 
