@@ -878,6 +878,21 @@ fn normalize_widget_config(design: &mut DesignSettings) {
     widgets::normalize_config(&mut design.widget_schema_version, &mut design.island_widgets,
         &mut design.hidden_island_widgets, &mut design.compact_hidden_island_widgets,
         &mut design.full_hidden_island_widgets, &mut design.widget_settings);
+
+    let had_legacy_calendar_tab = design.island_tabs.iter().any(|tab| tab == "Календарь");
+    if had_legacy_calendar_tab {
+        let mut normalized = Vec::with_capacity(design.island_tabs.len() + 1);
+        for tab in std::mem::take(&mut design.island_tabs) {
+            let canonical = if tab == "Календарь" { "Дата".to_owned() } else { tab };
+            if !normalized.contains(&canonical) {
+                normalized.push(canonical);
+            }
+        }
+        if !normalized.iter().any(|tab| tab == "События") {
+            normalized.push("События".to_owned());
+        }
+        design.island_tabs = normalized;
+    }
 }
 
 fn read_design_file(path: &std::path::Path) -> Option<DesignSettings> {
@@ -3518,6 +3533,14 @@ mod app_data_tests {
         assert!(design.widget_settings.contains_key("focus"));
     }
 
+
+    #[test]
+    fn legacy_calendar_tab_becomes_date_and_adds_events_tab() {
+        let mut design = DesignSettings::default();
+        design.island_tabs = vec!["Обзор".to_owned(), "Календарь".to_owned()];
+        normalize_widget_config(&mut design);
+        assert_eq!(design.island_tabs, vec!["Обзор".to_owned(), "Дата".to_owned(), "События".to_owned()]);
+    }
 
     #[test]
     fn widget_configuration_round_trips_visibility_and_individual_options() {
