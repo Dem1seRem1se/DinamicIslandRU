@@ -3563,6 +3563,30 @@ mod app_data_tests {
     }
 
     #[test]
+    fn upcoming_event_filter_compares_both_date_and_time() {
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()
+            .and_hms_opt(12, 0, 0).unwrap();
+        let event = |date: &str, time: &str| CalendarEvent {
+            date: date.to_owned(),
+            time: time.to_owned(),
+            title: "Тест".to_owned(),
+            details: String::new(),
+        };
+        assert!(!calendar_event_is_upcoming(&event("2026-12-10", "11:59"), now));
+        assert!(calendar_event_is_upcoming(&event("2026-12-10", "12:01"), now));
+        assert!(calendar_event_is_upcoming(&event("2026-12-11", "00:00"), now));
+        assert!(!calendar_event_is_upcoming(&event("не-дата", "12:01"), now));
+        assert!(!calendar_event_is_upcoming(&event("2026-12-10", "не-время"), now));
+    }
+
+    #[test]
+    fn network_rate_uses_human_readable_units() {
+        assert_eq!(format_network_rate(500), "500 Б/с");
+        assert_eq!(format_network_rate(2048), "2 КБ/с");
+        assert_eq!(format_network_rate(1_572_864), "1.5 МБ/с");
+    }
+
+    #[test]
     fn calendar_event_round_trips_through_json() {
         let event = CalendarEvent {
             date: "2026-12-08".to_owned(),
