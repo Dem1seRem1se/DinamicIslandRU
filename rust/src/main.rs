@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 mod widgets;
 mod system_monitor;
+mod gpu_monitor;
 mod weather;
 
 #[cfg(windows)]
@@ -2107,7 +2108,10 @@ impl DynamicIslandApp {
             let temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
             ui.label(format!("Процессор: {cpu}"));
             ui.label(format!("Оперативная память: {memory}"));
-            ui.label("GPU: недоступно через текущий универсальный источник данных");
+            let gpu = monitor.gpu_usage_percent
+                .map(|value| format!("{value:.0}%"))
+                .unwrap_or_else(|| "Нет данных".to_owned());
+            ui.label(format!("Видеокарта: {gpu}"));
             ui.label(format!("Максимум доступных датчиков: {temperature}"));
             ui.label(format!("Сетевые интерфейсы: {}", monitor.network_interfaces));
             ui.label(format!("Интернет-подключение: {}", match monitor.internet_connected {
@@ -2790,7 +2794,9 @@ impl DynamicIslandApp {
         let system_memory = if monitor.total_memory_bytes > 0 {
             format!("{:.1} / {:.1} ГБ", monitor.used_memory_bytes as f64 / 1_073_741_824.0, monitor.total_memory_bytes as f64 / 1_073_741_824.0)
         } else { "Недоступно".to_owned() };
-        let system_gpu = "Недоступно".to_owned();
+        let system_gpu = monitor.gpu_usage_percent
+            .map(|value| format!("{value:.0}%"))
+            .unwrap_or_else(|| "Нет данных".to_owned());
         let system_temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
         let network_status = match monitor.internet_connected {
             Some(true) => format!("Подключение обнаружено · интерфейсов: {}", monitor.network_interfaces),
