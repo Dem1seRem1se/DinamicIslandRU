@@ -93,13 +93,13 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
     let definition = widget_definition(id)?;
     Some(match definition.kind {
         WidgetKind::Tasks => WidgetContent::Tasks {
-            next_task: display_or(data.next_task, "Нет активных задач"),
+            next_task: display_or(data.next_task, if data.total_tasks > data.completed_tasks { "Название задачи не указано" } else { "Нет активных задач" }),
             completed: data.completed_tasks,
             total: data.total_tasks,
         },
         WidgetKind::Music => WidgetContent::Music {
             has_session: data.has_media_session,
-            title: display_or(data.media_title, "Нет воспроизведения"),
+            title: display_or(data.media_title, if data.has_media_session { "Название недоступно" } else { "Нет воспроизведения" }),
             artist: display_or(data.media_artist, "Исполнитель не указан"),
             source_app: display_or(data.media_source_app, "Источник неизвестен"),
             is_playing: data.media_is_playing,
@@ -109,7 +109,10 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
             running: data.focus_running,
         },
         WidgetKind::Events => WidgetContent::Events {
-            next_title: display_or(data.next_event_title, if data.upcoming_events == 0 { "Нет запланированных событий" } else { "Название не указано" }),
+            next_title: display_or(
+                data.next_event_title,
+                if data.upcoming_events == 0 { "Нет запланированных событий" } else { "Название не указано" },
+            ),
             next_date: display_or(data.next_event_date, "Дата не указана"),
             next_time: display_or(data.next_event_time, "Время не указано"),
             upcoming: data.upcoming_events,
