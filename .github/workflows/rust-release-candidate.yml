@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-release-candidate-\${{ github.ref }}
+  group: rust-release-candidate-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -71,7 +71,7 @@ jobs:
       - name: Upload release-candidate packages
         uses: actions/upload-artifact@v6
         with:
-          name: DynamicIslandRU-0.4.1-release-candidate-\${{ github.sha }}
+          name: DynamicIslandRU-0.4.1-release-candidate-${{ github.sha }}
           path: |
             dist/DynamicIslandRU-Portable-win-x64.zip
             dist/DynamicIslandRU-Setup-win-x64.exe
