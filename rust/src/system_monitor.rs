@@ -29,31 +29,39 @@ pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
         let mut networks = Networks::new_with_refreshed_list();
         let mut components = Components::new_with_refreshed_list();
 
-        // CPU usage is calculated from a difference between two samples.
+        // CPU and network rates are calculated from differences between samples.
         thread::sleep(Duration::from_secs(1));
+        let mut last_network_sample = std::time::Instant::now();
         loop {
             system.refresh_cpu_usage();
             system.refresh_memory();
-            networks.refresh(true);
-            components.refresh(true);
 
+            let network_sample_time = std::time::Instant::now();
+            networks.refresh(true);
+            let elapsed_seconds = network_sample_time
+                .duration_since(last_network_sample)
+                .as_secs_f64()
+                .max(0.1);
+            let download_bytes_per_sec = (networks
+                .iter()
+                .map(|(_, data)| data.received())
+                .sum::<u64>() as f64 / elapsed_seconds).round() as u64;
+            let upload_bytes_per_sec = (networks
+                .iter()
+                .map(|(_, data)| data.transmitted())
+                .sum::<u64>() as f64 / elapsed_seconds).round() as u64;
+            last_network_sample = network_sample_time;
+
+            components.refresh(true);
             let max_sensor_temperature_c = components
                 .iter()
                 .filter_map(|component| component.temperature())
                 .filter(|value| value.is_finite())
                 .reduce(f32::max);
 
-            let download_bytes_per_sec = networks
-                .iter()
-                .map(|(_, data)| data.received())
-                .sum::<u64>() / 2;
-            let upload_bytes_per_sec = networks
-                .iter()
-                .map(|(_, data)| data.transmitted())
-                .sum::<u64>() / 2;
-
+            let cpu_usage = system.global_cpu_usage();
             let snapshot = SystemSnapshot {
-                cpu_usage_percent: Some(system.global_cpu_usage().clamp(0.0, 100.0)),
+                cpu_usage_percent: cpu_usage.is_finite().then_some(cpu_usage.clamp(0.0, 100.0)),
                 used_memory_bytes: system.used_memory(),
                 total_memory_bytes: system.total_memory(),
                 max_sensor_temperature_c,
