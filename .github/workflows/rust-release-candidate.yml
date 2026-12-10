@@ -55,10 +55,21 @@ jobs:
       - name: Build Windows installer
         shell: pwsh
         run: |
-          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          $isccCandidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $found = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($found) { $iscc = $found.Source }
+          }
+          if (-not $iscc) { throw "Inno Setup compiler (ISCC.exe) was not found." }
           & $iscc "/DAppVersion=0.4.1" rust/installer/DynamicIslandRU.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item rust/installer/output/DynamicIslandRU-Setup-win-x64.exe dist/DynamicIslandRU-Setup-win-x64.exe
+          $installer = "rust/installer/output/DynamicIslandRU-Setup-win-x64.exe"
+          if (-not (Test-Path -LiteralPath $installer)) { throw "Installer output was not created: $installer" }
+          Copy-Item $installer dist/DynamicIslandRU-Setup-win-x64.exe
 
       - name: Generate SHA-256 checksums
         shell: pwsh
