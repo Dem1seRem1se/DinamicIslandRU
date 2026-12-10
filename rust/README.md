@@ -2,7 +2,7 @@
 
 ## Island modes and built-in tabs
 
-The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×296; the expanded compact mode is 460×224. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. All dashboard modes share configurable tabs: Overview, Notes, Calendar, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
+The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×296; the expanded compact mode is 460×224. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. All dashboard modes share configurable tabs: Overview, Notes, Date, Events, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
 
 # Dynamic Island RU — Rust / Native Direct2D Island
 
@@ -68,15 +68,24 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Import from the Python app will be an explicit, one-way migration step.
 
-## Widget system — 0.4.0
+## Built-in widget system — 0.4.0
 
-The 0.4.0 milestone is focused on the built-in widget system, not third-party extensions. Widget definitions live in a single registry with stable IDs, Russian display labels, descriptions, accent colors and layout weights. Existing settings that stored localized widget names are migrated to stable IDs.
+The 0.4.0 milestone introduced the built-in widget registry, stable IDs, migration of localized legacy IDs, ordering, compact/full visibility and per-widget title/detail settings. Third-party plugins are excluded.
 
-The widget editor supports adding/removing built-in cards, changing their order, independent visibility in compact and full island modes, and per-widget visibility options for the title and secondary details. The widget configuration has its own schema version and is normalized on load/save; unknown IDs, duplicates and conflicting visibility entries are discarded safely. Existing task, music and focus widgets remain the initial built-in catalogue.
+## Additional built-in widgets — 0.4.1 (in development)
+
+The 0.4.1 work is isolated on branch `dev/0.4.1`; the app/package version remains `0.4.0` until the milestone is complete.
+
+- The former calendar meaning is split into **Date and time** and **Planned events**. Existing calendar widget IDs migrate to the date/time card; legacy settings are upgraded to schema 4 and add both calendar cards to existing configurations.
+- The date card uses local system date, weekday and time. The events card reads the local event store, sorts by date/time and excludes events whose time has already passed.
+- Added CPU and RAM sampling, available temperature sensors, network throughput and a Windows internet-connection indicator. GPU metrics and unavailable temperature sensors are explicitly labelled unavailable rather than fabricated.
+- Added a weather card backed by Open-Meteo. The user selects a city in Settings; geocoding and current weather requests run in a background thread and refresh every 30 minutes.
+- The widget catalogue contains Tasks, Music, Focus, Date and time, Planned events, System, Network and Weather. The first five remain the default set; optional system/network/weather cards can be added in the island builder.
+- Added tests for widget migration, typed content, upcoming-event time filtering, network-rate formatting and weather-code descriptions.
 
 ## Next milestones
 
-- **0.4.1:** additional built-in widgets for weather, CPU/GPU/RAM/temperature, calendar and network status.
+- **0.4.1:** in development — date/time and planned-events cards, system monitoring, network status and weather.
 - **0.5.0:** expanded music center and active media-session selection.
 - **0.6.0:** Windows notification center and Do Not Disturb.
 - **0.7.0:** advanced themes, profiles, design customization and import/export.
@@ -88,7 +97,7 @@ Third-party plugins are excluded. Android development remains postponed while Wi
 
 ## Verification
 
-The 0.4.0 candidate commit `d8a12f4d4afa7912e410f9a861a58f40044d3d28` passed Windows CI run #210: `cargo check`, all 25 tests, release build and both executable artifact uploads succeeded. No new dependencies were added. Automated verification does not replace manual testing of the island UI, settings migration, ordering and per-mode visibility on a real Windows desktop.
+The 0.4.0 candidate commit `d8a12f4d4afa7912e410f9a861a58f40044d3d28` passed Windows CI run #210: `cargo check`, all 25 tests, release build and both executable artifact uploads succeeded. The final 0.4.0 candidate run #211 also passed. The 0.4.1 branch has not been built or tested by GitHub Actions because Actions were explicitly left untouched. Static source review is not a substitute for `cargo check`, `cargo test` and Windows runtime validation. The 0.4.1 branch adds `sysinfo 0.38.4` with only the component, network and system features; the weather service reuses the existing `reqwest` dependency.
 
 ## Design editor
 
