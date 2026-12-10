@@ -181,7 +181,15 @@ pub fn normalize_config(
     full_hidden: &mut Vec<String>,
     options: &mut BTreeMap<String, WidgetSettings>,
 ) {
+    let previous_schema_version = *schema_version;
     normalize_ids(active);
+    if previous_schema_version < WIDGET_CONFIG_SCHEMA_VERSION {
+        for required_id in ["date_time", "events"] {
+            if !active.iter().any(|id| id == required_id) {
+                active.push(required_id.to_owned());
+            }
+        }
+    }
     normalize_ids(globally_hidden);
     normalize_ids(compact_hidden);
     normalize_ids(full_hidden);
@@ -247,7 +255,7 @@ mod tests {
         let mut options = BTreeMap::new();
         normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
         assert_eq!(version, WIDGET_CONFIG_SCHEMA_VERSION);
-        assert_eq!(active, vec!["tasks".to_owned(), "music".to_owned(), "focus".to_owned()]);
+        assert_eq!(active, vec!["tasks".to_owned(), "music".to_owned(), "focus".to_owned(), "date_time".to_owned(), "events".to_owned()]);
         assert_eq!(options.len(), BUILTIN_WIDGETS.len());
     }
     #[test]
