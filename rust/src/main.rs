@@ -732,7 +732,7 @@ impl Default for DesignSettings {
             radius: 0.34,
             font_family: "Стандартный".to_owned(),
             font_size: 15.0,
-            island_tabs: vec!["Обзор".to_owned(), "Заметки".to_owned(), "Календарь".to_owned()],
+            island_tabs: vec!["Обзор".to_owned(), "Заметки".to_owned(), "Дата".to_owned(), "События".to_owned()],
             island_widgets: default_island_widgets(),
             widget_schema_version: widgets::current_schema_version(),
             hidden_island_widgets: Vec::new(),
@@ -797,6 +797,11 @@ fn short_date_ru(date: chrono::NaiveDate) -> String {
 
 fn russian_short_date() -> String {
     short_date_ru(Local::now().date_naive())
+}
+
+fn russian_weekday(date: chrono::NaiveDate) -> &'static str {
+    const DAYS: [&str; 7] = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
+    DAYS[date.weekday().num_days_from_monday() as usize]
 }
 
 /// Relative width of an island card: music needs the most room for the title and controls.
@@ -2572,8 +2577,21 @@ impl DynamicIslandApp {
         let accent = self.design.accent;
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let warm = [255, 156, 92];
-        let clock = Local::now().format("%H:%M").to_string();
+        let now = Local::now();
+        let clock = now.format("%H:%M").to_string();
         let date = russian_short_date();
+        let current_date = now.format("%d.%m.%Y").to_string();
+        let current_weekday = russian_weekday(now.date_naive());
+        let today = now.format("%Y-%m-%d").to_string();
+        let mut upcoming_events: Vec<&CalendarEvent> = self.data.calendar_events.iter()
+            .filter(|event| event.date >= today)
+            .collect();
+        upcoming_events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
+        let next_event = upcoming_events.first().copied();
+        let next_event_title = next_event.map(|event| event.title.as_str()).unwrap_or("Нет событий");
+        let next_event_date = next_event.map(|event| event.date.as_str()).unwrap_or("—");
+        let next_event_time = next_event.map(|event| event.time.as_str()).unwrap_or("—");
+        let upcoming_event_count = upcoming_events.len();
         let next_task = self.data.tasks.iter().find(|task| !task.completed);
         let completed = self.data.tasks.iter().filter(|task| task.completed).count();
         let remaining = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
@@ -2589,6 +2607,13 @@ impl DynamicIslandApp {
             media_is_playing: media.is_playing,
             focus_remaining: &remaining,
             focus_running: self.focus_running,
+            current_date: &current_date,
+            current_weekday,
+            current_time: &clock,
+            next_event_title,
+            next_event_date,
+            next_event_time,
+            upcoming_events: upcoming_event_count,
         };
         let selected_tab = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
 
@@ -2676,6 +2701,25 @@ impl DynamicIslandApp {
                             Self::native_add_text(&mut snapshot, if running { "Ⅱ" } else { "▶" },
                                 x + width - 30.0, 55.0, 22.0, 22.0, 14.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + width - 36.0, 50.0, 34.0, 30.0, Action::FocusToggle);
+                        }
+                        Some(widgets::WidgetContent::DateTime { date, time, .. }) => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ДАТА", x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, date, x + 9.0, 53.0, width - 16.0, 17.0, 10.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, time, x + 9.0, 69.0, width - 16.0, 13.0, 9.0, muted, false, true);
+                            }
+                        }
+                        Some(widgets::WidgetContent::Events { next_title, next_time, upcoming, .. }) => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "СОБЫТИЯ", x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, next_title, x + 9.0, 53.0, width - 16.0, 17.0, 9.5, main, true, false);
+                                Self::native_add_text(&mut snapshot, if upcoming > 0 { next_time } else { "Нет планов" },
+                                    x + 9.0, 69.0, width - 16.0, 13.0, 8.5, muted, false, false);
+                            }
                         }
                         None => {}
                     }
@@ -2785,6 +2829,25 @@ impl DynamicIslandApp {
                             Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 135.0, 64.0, 20.0, 10.0, muted, false, false);
                             Self::native_add_hit(&mut snapshot, x + 86.0, 129.0, 72.0, 30.0, Action::FocusReset);
                         }
+                        Some(widgets::WidgetContent::DateTime { date, weekday, time }) => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ДАТА И ВРЕМЯ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, date, x + 14.0, 79.0, width - 28.0, 24.0, 17.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("{weekday} · {time}"), x + 14.0, 119.0, width - 28.0, 18.0, 10.5, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::Events { next_title, next_date, next_time, upcoming }) => {
+                            if widget_options.show_title {
+                                Self::native_add_text(&mut snapshot, "ПЛАНИРУЕМЫЕ СОБЫТИЯ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false);
+                            }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, next_title, x + 14.0, 80.0, width - 28.0, 24.0, 13.0, main, true, false);
+                                let detail = if upcoming > 0 { format!("{next_date} · {next_time}") } else { "Нет запланированных событий".to_owned() };
+                                Self::native_add_text(&mut snapshot, detail, x + 14.0, 119.0, width - 28.0, 18.0, 10.5, muted, false, false);
+                            }
+                        }
                         None => {}
                     }
                     x += width + gap;
@@ -2837,8 +2900,15 @@ impl DynamicIslandApp {
                     else { self.data.notes.chars().take(180).collect::<String>() };
                 add(preview, top + 28.0, 11.0, *muted, false);
             }
-            "Календарь" => {
-                add("Ближайшие события".to_owned(), top, 13.0, *main, true);
+            "Дата" | "Календарь" => {
+                let now = Local::now();
+                add("Сегодня".to_owned(), top, 13.0, *main, true);
+                add(now.format("%d.%m.%Y").to_string(), top + 28.0, 20.0, *main, true);
+                add(format!("{} · {}", russian_weekday(now.date_naive()), now.format("%H:%M")),
+                    top + 58.0, 11.0, *muted, false);
+            }
+            "События" => {
+                add("Планируемые события".to_owned(), top, 13.0, *main, true);
                 let today = Local::now().format("%Y-%m-%d").to_string();
                 let mut events: Vec<&CalendarEvent> = self.data.calendar_events.iter().filter(|event| event.date >= today).collect();
                 events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
@@ -2962,7 +3032,7 @@ impl DynamicIslandApp {
                         if let Ok(mut selected) = self.island_tab_state.lock() { *selected = tab; }
                     }
                     Action::AddTab => {
-                        const AVAILABLE: [&str; 6] = ["Обзор", "Заметки", "Календарь", "Фокус", "Музыка", "Задачи"];
+                        const AVAILABLE: [&str; 7] = ["Обзор", "Заметки", "Дата", "События", "Фокус", "Музыка", "Задачи"];
                         let mut changed = false;
                         if let Ok(mut tabs) = self.island_tabs.lock() {
                             if let Some(next) = AVAILABLE.iter().find(|candidate| !tabs.iter().any(|tab| tab.as_str() == **candidate)) {

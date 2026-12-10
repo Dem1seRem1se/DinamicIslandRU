@@ -13,18 +13,22 @@ pub struct BuiltinWidget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WidgetKind { Tasks, Music, Focus }
+pub enum WidgetKind { Tasks, Music, Focus, DateTime, Events }
 
-pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 2;
+pub const WIDGET_CONFIG_SCHEMA_VERSION: u32 = 3;
 pub fn current_schema_version() -> u32 { WIDGET_CONFIG_SCHEMA_VERSION }
 
-pub const BUILTIN_WIDGETS: [BuiltinWidget; 3] = [
+pub const BUILTIN_WIDGETS: [BuiltinWidget; 5] = [
     BuiltinWidget { id: "tasks", kind: WidgetKind::Tasks, title: "Задачи", description: "Следующая задача и прогресс выполнения",
         preview_value: "Следующая задача", accent: [255, 156, 92], width_weight: 1.0 },
     BuiltinWidget { id: "music", kind: WidgetKind::Music, title: "Музыка", description: "Активный трек и управление воспроизведением",
         preview_value: "Сейчас играет", accent: [98, 176, 255], width_weight: 1.5 },
     BuiltinWidget { id: "focus", kind: WidgetKind::Focus, title: "Фокус", description: "Таймер концентрации и управление сессией",
         preview_value: "25:00", accent: [170, 140, 255], width_weight: 1.2 },
+    BuiltinWidget { id: "date_time", kind: WidgetKind::DateTime, title: "Дата и время", description: "Текущая системная дата, день недели и время",
+        preview_value: "10 декабря · 12:45", accent: [105, 190, 255], width_weight: 1.0 },
+    BuiltinWidget { id: "events", kind: WidgetKind::Events, title: "Планируемые события", description: "Ближайшее событие и список предстоящих записей календаря",
+        preview_value: "Следующее событие", accent: [104, 205, 164], width_weight: 1.4 },
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -36,7 +40,6 @@ pub struct WidgetSettings {
 impl Default for WidgetSettings {
     fn default() -> Self { Self { show_title: true, show_details: true } }
 }
-
 
 /// Immutable input snapshot for building widget-specific content, independent from UI rendering.
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +54,13 @@ pub struct WidgetDataSnapshot<'a> {
     pub media_is_playing: bool,
     pub focus_remaining: &'a str,
     pub focus_running: bool,
+    pub current_date: &'a str,
+    pub current_weekday: &'a str,
+    pub current_time: &'a str,
+    pub next_event_title: &'a str,
+    pub next_event_date: &'a str,
+    pub next_event_time: &'a str,
+    pub upcoming_events: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +68,8 @@ pub enum WidgetContent<'a> {
     Tasks { next_task: &'a str, completed: usize, total: usize },
     Music { has_session: bool, title: &'a str, artist: &'a str, source_app: &'a str, is_playing: bool },
     Focus { remaining: &'a str, running: bool },
+    DateTime { date: &'a str, weekday: &'a str, time: &'a str },
+    Events { next_title: &'a str, next_date: &'a str, next_time: &'a str, upcoming: usize },
 }
 
 pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<WidgetContent<'a>> {
@@ -79,6 +91,17 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
             remaining: data.focus_remaining,
             running: data.focus_running,
         },
+        WidgetKind::DateTime => WidgetContent::DateTime {
+            date: data.current_date,
+            weekday: data.current_weekday,
+            time: data.current_time,
+        },
+        WidgetKind::Events => WidgetContent::Events {
+            next_title: data.next_event_title,
+            next_date: data.next_event_date,
+            next_time: data.next_event_time,
+            upcoming: data.upcoming_events,
+        },
     })
 }
 
@@ -96,6 +119,8 @@ fn canonical_widget_id(value: &str) -> Option<&'static str> {
         "tasks" | "Задачи" => Some("tasks"),
         "music" | "Музыка" => Some("music"),
         "focus" | "Фокус" => Some("focus"),
+        "date_time" | "Дата и время" | "Календарь" => Some("date_time"),
+        "events" | "События" | "Планируемые события" => Some("events"),
         _ => None,
     }
 }
@@ -139,6 +164,27 @@ pub fn visible_widget_ids(active: &[String], globally_hidden: &[String], mode_hi
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn sample_data<'a>() -> WidgetDataSnapshot<'a> {
+        WidgetDataSnapshot {
+            next_task: "Проверить сборку",
+            completed_tasks: 2,
+            total_tasks: 5,
+            has_media_session: true,
+            media_title: "Тестовый трек",
+            media_artist: "Исполнитель",
+            media_source_app: "Yandex Music",
+            media_is_playing: true,
+            focus_remaining: "12:30",
+            focus_running: true,
+            current_date: "10 декабря",
+            current_weekday: "Четверг",
+            current_time: "12:45",
+            next_event_title: "Проверка версии",
+            next_event_date: "11 декабря",
+            next_event_time: "09:00",
+            upcoming_events: 2,
+        }
+    }
     #[test]
     fn registry_has_unique_stable_ids_and_complete_metadata() {
         let mut ids = std::collections::BTreeSet::new();
@@ -151,6 +197,8 @@ mod tests {
         assert_eq!(widget_definition("tasks").unwrap().kind, WidgetKind::Tasks);
         assert_eq!(widget_definition("music").unwrap().kind, WidgetKind::Music);
         assert_eq!(widget_definition("focus").unwrap().kind, WidgetKind::Focus);
+        assert_eq!(widget_definition("date_time").unwrap().kind, WidgetKind::DateTime);
+        assert_eq!(widget_definition("events").unwrap().kind, WidgetKind::Events);
     }
     #[test]
     fn legacy_russian_names_migrate_to_stable_ids_and_current_schema() {
@@ -166,6 +214,18 @@ mod tests {
         assert_eq!(options.len(), BUILTIN_WIDGETS.len());
     }
     #[test]
+    fn calendar_legacy_identifier_migrates_to_date_widget_and_events_stay_separate() {
+        let mut version = 2;
+        let mut active = vec!["Календарь".to_owned(), "События".to_owned()];
+        let mut hidden = Vec::new();
+        let mut compact_hidden = Vec::new();
+        let mut full_hidden = Vec::new();
+        let mut options = BTreeMap::new();
+        normalize_config(&mut version, &mut active, &mut hidden, &mut compact_hidden, &mut full_hidden, &mut options);
+        assert_eq!(version, 3);
+        assert_eq!(active, vec!["date_time".to_owned(), "events".to_owned()]);
+    }
+    #[test]
     fn visible_widgets_keep_order_and_apply_global_and_mode_visibility() {
         let active = vec!["music".to_owned(), "tasks".to_owned(), "focus".to_owned()];
         let global = vec!["focus".to_owned()];
@@ -175,18 +235,7 @@ mod tests {
     }
     #[test]
     fn widget_content_is_built_from_typed_registry_and_snapshot() {
-        let data = WidgetDataSnapshot {
-            next_task: "Проверить сборку",
-            completed_tasks: 2,
-            total_tasks: 5,
-            has_media_session: true,
-            media_title: "Тестовый трек",
-            media_artist: "Исполнитель",
-            media_source_app: "Yandex Music",
-            media_is_playing: true,
-            focus_remaining: "12:30",
-            focus_running: true,
-        };
+        let data = sample_data();
         assert_eq!(widget_content("tasks", &data), Some(WidgetContent::Tasks {
             next_task: "Проверить сборку", completed: 2, total: 5,
         }));
@@ -197,9 +246,14 @@ mod tests {
         assert_eq!(widget_content("focus", &data), Some(WidgetContent::Focus {
             remaining: "12:30", running: true,
         }));
+        assert_eq!(widget_content("date_time", &data), Some(WidgetContent::DateTime {
+            date: "10 декабря", weekday: "Четверг", time: "12:45",
+        }));
+        assert_eq!(widget_content("events", &data), Some(WidgetContent::Events {
+            next_title: "Проверка версии", next_date: "11 декабря", next_time: "09:00", upcoming: 2,
+        }));
         assert_eq!(widget_content("unknown", &data), None);
     }
-
     #[test]
     fn widget_options_round_trip_and_default_to_visible_content() {
         let options = WidgetSettings::default();
