@@ -2830,11 +2830,9 @@ impl DynamicIslandApp {
                                 art.x = x + 10.0; art.y = 46.0; art.size = 26.0;
                                 snapshot.artwork = Some(art);
                             }
-                            if widget_options.show_title {
-                                Self::native_add_text(&mut snapshot,
-                                    if has_session && !title.is_empty() { title } else { "Музыка не играет" },
-                                    x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
-                            }
+                            Self::native_add_text(&mut snapshot,
+                                if has_session && !title.is_empty() { title } else { "Музыка не играет" },
+                                x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot,
                                     if has_session && !artist.is_empty() { artist } else { "Ожидание" },
@@ -2975,11 +2973,9 @@ impl DynamicIslandApp {
                                 art.x = x + 14.0; art.y = 76.0; art.size = 38.0;
                                 snapshot.artwork = Some(art);
                             }
-                            if widget_options.show_title {
-                                Self::native_add_text(&mut snapshot,
-                                    if has_session && !title.is_empty() { title } else { "Нет воспроизведения" },
-                                    x + 60.0, 76.0, width - 74.0, 28.0, 12.0, main, true, false);
-                            }
+                            Self::native_add_text(&mut snapshot,
+                                if has_session && !title.is_empty() { title } else { "Нет воспроизведения" },
+                                x + 60.0, 76.0, width - 74.0, 28.0, 12.0, main, true, false);
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot,
                                     if has_session && !artist.is_empty() { artist }
