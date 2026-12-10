@@ -2319,6 +2319,11 @@ impl DynamicIslandApp {
 
         let current_design = serde_json::to_vec(&self.design).ok();
         if current_design != original_design {
+            #[cfg(windows)]
+            {
+                self.compact_widget_page = 0;
+                self.full_widget_page = 0;
+            }
             self.settings_status = match save_design(&self.design) {
                 Ok(()) => "Изменения конструктора автоматически сохранены".to_owned(),
                 Err(error) => format!("Не удалось сохранить настройки: {error}"),
@@ -2798,7 +2803,7 @@ impl DynamicIslandApp {
                     Self::native_add_hit(&mut snapshot, 204.0, 2.0, 24.0, 30.0, Action::WidgetPage(Mode::Compact, -1));
                     Self::native_add_text(&mut snapshot, "›", 234.0, 5.0, 20.0, 28.0, 17.0, main, true, false);
                     Self::native_add_hit(&mut snapshot, 230.0, 2.0, 24.0, 30.0, Action::WidgetPage(Mode::Compact, 1));
-                    Self::native_add_text(&mut snapshot, format!("{}/{}", page + 1, page_count), 257.0, 8.0, 30.0, 20.0, 9.0, muted, false, true);
+                    Self::native_add_text(&mut snapshot, format!("{}/{}", page + 1, page_count), 257.0, 8.0, 26.0, 20.0, 9.0, muted, false, true);
                 }
                 let visible_page = &widgets[page_start..page_end];
                 let gap = island_card_gap(self.design.card_spacing);
