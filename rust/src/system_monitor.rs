@@ -1,0 +1,86 @@
+//! Lightweight background sampling for CPU, memory, temperature sensors and network throughput.
+//! The UI reads immutable snapshots; system polling never blocks the rendering thread.
+
+use std::{
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+use sysinfo::{Components, Networks, System};
+
+#[derive(Clone, Debug, Default)]
+pub struct SystemSnapshot {
+    pub cpu_usage_percent: Option<f32>,
+    pub used_memory_bytes: u64,
+    pub total_memory_bytes: u64,
+    pub max_sensor_temperature_c: Option<f32>,
+    pub network_interfaces: usize,
+    pub download_bytes_per_sec: u64,
+    pub upload_bytes_per_sec: u64,
+}
+
+pub fn start_system_monitor() -> Arc<Mutex<SystemSnapshot>> {
+    let shared = Arc::new(Mutex::new(SystemSnapshot::default()));
+    let output = Arc::clone(&shared);
+
+    thread::spawn(move || {
+        let mut system = System::new();
+        let mut networks = Networks::new_with_refreshed_list();
+        let mut components = Components::new_with_refreshed_list();
+
+        // CPU usage is calculated from a difference between two samples.
+        thread::sleep(Duration::from_secs(1));
+        loop {
+            system.refresh_cpu_usage();
+            system.refresh_memory();
+            networks.refresh(true);
+            components.refresh(true);
+
+            let max_sensor_temperature_c = components
+                .iter()
+                .filter_map(|component| component.temperature())
+                .filter(|value| value.is_finite())
+                .reduce(f32::max);
+
+            let download_bytes_per_sec = networks
+                .iter()
+                .map(|(_, data)| data.received())
+                .sum::<u64>() / 2;
+            let upload_bytes_per_sec = networks
+                .iter()
+                .map(|(_, data)| data.transmitted())
+                .sum::<u64>() / 2;
+
+            let snapshot = SystemSnapshot {
+                cpu_usage_percent: Some(system.global_cpu_usage().clamp(0.0, 100.0)),
+                used_memory_bytes: system.used_memory(),
+                total_memory_bytes: system.total_memory(),
+                max_sensor_temperature_c,
+                network_interfaces: networks.len(),
+                download_bytes_per_sec,
+                upload_bytes_per_sec,
+            };
+
+            if let Ok(mut current) = output.lock() {
+                *current = snapshot;
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+    });
+
+    shared
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_snapshot_does_not_invent_sensor_values() {
+        let snapshot = SystemSnapshot::default();
+        assert_eq!(snapshot.cpu_usage_percent, None);
+        assert_eq!(snapshot.max_sensor_temperature_c, None);
+        assert_eq!(snapshot.network_interfaces, 0);
+        assert_eq!(snapshot.total_memory_bytes, 0);
+    }
+}

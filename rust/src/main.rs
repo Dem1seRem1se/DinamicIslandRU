@@ -12,6 +12,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 mod widgets;
+mod system_monitor;
 
 #[cfg(windows)]
 mod native_renderer;
@@ -810,6 +811,16 @@ fn russian_weekday(date: chrono::NaiveDate) -> &'static str {
     DAYS[date.weekday().num_days_from_monday() as usize]
 }
 
+fn format_network_rate(bytes_per_second: u64) -> String {
+    if bytes_per_second >= 1_048_576 {
+        format!("{:.1} МБ/с", bytes_per_second as f64 / 1_048_576.0)
+    } else if bytes_per_second >= 1_024 {
+        format!("{:.0} КБ/с", bytes_per_second as f64 / 1_024.0)
+    } else {
+        format!("{bytes_per_second} Б/с")
+    }
+}
+
 /// Relative width of an island card: music needs the most room for the title and controls.
 fn island_card_weight(name: &str) -> f32 {
     widgets::widget_definition(name).map(|definition| definition.width_weight).unwrap_or(1.0)
@@ -1281,6 +1292,7 @@ struct DynamicIslandApp {
     calendar_title: String,
     calendar_details: String,
     system_status: String,
+    system_snapshot: Arc<Mutex<system_monitor::SystemSnapshot>>,
     app_started_at: Instant,
     graphics_backend: String,
     data_status: String,
@@ -1321,6 +1333,7 @@ impl DynamicIslandApp {
         let update_assets = Arc::new(Mutex::new(None));
         check_github_release(Arc::clone(&update_status), Arc::clone(&update_assets));
         let data = load_app_data();
+        let system_snapshot = system_monitor::start_system_monitor();
         let focus_total_secs = data.focus_duration_minutes.clamp(1, 180) as f64 * 60.0;
         let (media_snapshot, media_commands) = start_media_service();
         let (tray_icon, tray_action_rx) = create_system_tray(&cc.egui_ctx);
@@ -1366,6 +1379,7 @@ impl DynamicIslandApp {
             calendar_title: String::new(),
             calendar_details: String::new(),
             system_status: String::new(),
+            system_snapshot,
             app_started_at: Instant::now(),
             graphics_backend: cc.wgpu_render_state.as_ref()
                 .map(|state| { let info = state.adapter.get_info(); format!("{:?} · {}", info.backend, info.name) })
@@ -1968,6 +1982,24 @@ impl DynamicIslandApp {
         });
         ui.add_space(10.0);
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
+        let monitor = self.system_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        glass_panel(ui, accent, 14, |ui| {
+            ui.heading("Мониторинг оборудования");
+            ui.add_space(6.0);
+            let cpu = monitor.cpu_usage_percent.map(|value| format!("{value:.0}%")).unwrap_or_else(|| "Недоступно".to_owned());
+            let memory = if monitor.total_memory_bytes > 0 {
+                format!("{:.1} / {:.1} ГБ", monitor.used_memory_bytes as f64 / 1_073_741_824.0, monitor.total_memory_bytes as f64 / 1_073_741_824.0)
+            } else { "Недоступно".to_owned() };
+            let temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
+            ui.label(format!("Процессор: {cpu}"));
+            ui.label(format!("Оперативная память: {memory}"));
+            ui.label("GPU: недоступно через текущий универсальный источник данных");
+            ui.label(format!("Максимум доступных датчиков: {temperature}"));
+            ui.label(format!("Сетевые интерфейсы: {}", monitor.network_interfaces));
+            ui.label(format!("Входящий трафик: {}", format_network_rate(monitor.download_bytes_per_sec)));
+            ui.label(format!("Исходящий трафик: {}", format_network_rate(monitor.upload_bytes_per_sec)));
+        });
+        ui.add_space(10.0);
         glass_panel(ui, accent, 14, |ui| {
             ui.heading("Состояние компонентов");
             ui.add_space(6.0);
@@ -2598,6 +2630,19 @@ impl DynamicIslandApp {
         let next_event_date = next_event.map(|event| event.date.as_str()).unwrap_or("—");
         let next_event_time = next_event.map(|event| event.time.as_str()).unwrap_or("—");
         let upcoming_event_count = upcoming_events.len();
+        let monitor = self.system_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        let system_cpu = monitor.cpu_usage_percent.map(|value| format!("{value:.0}%")).unwrap_or_else(|| "Недоступно".to_owned());
+        let system_memory = if monitor.total_memory_bytes > 0 {
+            format!("{:.1} / {:.1} ГБ", monitor.used_memory_bytes as f64 / 1_073_741_824.0, monitor.total_memory_bytes as f64 / 1_073_741_824.0)
+        } else { "Недоступно".to_owned() };
+        let system_gpu = "Недоступно".to_owned();
+        let system_temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
+        let network_status = if monitor.network_interfaces > 0 { format!("Интерфейсы: {}", monitor.network_interfaces) } else { "Интерфейсы не обнаружены".to_owned() };
+        let network_download = format_network_rate(monitor.download_bytes_per_sec);
+        let network_upload = format_network_rate(monitor.upload_bytes_per_sec);
+        let weather_city = "Город не выбран".to_owned();
+        let weather_condition = "Настройте погоду".to_owned();
+        let weather_temperature = "—".to_owned();
         let next_task = self.data.tasks.iter().find(|task| !task.completed);
         let completed = self.data.tasks.iter().filter(|task| task.completed).count();
         let remaining = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
@@ -2620,6 +2665,16 @@ impl DynamicIslandApp {
             next_event_date,
             next_event_time,
             upcoming_events: upcoming_event_count,
+            system_cpu: &system_cpu,
+            system_memory: &system_memory,
+            system_gpu: &system_gpu,
+            system_temperature: &system_temperature,
+            network_status: &network_status,
+            network_download: &network_download,
+            network_upload: &network_upload,
+            weather_city: &weather_city,
+            weather_condition: &weather_condition,
+            weather_temperature: &weather_temperature,
         };
         let selected_tab = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
 
@@ -2725,6 +2780,27 @@ impl DynamicIslandApp {
                                 Self::native_add_text(&mut snapshot, next_title, x + 9.0, 53.0, width - 16.0, 17.0, 9.5, main, true, false);
                                 Self::native_add_text(&mut snapshot, if upcoming > 0 { next_time } else { "Нет планов" },
                                     x + 9.0, 69.0, width - 16.0, 13.0, 8.5, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::System { cpu, memory, .. }) => {
+                            if widget_options.show_title { Self::native_add_text(&mut snapshot, "СИСТЕМА", x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false); }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, format!("CPU {cpu}"), x + 9.0, 53.0, width - 16.0, 16.0, 9.5, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("RAM {memory}"), x + 9.0, 69.0, width - 16.0, 13.0, 8.0, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::Network { download, upload, .. }) => {
+                            if widget_options.show_title { Self::native_add_text(&mut snapshot, "СЕТЬ", x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false); }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, format!("↓ {download}"), x + 9.0, 53.0, width - 16.0, 16.0, 9.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("↑ {upload}"), x + 9.0, 69.0, width - 16.0, 13.0, 8.0, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::Weather { city, condition, temperature }) => {
+                            if widget_options.show_title { Self::native_add_text(&mut snapshot, city, x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false); }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, temperature, x + 9.0, 53.0, width - 16.0, 17.0, 12.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, condition, x + 9.0, 69.0, width - 16.0, 13.0, 8.0, muted, false, false);
                             }
                         }
                         None => {}
@@ -2852,6 +2928,27 @@ impl DynamicIslandApp {
                                 Self::native_add_text(&mut snapshot, next_title, x + 14.0, 80.0, width - 28.0, 24.0, 13.0, main, true, false);
                                 let detail = if upcoming > 0 { format!("{next_date} · {next_time}") } else { "Нет запланированных событий".to_owned() };
                                 Self::native_add_text(&mut snapshot, detail, x + 14.0, 119.0, width - 28.0, 18.0, 10.5, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::System { cpu, memory, gpu, temperature }) => {
+                            if widget_options.show_title { Self::native_add_text(&mut snapshot, "СИСТЕМА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, format!("CPU {cpu} · RAM {memory}"), x + 14.0, 80.0, width - 28.0, 22.0, 12.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("GPU {gpu} · датчик {temperature}"), x + 14.0, 119.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::Network { status, download, upload }) => {
+                            if widget_options.show_title { Self::native_add_text(&mut snapshot, "СЕТЬ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, status, x + 14.0, 80.0, width - 28.0, 22.0, 12.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("↓ {download} · ↑ {upload}"), x + 14.0, 119.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                            }
+                        }
+                        Some(widgets::WidgetContent::Weather { city, condition, temperature }) => {
+                            if widget_options.show_title { Self::native_add_text(&mut snapshot, city, x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
+                            if widget_options.show_details {
+                                Self::native_add_text(&mut snapshot, temperature, x + 14.0, 80.0, width - 28.0, 28.0, 20.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, condition, x + 14.0, 119.0, width - 28.0, 18.0, 10.0, muted, false, false);
                             }
                         }
                         None => {}
