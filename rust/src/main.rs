@@ -864,19 +864,79 @@ fn app_data_path() -> PathBuf {
     root.join("DynamicIslandRU-Rust").join("data.json")
 }
 
-fn load_app_data() -> AppData {
-    std::fs::read(app_data_path()).ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+fn read_app_data_file(path: &std::path::Path) -> Option<AppData> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice::<AppData>(&bytes).ok()
+}
+
+fn load_app_data_from(path: &std::path::Path) -> AppData {
+    let backup_path = path.with_extension("json.bak");
+    read_app_data_file(path)
+        .or_else(|| read_app_data_file(&backup_path))
         .unwrap_or_default()
 }
 
-fn save_app_data(data: &AppData) -> Result<(), String> {
-    let path = app_data_path();
+fn load_app_data() -> AppData {
+    load_app_data_from(&app_data_path())
+}
+
+fn save_app_data_to(path: &std::path::Path, data: &AppData) -> Result<(), String> {
     std::fs::create_dir_all(path.parent().ok_or("Нет каталога пользовательских данных")?)
-        .map_err(|error| error.to_string())?;
-    // std::fs::rename does not replace an existing destination on Windows.
-    let bytes = serde_json::to_vec_pretty(data).map_err(|error| error.to_string())?;
-    std::fs::write(path, bytes).map_err(|error| error.to_string())
+        .map_err(|error| format!("Не удалось создать каталог пользовательских данных: {error}"))?;
+    let bytes = serde_json::to_vec_pretty(data)
+        .map_err(|error| format!("Не удалось сериализовать пользовательские данные: {error}"))?;
+
+    let temp_path = path.with_extension("json.tmp");
+    let backup_path = path.with_extension("json.bak");
+    if let Err(error) = std::fs::write(&temp_path, bytes) {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Не удалось записать временный файл данных: {error}"));
+    }
+    if let Err(error) = std::fs::OpenOptions::new().write(true).open(&temp_path).and_then(|file| file.sync_all()) {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Не удалось завершить запись пользовательских данных: {error}"));
+    }
+
+    let mut moved_primary_to_backup = false;
+    if path.exists() {
+        if read_app_data_file(path).is_some() {
+            if backup_path.exists() {
+                if let Err(error) = std::fs::remove_file(&backup_path) {
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(format!("Не удалось подготовить резервную копию данных: {error}"));
+                }
+            }
+            if let Err(error) = std::fs::rename(path, &backup_path) {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(format!("Не удалось создать резервную копию данных: {error}"));
+            }
+            moved_primary_to_backup = true;
+        } else {
+            if backup_path.exists() && read_app_data_file(&backup_path).is_none() {
+                if let Err(error) = std::fs::remove_file(&backup_path) {
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(format!("Не удалось удалить повреждённую резервную копию данных: {error}"));
+                }
+            }
+            if let Err(error) = std::fs::remove_file(path) {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(format!("Не удалось заменить повреждённый файл данных: {error}"));
+            }
+        }
+    }
+
+    if let Err(error) = std::fs::rename(&temp_path, path) {
+        if moved_primary_to_backup && !path.exists() {
+            let _ = std::fs::rename(&backup_path, path);
+        }
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Не удалось завершить сохранение пользовательских данных: {error}"));
+    }
+    Ok(())
+}
+
+fn save_app_data(data: &AppData) -> Result<(), String> {
+    save_app_data_to(&app_data_path(), data)
 }
 
 fn settings_path() -> PathBuf {
@@ -3436,6 +3496,37 @@ mod updater_tests {
 #[cfg(test)]
 mod app_data_tests {
     use super::*;
+
+    fn temporary_app_data_path() -> PathBuf {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir()
+            .join(format!("dynamic-island-ru-data-{}-{unique}", std::process::id()))
+            .join("data.json")
+    }
+
+    #[test]
+    fn app_data_save_keeps_previous_valid_backup() {
+        let path = temporary_app_data_path();
+        let first = AppData { notes: "Первая заметка".to_owned(), ..AppData::default() };
+        let second = AppData { notes: "Вторая заметка".to_owned(), ..AppData::default() };
+        save_app_data_to(&path, &first).expect("first data save should succeed");
+        save_app_data_to(&path, &second).expect("second data save should succeed");
+        assert_eq!(read_app_data_file(&path).expect("current data should be valid"), second);
+        assert_eq!(read_app_data_file(&path.with_extension("json.bak")).expect("backup should be valid"), first);
+        let _ = std::fs::remove_dir_all(path.parent().expect("data path has a parent"));
+    }
+
+    #[test]
+    fn app_data_load_recovers_from_backup_when_primary_is_invalid() {
+        let path = temporary_app_data_path();
+        std::fs::create_dir_all(path.parent().expect("data path has a parent")).unwrap();
+        std::fs::write(&path, b"{ invalid json").unwrap();
+        let backup = AppData { notes: "Восстановленная заметка".to_owned(), ..AppData::default() };
+        std::fs::write(path.with_extension("json.bak"), serde_json::to_vec(&backup).unwrap()).unwrap();
+        assert_eq!(load_app_data_from(&path), backup);
+        let _ = std::fs::remove_dir_all(path.parent().expect("data path has a parent"));
+    }
 
     #[test]
     fn app_data_round_trips_through_json() {
