@@ -339,6 +339,21 @@ mod tests {
         assert_eq!(widget_content("weather", &empty), Some(WidgetContent::Weather {
             city: "Город не выбран", condition: "Нет данных о погоде", temperature: "—",
         }));
+        let mut partial = empty;
+        partial.total_tasks = 1;
+        assert_eq!(widget_content("tasks", &partial), Some(WidgetContent::Tasks {
+            next_task: "Название задачи не указано", completed: 0, total: 1,
+        }));
+        partial.has_media_session = true;
+        assert_eq!(widget_content("music", &partial), Some(WidgetContent::Music {
+            has_session: true, title: "Название недоступно", artist: "Исполнитель не указан",
+            source_app: "Источник неизвестен", is_playing: false,
+        }));
+        partial.upcoming_events = 1;
+        assert_eq!(widget_content("events", &partial), Some(WidgetContent::Events {
+            next_title: "Название не указано", next_date: "Дата не указана",
+            next_time: "Время не указано", upcoming: 1,
+        }));
     }
 
     #[test]
