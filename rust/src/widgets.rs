@@ -85,46 +85,50 @@ pub enum WidgetContent<'a> {
     Weather { city: &'a str, condition: &'a str, temperature: &'a str },
 }
 
+fn display_or<'a>(value: &'a str, fallback: &'static str) -> &'a str {
+    if value.trim().is_empty() { fallback } else { value }
+}
+
 pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<WidgetContent<'a>> {
     let definition = widget_definition(id)?;
     Some(match definition.kind {
         WidgetKind::Tasks => WidgetContent::Tasks {
-            next_task: data.next_task,
+            next_task: display_or(data.next_task, "Нет активных задач"),
             completed: data.completed_tasks,
             total: data.total_tasks,
         },
         WidgetKind::Music => WidgetContent::Music {
             has_session: data.has_media_session,
-            title: data.media_title,
-            artist: data.media_artist,
-            source_app: data.media_source_app,
+            title: display_or(data.media_title, "Нет воспроизведения"),
+            artist: display_or(data.media_artist, "Исполнитель не указан"),
+            source_app: display_or(data.media_source_app, "Источник неизвестен"),
             is_playing: data.media_is_playing,
         },
         WidgetKind::Focus => WidgetContent::Focus {
-            remaining: data.focus_remaining,
+            remaining: display_or(data.focus_remaining, "—"),
             running: data.focus_running,
         },
         WidgetKind::Events => WidgetContent::Events {
-            next_title: data.next_event_title,
-            next_date: data.next_event_date,
-            next_time: data.next_event_time,
+            next_title: display_or(data.next_event_title, if data.upcoming_events == 0 { "Нет запланированных событий" } else { "Название не указано" }),
+            next_date: display_or(data.next_event_date, "Дата не указана"),
+            next_time: display_or(data.next_event_time, "Время не указано"),
             upcoming: data.upcoming_events,
         },
         WidgetKind::System => WidgetContent::System {
-            cpu: data.system_cpu,
-            memory: data.system_memory,
-            gpu: data.system_gpu,
-            temperature: data.system_temperature,
+            cpu: display_or(data.system_cpu, "Недоступно"),
+            memory: display_or(data.system_memory, "Недоступно"),
+            gpu: display_or(data.system_gpu, "Недоступно"),
+            temperature: display_or(data.system_temperature, "Недоступно"),
         },
         WidgetKind::Network => WidgetContent::Network {
-            status: data.network_status,
-            download: data.network_download,
-            upload: data.network_upload,
+            status: display_or(data.network_status, "Статус недоступен"),
+            download: display_or(data.network_download, "Недоступно"),
+            upload: display_or(data.network_upload, "Недоступно"),
         },
         WidgetKind::Weather => WidgetContent::Weather {
-            city: data.weather_city,
-            condition: data.weather_condition,
-            temperature: data.weather_temperature,
+            city: display_or(data.weather_city, "Город не выбран"),
+            condition: display_or(data.weather_condition, "Нет данных о погоде"),
+            temperature: display_or(data.weather_temperature, "—"),
         },
     })
 }
@@ -300,6 +304,40 @@ mod tests {
         }));
         assert_eq!(widget_content("unknown", &data), None);
     }
+    #[test]
+    fn empty_widget_fields_use_explicit_fallbacks_instead_of_blank_text() {
+        let empty = WidgetDataSnapshot {
+            next_task: " ", completed_tasks: 0, total_tasks: 0,
+            has_media_session: false, media_title: "", media_artist: " ", media_source_app: "",
+            media_is_playing: false, focus_remaining: "", focus_running: false,
+            next_event_title: "", next_event_date: "", next_event_time: "", upcoming_events: 0,
+            system_cpu: "", system_memory: "", system_gpu: "", system_temperature: "",
+            network_status: "", network_download: "", network_upload: "",
+            weather_city: "", weather_condition: "", weather_temperature: "",
+        };
+        assert_eq!(widget_content("tasks", &empty), Some(WidgetContent::Tasks {
+            next_task: "Нет активных задач", completed: 0, total: 0,
+        }));
+        assert_eq!(widget_content("music", &empty), Some(WidgetContent::Music {
+            has_session: false, title: "Нет воспроизведения", artist: "Исполнитель не указан",
+            source_app: "Источник неизвестен", is_playing: false,
+        }));
+        assert_eq!(widget_content("focus", &empty), Some(WidgetContent::Focus { remaining: "—", running: false }));
+        assert_eq!(widget_content("events", &empty), Some(WidgetContent::Events {
+            next_title: "Нет запланированных событий", next_date: "Дата не указана",
+            next_time: "Время не указано", upcoming: 0,
+        }));
+        assert_eq!(widget_content("system", &empty), Some(WidgetContent::System {
+            cpu: "Недоступно", memory: "Недоступно", gpu: "Недоступно", temperature: "Недоступно",
+        }));
+        assert_eq!(widget_content("network", &empty), Some(WidgetContent::Network {
+            status: "Статус недоступен", download: "Недоступно", upload: "Недоступно",
+        }));
+        assert_eq!(widget_content("weather", &empty), Some(WidgetContent::Weather {
+            city: "Город не выбран", condition: "Нет данных о погоде", temperature: "—",
+        }));
+    }
+
     #[test]
     fn widget_options_round_trip_and_default_to_visible_content() {
         let options = WidgetSettings::default();
