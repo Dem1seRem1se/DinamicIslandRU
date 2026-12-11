@@ -3772,6 +3772,59 @@ mod app_data_tests {
     }
 
     #[test]
+    fn media_timeline_normalization_clamps_position_to_track_bounds() {
+        const TICKS_PER_SECOND: i64 = 10_000_000;
+        assert_eq!(
+            normalize_media_timeline(
+                TICKS_PER_SECOND,
+                4 * TICKS_PER_SECOND,
+                3 * TICKS_PER_SECOND,
+            ),
+            (2, 3),
+        );
+        assert_eq!(
+            normalize_media_timeline(
+                TICKS_PER_SECOND,
+                4 * TICKS_PER_SECOND,
+                0,
+            ),
+            (0, 3),
+        );
+        assert_eq!(
+            normalize_media_timeline(
+                4 * TICKS_PER_SECOND,
+                TICKS_PER_SECOND,
+                2 * TICKS_PER_SECOND,
+            ),
+            (0, 0),
+        );
+    }
+
+    #[test]
+    fn media_position_extrapolates_static_playing_timeline_without_jumping() {
+        let now = Instant::now();
+        let previous = Some((42, now - Duration::from_secs(3)));
+        let (displayed, sample) = estimate_media_position(42, true, previous, now);
+        assert_eq!(displayed, 45);
+        assert_eq!(sample, previous.unwrap());
+    }
+
+    #[test]
+    fn media_position_resets_baseline_when_track_position_changes_or_pauses() {
+        let now = Instant::now();
+        let previous = Some((42, now - Duration::from_secs(10)));
+        let (changed_position, changed_sample) =
+            estimate_media_position(7, true, previous, now);
+        assert_eq!(changed_position, 7);
+        assert_eq!(changed_sample, (7, now));
+
+        let (paused_position, paused_sample) =
+            estimate_media_position(7, false, Some((12, now - Duration::from_secs(5))), now);
+        assert_eq!(paused_position, 7);
+        assert_eq!(paused_sample, (7, now));
+    }
+
+    #[test]
     fn timeline_cache_prunes_stale_tracks_but_keeps_recent_samples() {
         let now = Instant::now();
         let mut cache = HashMap::from([
