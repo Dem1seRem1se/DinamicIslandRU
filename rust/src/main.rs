@@ -723,7 +723,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 }
                             }
                             if info.title == "Без названия" {
-                                let _ = apply_stale_media_metadata(&mut info, metadata_cache.get(&info.source_app));
+                                let source_app = info.source_app.clone();
+                                let cached_metadata = metadata_cache.get(&source_app);
+                                let _ = apply_stale_media_metadata(&mut info, cached_metadata);
                             }
                             if let Ok(playback) = session.GetPlaybackInfo() {
                                 if let Ok(status) = playback.PlaybackStatus() {
