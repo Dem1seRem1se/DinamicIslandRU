@@ -492,6 +492,12 @@ fn media_artwork_cache_key(source_app: &str, title: &str, artist: &str) -> Strin
     format!("{source_app}\\0{title}\\0{artist}")
 }
 
+const MEDIA_METADATA_CACHE_TTL: Duration = Duration::from_secs(2);
+
+fn media_metadata_cache_is_fresh(cached_at: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(cached_at) < MEDIA_METADATA_CACHE_TTL
+}
+
 fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
     const TICKS_PER_SECOND: i64 = 10_000_000;
     let duration_ticks = (end_ticks - start_ticks).max(0);
@@ -543,6 +549,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             // Track the last raw sample and extrapolate monotonically between polls.
             let mut timeline_samples: HashMap<String, (u64, Instant)> = HashMap::new();
             let mut artwork_cache: HashMap<String, (Option<Arc<Vec<u8>>>, Instant)> = HashMap::new();
+            // Avoid an asynchronous GSMTC metadata request for every 900 ms poll.
+            // A short TTL still picks up track changes promptly while keeping artwork cached separately.
+            let mut metadata_cache: HashMap<String, (String, String, Option<Arc<Vec<u8>>>, Instant)> = HashMap::new();
 
             loop {
                 if manager.is_none() {
@@ -590,7 +599,16 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 artwork: None,
                             };
 
-                            if let Ok(operation) = session.TryGetMediaPropertiesAsync() {
+                            let metadata_now = Instant::now();
+                            let cached_metadata = metadata_cache.get(&info.source_app).and_then(|(title, artist, artwork, cached_at)| {
+                                media_metadata_cache_is_fresh(*cached_at, metadata_now)
+                                    .then(|| (title.clone(), artist.clone(), artwork.clone()))
+                            });
+                            if let Some((title, artist, artwork)) = cached_metadata {
+                                info.title = title;
+                                info.artist = artist;
+                                info.artwork = artwork;
+                            } else if let Ok(operation) = session.TryGetMediaPropertiesAsync() {
                                 if let Ok(properties) = operation.await {
                                     info.title = properties.Title()
                                         .map(|value| value.to_string_lossy())
@@ -605,8 +623,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                         let ttl = if artwork.is_some() { Duration::from_secs(30 * 60) } else { Duration::from_secs(15) };
                                         (cached_at.elapsed() < ttl).then(|| artwork.clone())
                                     });
-                                    if let Some(cached_artwork) = cached_artwork {
-                                        info.artwork = cached_artwork;
+                                    let artwork = if let Some(cached_artwork) = cached_artwork {
+                                        cached_artwork
                                     } else {
                                         let artwork = if let Ok(thumbnail) = properties.Thumbnail() {
                                             if let Ok(open_operation) = thumbnail.OpenReadAsync() {
@@ -628,12 +646,24 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                                 } else { None }
                                             } else { None }
                                         } else { None };
-                                        info.artwork = artwork.clone();
-                                        artwork_cache.insert(artwork_key, (artwork, Instant::now()));
+                                        artwork_cache.insert(artwork_key, (artwork.clone(), Instant::now()));
                                         if artwork_cache.len() > 64 {
                                             if let Some(oldest_key) = artwork_cache.iter().min_by_key(|(_, (_, at))| *at).map(|(key, _)| key.clone()) {
                                                 artwork_cache.remove(&oldest_key);
                                             }
+                                        }
+                                        artwork
+                                    };
+                                    info.artwork = artwork.clone();
+                                    metadata_cache.insert(info.source_app.clone(), (
+                                        info.title.clone(), info.artist.clone(), artwork, Instant::now()
+                                    ));
+                                    if metadata_cache.len() > 32 {
+                                        if let Some(oldest_key) = metadata_cache.iter()
+                                            .min_by_key(|(_, (_, _, _, at))| *at)
+                                            .map(|(key, _)| key.clone())
+                                        {
+                                            metadata_cache.remove(&oldest_key);
                                         }
                                     }
                                 }
@@ -3581,6 +3611,14 @@ mod app_data_tests {
         std::env::temp_dir()
             .join(format!("dynamic-island-ru-data-{}-{unique}", std::process::id()))
             .join("data.json")
+    }
+
+    #[test]
+    fn media_metadata_cache_expires_after_short_ttl() {
+        let now = Instant::now();
+        assert!(media_metadata_cache_is_fresh(now, now + Duration::from_millis(1500)));
+        assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(2)));
+        assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(3)));
     }
 
     #[test]
