@@ -510,6 +510,19 @@ fn media_artwork_cache_key(source_app: &str, title: &str, artist: &str) -> Strin
 }
 
 const MEDIA_METADATA_CACHE_TTL: Duration = Duration::from_secs(2);
+const MEDIA_COMMAND_ERROR_TTL: Duration = Duration::from_secs(8);
+
+fn media_status_with_command_error(
+    command_error: Option<&(String, Instant)>,
+    now: Instant,
+    fallback: &str,
+) -> String {
+    match command_error {
+        Some((message, recorded_at))
+            if now.saturating_duration_since(*recorded_at) < MEDIA_COMMAND_ERROR_TTL => message.clone(),
+        _ => fallback.to_owned(),
+    }
+}
 
 fn media_metadata_cache_is_fresh(cached_at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(cached_at) < MEDIA_METADATA_CACHE_TTL
@@ -609,6 +622,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             // Avoid an asynchronous GSMTC metadata request for every 900 ms poll.
             // A short TTL still picks up track changes promptly while keeping artwork cached separately.
             let mut metadata_cache: HashMap<String, (String, String, Option<Arc<Vec<u8>>>, Instant)> = HashMap::new();
+            // Keep playback command failures visible across polling snapshots instead of
+            // letting the next successful metadata poll immediately overwrite the message.
+            let mut command_error: Option<(String, Instant)> = None;
 
             loop {
                 let mut next_poll_interval = Duration::from_millis(2500);
@@ -804,28 +820,28 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                         };
                         match command_result {
                             Ok(operation) => match operation.await {
-                                Ok(true) => {}
+                                Ok(true) => { command_error = None; }
                                 Ok(false) => {
-                                    if let Ok(mut state) = shared.lock() {
-                                        state.status = "Плеер не поддерживает или отклонил эту команду".to_owned();
-                                    }
+                                    command_error = Some((
+                                        "Плеер не поддерживает или отклонил эту команду".to_owned(),
+                                        Instant::now(),
+                                    ));
                                 }
                                 Err(error) => {
-                                    if let Ok(mut state) = shared.lock() {
-                                        state.status = format!("Ошибка команды плееру: {error}");
-                                    }
+                                    command_error = Some((format!("Ошибка команды плееру: {error}"), Instant::now()));
                                 }
                             },
                             Err(error) => {
-                                if let Ok(mut state) = shared.lock() {
-                                    state.status = format!("Не удалось отправить команду: {error}");
-                                }
+                                command_error = Some((format!("Не удалось отправить команду: {error}"), Instant::now()));
                             }
                         }
                     }
 
                     if let Some(index) = selected_session_index.filter(|index| *index < session_infos.len()) {
                         let selected = session_infos[index].clone();
+                        let status = media_status_with_command_error(
+                            command_error.as_ref(), Instant::now(), "Подключено к системным медиасеансам",
+                        );
                         if let Ok(mut state) = shared.lock() {
                             *state = MediaSnapshot {
                                 has_session: true,
@@ -837,13 +853,16 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 duration_secs: selected.duration_secs,
                                 sessions: session_infos,
                                 selected_session_index: index,
-                                status: "Подключено к системным медиасеансам".to_owned(),
+                                status,
                             };
                         }
                     } else if let Ok(mut state) = shared.lock() {
+                        let status = media_status_with_command_error(
+                            command_error.as_ref(), Instant::now(), "Ожидаю воспроизведения в совместимом приложении",
+                        );
                         *state = MediaSnapshot {
                             sessions: session_infos,
-                            status: "Ожидаю воспроизведения в совместимом приложении".to_owned(),
+                            status,
                             ..Default::default()
                         };
                     }
@@ -3814,6 +3833,24 @@ mod app_data_tests {
         assert!(media_metadata_cache_is_fresh(now, now + Duration::from_millis(1500)));
         assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(2)));
         assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn media_command_error_remains_visible_until_its_ttl_expires() {
+        let now = Instant::now();
+        let error = ("Ошибка команды".to_owned(), now);
+        assert_eq!(
+            media_status_with_command_error(Some(&error), now + Duration::from_secs(4), "Подключено"),
+            "Ошибка команды",
+        );
+        assert_eq!(
+            media_status_with_command_error(Some(&error), now + Duration::from_secs(9), "Подключено"),
+            "Подключено",
+        );
+        assert_eq!(
+            media_status_with_command_error(None, now, "Ожидание"),
+            "Ожидание",
+        );
     }
 
     #[test]
