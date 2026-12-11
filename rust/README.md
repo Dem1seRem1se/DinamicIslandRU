@@ -8,7 +8,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 **Base branch:** `rust/wgpu-prototype`  
 **Current development branch:** `rust/wgpu-prototype`  
-**Version:** `0.4.1` (release candidate; tag and GitHub Release not published)  
+**Version:** `0.4.2` (optimization build; tag and GitHub Release not published)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова

@@ -29,7 +29,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.4.1";
+const APP_VERSION: &str = "0.4.2";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -182,7 +182,7 @@ struct MediaSessionInfo {
     is_playing: bool,
     position_secs: u64,
     duration_secs: u64,
-    artwork: Option<Vec<u8>>,
+    artwork: Option<Arc<Vec<u8>>>
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -488,6 +488,10 @@ fn estimate_media_position(
     (displayed, (baseline_position, baseline_at))
 }
 
+fn media_artwork_cache_key(source_app: &str, title: &str, artist: &str) -> String {
+    format!("{source_app}\\0{title}\\0{artist}")
+}
+
 fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
     const TICKS_PER_SECOND: i64 = 10_000_000;
     let duration_ticks = (end_ticks - start_ticks).max(0);
@@ -538,6 +542,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             // Some media providers keep TimelineProperties.Position static while playing.
             // Track the last raw sample and extrapolate monotonically between polls.
             let mut timeline_samples: HashMap<String, (u64, Instant)> = HashMap::new();
+            let mut artwork_cache: HashMap<String, (Option<Arc<Vec<u8>>>, Instant)> = HashMap::new();
 
             loop {
                 if manager.is_none() {
@@ -595,26 +600,39 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                     info.artist = properties.Artist()
                                         .map(|value| value.to_string_lossy())
                                         .unwrap_or_default();
-                                    if let Ok(thumbnail) = properties.Thumbnail() {
-                                        if let Ok(open_operation) = thumbnail.OpenReadAsync() {
-                                            if let Ok(stream) = open_operation.await {
-                                                if let Ok(size) = stream.Size() {
-                                                    // Keep media artwork bounded; some providers expose unexpectedly large streams.
-                                                    if size > 0 && size <= 5 * 1024 * 1024 {
-                                                        if let Ok(input_stream) = stream.GetInputStreamAt(0) {
-                                                            if let Ok(reader) = windows::Storage::Streams::DataReader::CreateDataReader(&input_stream) {
-                                                                if let Ok(load_operation) = reader.LoadAsync(size as u32) {
-                                                                    if let Ok(read_count) = load_operation.await {
-                                                                        let mut bytes = vec![0u8; read_count as usize];
-                                                                        if reader.ReadBytes(&mut bytes).is_ok() && !bytes.is_empty() {
-                                                                            info.artwork = Some(bytes);
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                    let artwork_key = media_artwork_cache_key(&info.source_app, &info.title, &info.artist);
+                                    let cached_artwork = artwork_cache.get(&artwork_key).and_then(|(artwork, cached_at)| {
+                                        let ttl = if artwork.is_some() { Duration::from_secs(30 * 60) } else { Duration::from_secs(15) };
+                                        (cached_at.elapsed() < ttl).then(|| artwork.clone())
+                                    });
+                                    if let Some(cached_artwork) = cached_artwork {
+                                        info.artwork = cached_artwork;
+                                    } else {
+                                        let artwork = if let Ok(thumbnail) = properties.Thumbnail() {
+                                            if let Ok(open_operation) = thumbnail.OpenReadAsync() {
+                                                if let Ok(stream) = open_operation.await {
+                                                    if let Ok(size) = stream.Size() {
+                                                        if size > 0 && size <= 5 * 1024 * 1024 {
+                                                            if let Ok(input_stream) = stream.GetInputStreamAt(0) {
+                                                                if let Ok(reader) = windows::Storage::Streams::DataReader::CreateDataReader(&input_stream) {
+                                                                    if let Ok(load_operation) = reader.LoadAsync(size as u32) {
+                                                                        if let Ok(read_count) = load_operation.await {
+                                                                            let mut bytes = vec![0u8; read_count as usize];
+                                                                            if reader.ReadBytes(&mut bytes).is_ok() && !bytes.is_empty() { Some(Arc::new(bytes)) } else { None }
+                                                                        } else { None }
+                                                                    } else { None }
+                                                                } else { None }
+                                                            } else { None }
+                                                        } else { None }
+                                                    } else { None }
+                                                } else { None }
+                                            } else { None }
+                                        } else { None };
+                                        info.artwork = artwork.clone();
+                                        artwork_cache.insert(artwork_key, (artwork, Instant::now()));
+                                        if artwork_cache.len() > 64 {
+                                            if let Some(oldest_key) = artwork_cache.iter().min_by_key(|(_, (_, at))| *at).map(|(key, _)| key.clone()) {
+                                                artwork_cache.remove(&oldest_key);
                                             }
                                         }
                                     }
@@ -1927,7 +1945,7 @@ impl DynamicIslandApp {
     fn sync_media_artwork(&mut self, ctx: &egui::Context) {
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
         let selected = media.sessions.get(media.selected_session_index).cloned().unwrap_or_default();
-        let key = format!("{}|{}", selected.source_app, selected.title);
+        let key = media_artwork_cache_key(&selected.source_app, &selected.title, &selected.artist);
         let needs_refresh = key != self.media_artwork_key
             || (selected.artwork.is_some() && self.media_artwork_texture.is_none());
         if !needs_refresh { return; }
@@ -1960,7 +1978,7 @@ impl DynamicIslandApp {
         }
         self.media_artwork_texture = selected.artwork.clone().and_then(|bytes| {
             let decoded = image::load_from_memory(&bytes).ok()?;
-            let rgba = decoded.to_rgba8();
+            let rgba = decoded.thumbnail(512, 512).to_rgba8();
             let size = [rgba.width() as usize, rgba.height() as usize];
             if size[0] == 0 || size[1] == 0 || size[0] > 2048 || size[1] > 2048 { return None; }
             let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
@@ -3926,6 +3944,12 @@ mod app_data_tests {
         assert_eq!(sessions.get(0).unwrap().source_app, "player.a");
         assert_eq!(sessions.get(1).unwrap().source_app, "player.b");
         assert!(sessions.get(2).is_none());
+    }
+
+    #[test]
+    fn artwork_cache_key_includes_source_title_and_artist() {
+        assert_ne!(media_artwork_cache_key("player", "Track", "Artist A"), media_artwork_cache_key("player", "Track", "Artist B"));
+        assert_ne!(media_artwork_cache_key("player A", "Track", "Artist"), media_artwork_cache_key("player B", "Track", "Artist"));
     }
 
     #[test]
