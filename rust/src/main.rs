@@ -524,6 +524,12 @@ fn media_status_with_command_error(
     }
 }
 
+fn media_status_is_error(status: &str) -> bool {
+    status.starts_with("Ошибка")
+        || status.starts_with("Не удалось")
+        || status.contains("отклонил эту команду")
+}
+
 fn media_metadata_cache_is_fresh(cached_at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(cached_at) < MEDIA_METADATA_CACHE_TTL
 }
@@ -2188,7 +2194,12 @@ impl DynamicIslandApp {
                 });
             });
         ui.add_space(12.0);
-        ui.label(egui::RichText::new(&media.status).size(11.0).color(Color32::from_rgb(150, 190, 166)));
+        let status_color = if media_status_is_error(&media.status) {
+            Color32::from_rgb(232, 128, 120)
+        } else {
+            Color32::from_rgb(150, 190, 166)
+        };
+        ui.label(egui::RichText::new(&media.status).size(11.0).color(status_color));
         ui.label(egui::RichText::new("Шкала показывает ход трека. Перемотка отключена; команды отправляются активному системному медиасеансу.")
             .size(10.0).color(Color32::from_rgb(125, 127, 135)));
     }
@@ -3833,6 +3844,15 @@ mod app_data_tests {
         assert!(media_metadata_cache_is_fresh(now, now + Duration::from_millis(1500)));
         assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(2)));
         assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn media_error_status_is_visually_distinguished() {
+        assert!(media_status_is_error("Ошибка команды плееру"));
+        assert!(media_status_is_error("Не удалось отправить команду"));
+        assert!(media_status_is_error("Плеер не поддерживает или отклонил эту команду"));
+        assert!(!media_status_is_error("Подключено к системным медиасеансам"));
+        assert!(!media_status_is_error("Ожидаю воспроизведения"));
     }
 
     #[test]
