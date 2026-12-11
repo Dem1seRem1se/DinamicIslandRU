@@ -221,6 +221,7 @@ thread_local! {
     static STARTED_AT: Instant = Instant::now();
     static DPI_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static LAST_RECREATE_ATTEMPT: RefCell<Option<Instant>> = const { RefCell::new(None) };
+    static WINDOW_ANIMATION: RefCell<Option<WindowAnimation>> = const { RefCell::new(None) };
 }
 
 fn run_window(
@@ -333,14 +334,16 @@ unsafe extern "system" fn window_proc(
                     .as_ref()
                     .and_then(|state| state.read().ok().map(|value| Arc::clone(&value)))
             });
+            let animation_active = advance_window_animation(hwnd);
             if let Some(state) = current {
                 let fullscreen = foreground_is_fullscreen(hwnd);
                 if fullscreen {
                     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
-                } else if state.visible {
+                    WINDOW_ANIMATION.with(|slot| *slot.borrow_mut() = None);
+                } else if state.visible && !animation_active {
                     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
                 }
-                if state.visible && !fullscreen {
+                if (state.visible || animation_active) && !fullscreen {
                     let animation_time = STARTED_AT.with(|started| started.elapsed().as_secs_f32());
                     let scale = DPI_SCALE.with(Cell::get) * state.ui_scale.clamp(0.8, 1.2);
                     let render_result = RENDERER.with(|slot| {
@@ -480,6 +483,85 @@ unsafe extern "system" fn window_proc(
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct WindowAnimation {
+    started: Instant,
+    duration_ms: u64,
+    from_width: i32,
+    from_height: i32,
+    to_width: i32,
+    to_height: i32,
+    center_x: i32,
+    top: i32,
+    hide_after: bool,
+}
+
+fn eased_progress(progress: f32) -> f32 {
+    let t = progress.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+fn begin_window_animation(hwnd: HWND, target: NativeIslandMode, hide_after: bool, show_before: bool) {
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() { return; }
+    let from_width = (rect.right - rect.left).max(1);
+    let from_height = (rect.bottom - rect.top).max(1);
+    let (base_width, base_height) = if hide_after { NativeIslandMode::Minimal.dimensions() } else { target.dimensions() };
+    let ui_scale = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
+        .and_then(|state| state.read().ok().map(|value| value.ui_scale))
+        .unwrap_or(1.0).clamp(0.8, 1.2));
+    let scale = DPI_SCALE.with(Cell::get) * ui_scale;
+    let to_width = (base_width as f32 * scale).round() as i32;
+    let to_height = (base_height as f32 * scale).round() as i32;
+    let center_x = rect.left + from_width / 2;
+
+    if show_before {
+        let start_width = (NativeIslandMode::Minimal.dimensions().0 as f32 * scale).round() as i32;
+        let start_height = (NativeIslandMode::Minimal.dimensions().1 as f32 * scale).round() as i32;
+        let x = center_x - start_width / 2;
+        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), x, rect.top, start_width, start_height,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW) };
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+        WINDOW_ANIMATION.with(|slot| *slot.borrow_mut() = Some(WindowAnimation {
+            started: Instant::now(), duration_ms: 240, from_width: start_width, from_height: start_height,
+            to_width, to_height, center_x, top: rect.top, hide_after: false,
+        }));
+    } else {
+        WINDOW_ANIMATION.with(|slot| *slot.borrow_mut() = Some(WindowAnimation {
+            started: Instant::now(), duration_ms: if hide_after { 170 } else { 230 },
+            from_width, from_height, to_width, to_height, center_x, top: rect.top, hide_after,
+        }));
+    }
+}
+
+fn advance_window_animation(hwnd: HWND) -> bool {
+    WINDOW_ANIMATION.with(|slot| {
+        let mut animation = slot.borrow_mut();
+        let Some(current) = *animation else { return false; };
+        let elapsed = current.started.elapsed().as_secs_f32() * 1000.0;
+        let progress = (elapsed / current.duration_ms.max(1) as f32).clamp(0.0, 1.0);
+        let eased = eased_progress(progress);
+        let width = (current.from_width as f32
+            + (current.to_width - current.from_width) as f32 * eased).round() as i32;
+        let height = (current.from_height as f32
+            + (current.to_height - current.from_height) as f32 * eased).round() as i32;
+        let x = current.center_x - width / 2;
+        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), x, current.top, width.max(1), height.max(1),
+            SWP_NOACTIVATE | SWP_NOZORDER) };
+        if progress >= 1.0 {
+            if current.hide_after { let _ = unsafe { ShowWindow(hwnd, SW_HIDE) }; }
+            let mut final_rect = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut final_rect) }.is_ok() {
+                send_event(NativeIslandEvent::Moved { x: final_rect.left, y: final_rect.top });
+            }
+            *animation = None;
+            false
+        } else {
+            true
+        }
+    })
+}
+
 fn process_commands(hwnd: HWND) -> bool {
     let mut shutdown = false;
     COMMANDS.with(|slot| {
@@ -488,55 +570,16 @@ fn process_commands(hwnd: HWND) -> bool {
         loop {
             match receiver.try_recv() {
                 Ok(WindowCommand::Show) => {
-                    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
-                    let _ = unsafe {
-                        SetWindowPos(
-                            hwnd,
-                            Some(HWND_TOPMOST),
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                        )
-                    };
+                    let target = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
+                        .and_then(|state| state.read().ok().map(|value| value.mode))
+                        .unwrap_or(NativeIslandMode::Full));
+                    begin_window_animation(hwnd, target, false, true);
                 }
                 Ok(WindowCommand::Hide) => {
-                    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+                    begin_window_animation(hwnd, NativeIslandMode::Minimal, true, false);
                 }
                 Ok(WindowCommand::SetMode(mode)) => {
-                    let (width, height) = mode.dimensions();
-                    let ui_scale = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
-                        .and_then(|state| state.read().ok().map(|value| value.ui_scale))
-                        .unwrap_or(1.0).clamp(0.8, 1.2));
-                    let scale = DPI_SCALE.with(Cell::get) * ui_scale;
-                    let width = (width as f32 * scale).round() as i32;
-                    let height = (height as f32 * scale).round() as i32;
-
-                    // Resize around the current horizontal center instead of anchoring
-                    // the left edge. This keeps Minimal/Compact modes centered after
-                    // switching from a wider mode, including on secondary monitors.
-                    let mut current = RECT::default();
-                    let _ = unsafe { GetWindowRect(hwnd, &mut current) };
-                    let current_width = (current.right - current.left).max(1);
-                    let x = centered_window_left(current.left, current_width, width);
-                    let y = current.top;
-                    let _ = unsafe {
-                        SetWindowPos(
-                            hwnd,
-                            Some(HWND_TOPMOST),
-                            x,
-                            y,
-                            width,
-                            height,
-                            SWP_NOACTIVATE | SWP_NOZORDER,
-                        )
-                    };
-                    clamp_window_to_monitor(hwnd);
-                    let mut updated = RECT::default();
-                    if unsafe { GetWindowRect(hwnd, &mut updated) }.is_ok() {
-                        send_event(NativeIslandEvent::Moved { x: updated.left, y: updated.top });
-                    }
+                    begin_window_animation(hwnd, mode, false, false);
                 }
                 Ok(WindowCommand::Shutdown) => shutdown = true,
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
@@ -659,7 +702,15 @@ fn clamp_window_to_monitor(hwnd: HWND) {
 
 #[cfg(test)]
 mod positioning_tests {
-    use super::centered_window_left;
+    use super::{centered_window_left, eased_progress};
+
+    #[test]
+    fn animation_easing_is_monotonic_and_reaches_both_endpoints() {
+        assert!((eased_progress(0.0) - 0.0).abs() < f32::EPSILON);
+        assert!((eased_progress(1.0) - 1.0).abs() < f32::EPSILON);
+        let values = [0.0, 0.25, 0.5, 0.75, 1.0].map(eased_progress);
+        assert!(values.windows(2).all(|pair| pair[0] <= pair[1]));
+    }
 
     #[test]
     fn resizing_keeps_the_window_horizontal_center() {
