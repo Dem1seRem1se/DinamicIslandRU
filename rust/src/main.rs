@@ -2108,8 +2108,9 @@ impl DynamicIslandApp {
                     ui.add_space(10.0);
                     ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Ничего не воспроизводится" })
                         .size(17.0).strong().color(Color32::WHITE));
+                    let source_display_name = media_source_display_name(&selected.source_app);
                     ui.label(egui::RichText::new(if media.has_session && !selected.artist.is_empty() { selected.artist.as_str() }
-                        else if media.has_session { media_source_display_name(&selected.source_app).as_str() } else { "Запустите музыку в совместимом приложении" })
+                        else if media.has_session { source_display_name.as_str() } else { "Запустите музыку в совместимом приложении" })
                         .size(12.0).color(Color32::from_rgb(164, 166, 174)));
                     ui.add_space(20.0);
                     let progress = if selected.duration_secs > 0 { selected.position_secs as f32 / selected.duration_secs as f32 } else { 0.0 };
