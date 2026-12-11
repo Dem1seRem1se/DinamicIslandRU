@@ -515,6 +515,10 @@ fn media_metadata_cache_is_fresh(cached_at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(cached_at) < MEDIA_METADATA_CACHE_TTL
 }
 
+fn media_metadata_title_is_usable(title: &str) -> bool {
+    !title.trim().is_empty() && title != "Без названия"
+}
+
 /// Preserve the last known track details if Windows temporarily fails to refresh metadata.
 fn apply_stale_media_metadata(
     info: &mut MediaSessionInfo,
@@ -709,15 +713,18 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                         artwork
                                     };
                                     info.artwork = artwork.clone();
-                                    metadata_cache.insert(info.source_app.clone(), (
-                                        info.title.clone(), info.artist.clone(), artwork, Instant::now()
-                                    ));
-                                    if metadata_cache.len() > 32 {
-                                        if let Some(oldest_key) = metadata_cache.iter()
-                                            .min_by_key(|(_, (_, _, _, at))| *at)
-                                            .map(|(key, _)| key.clone())
-                                        {
-                                            metadata_cache.remove(&oldest_key);
+                                    // Keep the last valid track if Windows returns empty metadata.
+                                    if media_metadata_title_is_usable(&info.title) {
+                                        metadata_cache.insert(info.source_app.clone(), (
+                                            info.title.clone(), info.artist.clone(), artwork, Instant::now()
+                                        ));
+                                        if metadata_cache.len() > 32 {
+                                            if let Some(oldest_key) = metadata_cache.iter()
+                                                .min_by_key(|(_, (_, _, _, at))| *at)
+                                                .map(|(key, _)| key.clone())
+                                            {
+                                                metadata_cache.remove(&oldest_key);
+                                            }
                                         }
                                     }
                                 }
@@ -3807,6 +3814,14 @@ mod app_data_tests {
         assert!(media_metadata_cache_is_fresh(now, now + Duration::from_millis(1500)));
         assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(2)));
         assert!(!media_metadata_cache_is_fresh(now, now + Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn unusable_media_title_is_not_accepted_for_metadata_cache() {
+        assert!(media_metadata_title_is_usable("Название трека"));
+        assert!(!media_metadata_title_is_usable("Без названия"));
+        assert!(!media_metadata_title_is_usable(""));
+        assert!(!media_metadata_title_is_usable("   "));
     }
 
     #[test]
