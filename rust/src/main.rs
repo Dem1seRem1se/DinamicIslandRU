@@ -515,6 +515,23 @@ fn media_metadata_cache_is_fresh(cached_at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(cached_at) < MEDIA_METADATA_CACHE_TTL
 }
 
+/// Preserve the last known track details if Windows temporarily fails to refresh metadata.
+fn apply_stale_media_metadata(
+    info: &mut MediaSessionInfo,
+    cached: Option<&(String, String, Option<Arc<Vec<u8>>>, Instant)>,
+) -> bool {
+    if info.title != "Без названия" {
+        return false;
+    }
+    let Some((title, artist, artwork, _)) = cached else {
+        return false;
+    };
+    info.title = title.clone();
+    info.artist = artist.clone();
+    info.artwork = artwork.clone();
+    true
+}
+
 const MEDIA_TIMELINE_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 
 fn prune_media_timeline_cache(
@@ -704,6 +721,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                         }
                                     }
                                 }
+                            }
+                            if info.title == "Без названия" {
+                                let _ = apply_stale_media_metadata(&mut info, metadata_cache.get(&info.source_app));
                             }
                             if let Ok(playback) = session.GetPlaybackInfo() {
                                 if let Ok(status) = playback.PlaybackStatus() {
@@ -3738,6 +3758,45 @@ mod app_data_tests {
         assert_eq!(media_poll_interval(true, true), Duration::from_millis(900));
         assert_eq!(media_poll_interval(true, false), Duration::from_millis(1500));
         assert_eq!(media_poll_interval(false, false), Duration::from_millis(2500));
+    }
+
+    #[test]
+    fn media_metadata_falls_back_to_last_known_values_when_refresh_is_empty() {
+        let now = Instant::now();
+        let artwork = Some(Arc::new(vec![1, 2, 3]));
+        let cached = (
+            "Предыдущий трек".to_owned(),
+            "Исполнитель".to_owned(),
+            artwork.clone(),
+            now - Duration::from_secs(5),
+        );
+        let mut info = MediaSessionInfo {
+            title: "Без названия".to_owned(),
+            ..Default::default()
+        };
+        assert!(apply_stale_media_metadata(&mut info, Some(&cached)));
+        assert_eq!(info.title, "Предыдущий трек");
+        assert_eq!(info.artist, "Исполнитель");
+        assert_eq!(info.artwork, artwork);
+    }
+
+    #[test]
+    fn media_metadata_does_not_override_a_successful_refresh() {
+        let now = Instant::now();
+        let cached = (
+            "Старый трек".to_owned(),
+            "Старый исполнитель".to_owned(),
+            None,
+            now,
+        );
+        let mut info = MediaSessionInfo {
+            title: "Новый трек".to_owned(),
+            artist: "Новый исполнитель".to_owned(),
+            ..Default::default()
+        };
+        assert!(!apply_stale_media_metadata(&mut info, Some(&cached)));
+        assert_eq!(info.title, "Новый трек");
+        assert_eq!(info.artist, "Новый исполнитель");
     }
 
     #[test]
