@@ -66,6 +66,7 @@ pub struct WidgetDataSnapshot<'a> {
     pub system_memory: &'a str,
     pub system_gpu: &'a str,
     pub system_temperature: &'a str,
+    pub system_gpu_temperature: &'a str,
     pub network_status: &'a str,
     pub network_download: &'a str,
     pub network_upload: &'a str,
@@ -80,7 +81,7 @@ pub enum WidgetContent<'a> {
     Music { has_session: bool, title: &'a str, artist: &'a str, source_app: &'a str, is_playing: bool },
     Focus { remaining: &'a str, running: bool },
     Events { next_title: &'a str, next_date: &'a str, next_time: &'a str, upcoming: usize },
-    System { cpu: &'a str, memory: &'a str, gpu: &'a str, temperature: &'a str },
+    System { cpu: &'a str, memory: &'a str, gpu: &'a str, temperature: &'a str, gpu_temperature: &'a str },
     Network { status: &'a str, download: &'a str, upload: &'a str },
     Weather { city: &'a str, condition: &'a str, temperature: &'a str },
 }
@@ -122,6 +123,7 @@ pub fn widget_content<'a>(id: &str, data: &WidgetDataSnapshot<'a>) -> Option<Wid
             memory: display_or(data.system_memory, "Недоступно"),
             gpu: display_or(data.system_gpu, "Недоступно"),
             temperature: display_or(data.system_temperature, "Недоступно"),
+            gpu_temperature: display_or(data.system_gpu_temperature, "—"),
         },
         WidgetKind::Network => WidgetContent::Network {
             status: display_or(data.network_status, "Статус недоступен"),
@@ -208,7 +210,7 @@ mod tests {
             next_event_title: "Проверка версии", next_event_date: "11 декабря",
             next_event_time: "09:00", upcoming_events: 2,
             system_cpu: "15%", system_memory: "8/16 ГБ", system_gpu: "Недоступно",
-            system_temperature: "Недоступно", network_status: "Интерфейсы: 2",
+            system_temperature: "Недоступно", system_gpu_temperature: "—", network_status: "Интерфейсы: 2",
             network_download: "120 КБ/с", network_upload: "12 КБ/с",
             weather_city: "Ставрополь", weather_condition: "Облачно", weather_temperature: "+8 °C",
         }
@@ -317,7 +319,7 @@ mod tests {
             next_title: "Проверка версии", next_date: "11 декабря", next_time: "09:00", upcoming: 2,
         }));
         assert_eq!(widget_content("system", &data), Some(WidgetContent::System {
-            cpu: "15%", memory: "8/16 ГБ", gpu: "Недоступно", temperature: "Недоступно",
+            cpu: "15%", memory: "8/16 ГБ", gpu: "Недоступно", temperature: "Недоступно", gpu_temperature: "—",
         }));
         assert_eq!(widget_content("network", &data), Some(WidgetContent::Network {
             status: "Интерфейсы: 2", download: "120 КБ/с", upload: "12 КБ/с",
@@ -334,7 +336,7 @@ mod tests {
             has_media_session: false, media_title: "", media_artist: " ", media_source_app: "",
             media_is_playing: false, focus_remaining: "", focus_running: false,
             next_event_title: "", next_event_date: "", next_event_time: "", upcoming_events: 0,
-            system_cpu: "", system_memory: "", system_gpu: "", system_temperature: "",
+            system_cpu: "", system_memory: "", system_gpu: "", system_temperature: "", system_gpu_temperature: "",
             network_status: "", network_download: "", network_upload: "",
             weather_city: "", weather_condition: "", weather_temperature: "",
         };
@@ -351,7 +353,7 @@ mod tests {
             next_time: "Время не указано", upcoming: 0,
         }));
         assert_eq!(widget_content("system", &empty), Some(WidgetContent::System {
-            cpu: "Недоступно", memory: "Недоступно", gpu: "Недоступно", temperature: "Недоступно",
+            cpu: "Недоступно", memory: "Недоступно", gpu: "Недоступно", temperature: "Недоступно", gpu_temperature: "—",
         }));
         assert_eq!(widget_content("network", &empty), Some(WidgetContent::Network {
             status: "Статус недоступен", download: "Недоступно", upload: "Недоступно",

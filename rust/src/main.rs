@@ -2161,7 +2161,9 @@ impl DynamicIslandApp {
                 .map(|value| format!("{value:.0}%"))
                 .unwrap_or_else(|| "Нет данных".to_owned());
             ui.label(format!("Видеокарта: {gpu}"));
-            ui.label(format!("Максимум доступных датчиков: {temperature}"));
+            let gpu_temperature = monitor.gpu_temperature_c.map(|value| format!("{value:.1} °C")).unwrap_or_else(|| "Недоступна (нужен LibreHardwareMonitor или OpenHardwareMonitor)".to_owned());
+            ui.label(format!("Температура видеокарты: {gpu_temperature}"));
+            ui.label(format!("Максимум доступных датчиков (CPU/система): {temperature}"));
             ui.label(format!("Сетевые интерфейсы: {}", monitor.network_interfaces));
             ui.label(format!("Интернет-подключение: {}", match monitor.internet_connected {
                 Some(true) => "обнаружено Windows",
@@ -2847,6 +2849,7 @@ impl DynamicIslandApp {
             .map(|value| format!("{value:.0}%"))
             .unwrap_or_else(|| "Нет данных".to_owned());
         let system_temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
+        let system_gpu_temperature = monitor.gpu_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "—".to_owned());
         let network_status = match monitor.internet_connected {
             Some(true) => format!("Подключение обнаружено · интерфейсов: {}", monitor.network_interfaces),
             Some(false) => format!("Нет подключения · интерфейсов: {}", monitor.network_interfaces),
@@ -2882,6 +2885,7 @@ impl DynamicIslandApp {
             system_memory: &system_memory,
             system_gpu: &system_gpu,
             system_temperature: &system_temperature,
+            system_gpu_temperature: &system_gpu_temperature,
             network_status: &network_status,
             network_download: &network_download,
             network_upload: &network_upload,
@@ -2996,11 +3000,12 @@ impl DynamicIslandApp {
                                     x + 9.0, 69.0, width - 16.0, 13.0, 8.0, muted, false, false);
                             }
                         }
-                        Some(widgets::WidgetContent::System { cpu, memory, .. }) => {
+                        Some(widgets::WidgetContent::System { cpu, memory, gpu, gpu_temperature, .. }) => {
                             if widget_options.show_title { Self::native_add_text(&mut snapshot, "СИСТЕМА", x + 9.0, 39.0, width - 16.0, 12.0, 8.5, muted, true, false); }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, format!("CPU {cpu}"), x + 9.0, 53.0, width - 16.0, 16.0, 9.5, main, true, false);
-                                Self::native_add_text(&mut snapshot, format!("RAM {memory}"), x + 9.0, 69.0, width - 16.0, 13.0, 8.0, muted, false, false);
+                                Self::native_add_text(&mut snapshot, format!("CPU {cpu} · GPU {gpu}"), x + 9.0, 53.0, width - 16.0, 16.0, 7.6, main, true, false);
+                                let gpu_temp = gpu_temperature.strip_suffix(" °C").unwrap_or(gpu_temperature);
+                                Self::native_add_text(&mut snapshot, format!("RAM {memory} · {gpu_temp}°"), x + 9.0, 69.0, width - 16.0, 13.0, 7.2, muted, false, false);
                             }
                         }
                         Some(widgets::WidgetContent::Network { download, upload, .. }) => {
@@ -3145,11 +3150,11 @@ impl DynamicIslandApp {
                                 Self::native_add_text(&mut snapshot, detail, x + 14.0, 119.0, width - 28.0, 18.0, 10.5, muted, false, false);
                             }
                         }
-                        Some(widgets::WidgetContent::System { cpu, memory, gpu, temperature }) => {
+                        Some(widgets::WidgetContent::System { cpu, memory, gpu, temperature, gpu_temperature }) => {
                             if widget_options.show_title { Self::native_add_text(&mut snapshot, "СИСТЕМА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot, format!("CPU {cpu} · RAM {memory}"), x + 14.0, 80.0, width - 28.0, 22.0, 12.0, main, true, false);
-                                Self::native_add_text(&mut snapshot, format!("GPU {gpu} · датчик {temperature}"), x + 14.0, 119.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                                Self::native_add_text(&mut snapshot, format!("GPU {gpu} · GPU {gpu_temperature} · датчики {temperature}"), x + 14.0, 119.0, width - 28.0, 18.0, 9.0, muted, false, false);
                             }
                         }
                         Some(widgets::WidgetContent::Network { status, download, upload }) => {

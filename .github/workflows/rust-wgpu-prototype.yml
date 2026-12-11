@@ -55,9 +55,3 @@ jobs:
           path: rust/target/release/dynamic-island-ru.exe
           if-no-files-found: error
 
-      - name: Upload native alpha diagnostic
-        uses: actions/upload-artifact@v6
-        with:
-          name: DynamicIslandRU-NativeAlphaProbe-${{ github.sha }}
-          path: rust/target/release/native_alpha_probe.exe
-          if-no-files-found: error
