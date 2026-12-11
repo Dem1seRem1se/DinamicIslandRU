@@ -429,6 +429,23 @@ fn is_yandex_music_app(source_app: &str) -> bool {
     app_id.contains("yandex") && app_id.contains("music")
 }
 
+/// Convert Windows application model IDs into readable player names for the music UI.
+fn media_source_display_name(source_app: &str) -> String {
+    let app_id = source_app.to_ascii_lowercase();
+    if is_yandex_music_app(source_app) { return "Яндекс Музыка".to_owned(); }
+    if app_id.contains("spotify") { return "Spotify".to_owned(); }
+    if app_id.contains("vlc") { return "VLC".to_owned(); }
+    if app_id.contains("foobar") { return "foobar2000".to_owned(); }
+    if app_id.contains("chrome") { return "Google Chrome".to_owned(); }
+    if app_id.contains("msedge") || app_id.contains("microsoftedge") { return "Microsoft Edge".to_owned(); }
+    if app_id.contains("firefox") { return "Mozilla Firefox".to_owned(); }
+    if app_id.contains("wmplayer") || app_id.contains("zunemusic") { return "Проигрыватель Windows".to_owned(); }
+
+    let fallback = source_app.rsplit(['\\', '/', '.', '_']).find(|part| !part.trim().is_empty())
+        .unwrap_or(source_app).trim();
+    if fallback.is_empty() { "Неизвестный плеер".to_owned() } else { fallback.to_owned() }
+}
+
 /// Keep a user's selected player stable when Windows changes the order of media sessions.
 /// When no preferred player remains, favor the active Windows session, then playing sessions,
 /// with Yandex Music ahead of other players as the automatic fallback.
@@ -2046,11 +2063,12 @@ impl DynamicIslandApp {
                     ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(Color32::from_rgb(145, 147, 155)));
                     let mut selected_index = self.selected_media_index;
                     egui::ComboBox::from_id_salt("media-session-select")
-                        .selected_text(format!("{} · {}", selected.source_app, selected.title))
+                        .selected_text(format!("{} · {}", media_source_display_name(&selected.source_app), selected.title))
                         .show_ui(ui, |ui| {
                             for (index, session) in media.sessions.iter().enumerate() {
-                                let label = if session.artist.is_empty() { format!("{} · {}", session.source_app, session.title) }
-                                    else { format!("{} · {} — {}", session.source_app, session.title, session.artist) };
+                                let source_name = media_source_display_name(&session.source_app);
+                                let label = if session.artist.is_empty() { format!("{} · {}", source_name, session.title) }
+                                    else { format!("{} · {} — {}", source_name, session.title, session.artist) };
                                 ui.selectable_value(&mut selected_index, index, label);
                             }
                         });
@@ -2077,7 +2095,7 @@ impl DynamicIslandApp {
                     ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Ничего не воспроизводится" })
                         .size(17.0).strong().color(Color32::WHITE));
                     ui.label(egui::RichText::new(if media.has_session && !selected.artist.is_empty() { selected.artist.as_str() }
-                        else if media.has_session { selected.source_app.as_str() } else { "Запустите музыку в совместимом приложении" })
+                        else if media.has_session { media_source_display_name(&selected.source_app).as_str() } else { "Запустите музыку в совместимом приложении" })
                         .size(12.0).color(Color32::from_rgb(164, 166, 174)));
                     ui.add_space(20.0);
                     let progress = if selected.duration_secs > 0 { selected.position_secs as f32 / selected.duration_secs as f32 } else { 0.0 };
@@ -3624,6 +3642,15 @@ mod app_data_tests {
         std::env::temp_dir()
             .join(format!("dynamic-island-ru-data-{}-{unique}", std::process::id()))
             .join("data.json")
+    }
+
+    #[test]
+    fn media_source_names_are_readable_and_have_a_safe_fallback() {
+        assert_eq!(media_source_display_name("ru.yandex.music"), "Яндекс Музыка");
+        assert_eq!(media_source_display_name("Spotify.exe"), "Spotify");
+        assert_eq!(media_source_display_name("VideoLAN.VLC"), "VLC");
+        assert_eq!(media_source_display_name("org.example.CustomPlayer"), "CustomPlayer");
+        assert_eq!(media_source_display_name(""), "Неизвестный плеер");
     }
 
     #[test]
