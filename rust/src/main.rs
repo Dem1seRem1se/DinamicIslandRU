@@ -515,6 +515,17 @@ fn media_metadata_cache_is_fresh(cached_at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(cached_at) < MEDIA_METADATA_CACHE_TTL
 }
 
+const MEDIA_TIMELINE_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+
+fn prune_media_timeline_cache(
+    cache: &mut HashMap<String, (u64, Instant)>,
+    now: Instant,
+) {
+    cache.retain(|_, (_, sampled_at)| {
+        now.saturating_duration_since(*sampled_at) < MEDIA_TIMELINE_CACHE_TTL
+    });
+}
+
 fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
     const TICKS_PER_SECOND: i64 = 10_000_000;
     let duration_ticks = (end_ticks - start_ticks).max(0);
@@ -723,6 +734,9 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                             session_infos.push(info);
                         }
                     }
+
+                    let cache_now = Instant::now();
+                    prune_media_timeline_cache(&mut timeline_samples, cache_now);
 
                     next_poll_interval = media_poll_interval(
                         !session_infos.is_empty(),
@@ -3642,6 +3656,18 @@ mod app_data_tests {
         std::env::temp_dir()
             .join(format!("dynamic-island-ru-data-{}-{unique}", std::process::id()))
             .join("data.json")
+    }
+
+    #[test]
+    fn timeline_cache_prunes_stale_tracks_but_keeps_recent_samples() {
+        let now = Instant::now();
+        let mut cache = HashMap::from([
+            ("recent".to_owned(), (12, now - Duration::from_secs(30))),
+            ("stale".to_owned(), (45, now - Duration::from_secs(11 * 60))),
+        ]);
+        prune_media_timeline_cache(&mut cache, now);
+        assert!(cache.contains_key("recent"));
+        assert!(!cache.contains_key("stale"));
     }
 
     #[test]
