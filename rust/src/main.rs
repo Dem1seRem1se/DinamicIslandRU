@@ -508,7 +508,15 @@ fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i6
     )
 }
 
-const MEDIA_POLL_INTERVAL: Duration = Duration::from_millis(900);
+fn media_poll_interval(has_sessions: bool, is_playing: bool) -> Duration {
+    if is_playing {
+        Duration::from_millis(900)
+    } else if has_sessions {
+        Duration::from_millis(1500)
+    } else {
+        Duration::from_millis(2500)
+    }
+}
 
 #[cfg(windows)]
 fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<MediaCommand>) {
@@ -554,6 +562,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             let mut metadata_cache: HashMap<String, (String, String, Option<Arc<Vec<u8>>>, Instant)> = HashMap::new();
 
             loop {
+                let mut next_poll_interval = Duration::from_millis(2500);
                 if manager.is_none() {
                     match GlobalSystemMediaTransportControlsSessionManager::RequestAsync() {
                         Ok(operation) => match operation.await {
@@ -698,6 +707,10 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                         }
                     }
 
+                    next_poll_interval = media_poll_interval(
+                        !session_infos.is_empty(),
+                        session_infos.iter().any(|session| session.is_playing),
+                    );
                     selected_session_index = choose_media_session_index(
                         &session_infos,
                         selected_session_app.as_deref(),
@@ -776,7 +789,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     }
                 }
 
-                tokio::time::sleep(MEDIA_POLL_INTERVAL).await;
+                tokio::time::sleep(next_poll_interval).await;
             }
         });
 
@@ -3611,6 +3624,13 @@ mod app_data_tests {
         std::env::temp_dir()
             .join(format!("dynamic-island-ru-data-{}-{unique}", std::process::id()))
             .join("data.json")
+    }
+
+    #[test]
+    fn media_poll_interval_adapts_to_playback_state() {
+        assert_eq!(media_poll_interval(true, true), Duration::from_millis(900));
+        assert_eq!(media_poll_interval(true, false), Duration::from_millis(1500));
+        assert_eq!(media_poll_interval(false, false), Duration::from_millis(2500));
     }
 
     #[test]
