@@ -3659,6 +3659,59 @@ mod app_data_tests {
             .join("data.json")
     }
 
+    fn test_media_session(source_app: &str, is_playing: bool) -> MediaSessionInfo {
+        MediaSessionInfo {
+            source_app: source_app.to_owned(),
+            is_playing,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn media_selection_keeps_the_users_choice_after_session_reordering() {
+        let sessions = vec![
+            test_media_session("ru.yandex.music", true),
+            test_media_session("Spotify.exe", true),
+        ];
+        assert_eq!(
+            choose_media_session_index(&sessions, Some("Spotify.exe"), Some("ru.yandex.music")),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn media_selection_prefers_the_current_playing_windows_session() {
+        let sessions = vec![
+            test_media_session("ru.yandex.music", true),
+            test_media_session("Spotify.exe", true),
+        ];
+        assert_eq!(
+            choose_media_session_index(&sessions, None, Some("Spotify.exe")),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn media_selection_prefers_yandex_when_no_current_session_is_available() {
+        let sessions = vec![
+            test_media_session("Spotify.exe", true),
+            test_media_session("ru.yandex.music", true),
+        ];
+        assert_eq!(choose_media_session_index(&sessions, None, None), Some(1));
+    }
+
+    #[test]
+    fn media_selection_retains_a_paused_current_session_as_fallback() {
+        let sessions = vec![
+            test_media_session("Spotify.exe", false),
+            test_media_session("VLC.exe", false),
+        ];
+        assert_eq!(
+            choose_media_session_index(&sessions, None, Some("VLC.exe")),
+            Some(1)
+        );
+    }
+
     #[test]
     fn timeline_cache_prunes_stale_tracks_but_keeps_recent_samples() {
         let now = Instant::now();
