@@ -8,7 +8,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 **Base branch:** `rust/wgpu-prototype`  
 **Current development branch:** `rust/wgpu-prototype`  
-**Version:** `0.4.2` (optimization build; tag and GitHub Release not published)  
+**Version:** `0.5.0` (release candidate; tag and GitHub Release not published)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -47,8 +47,8 @@ The Rust UI is moving toward a restrained graphite / midnight desktop aesthetic:
 - Notes editor with explicit save action.
 - Focus countdown timer: configurable 1–180 minutes, start, pause, resume and reset.
 - Focus duration is stored in the Rust app data file; the active countdown continues when switching between app sections and resets when the app is closed.
-- Windows system media integration through Global System Media Transport Controls: enumerate and select available player sessions, current track title/artist, playback state, timeline, previous/play-pause/next commands and seek to a selected track position. When a player exposes a thumbnail, the worker reads it from the WinRT stream (maximum 5 MiB); the UI decodes and caches it as a texture for the Music page and floating island. Missing or unsupported artwork falls back to the music-note placeholder.
-- Media controls are available on the Music page and directly on the floating island; a background worker polls Windows media sessions without blocking the UI. The Music page can switch between detected sessions and seek when the selected player reports a valid timeline. The seek slider initializes to the selected track position and resets when the track changes. The floating island reads the selected session's shared snapshot itself, so track metadata continues updating while the main window is hidden.
+- Windows system media integration through Global System Media Transport Controls: enumerate and select available player sessions, read current track title/artist, playback state and timeline, and send previous/play-pause/next commands. The worker preserves the last valid metadata during transient empty refreshes. When a player exposes a thumbnail, the worker reads it from the WinRT stream (maximum 5 MiB); artwork is cached separately and reused by the Music page and floating island. Missing or unsupported artwork falls back to the music-note placeholder.
+- Media controls are available on the Music page; a background worker polls Windows media sessions without blocking the UI. The Music page can switch between detected sessions and shows a display-only progress bar; seeking is intentionally disabled. Automatic selection favors the current active session and Yandex Music, while a manual source choice is retained as long as that player remains available. Polling adapts to playback activity and cached metadata/artwork reduce repeated Windows API work. The floating island reads the selected session's shared snapshot itself, so track metadata continues updating while the main window is hidden.
 - Tasks and notes persist in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`, separate from the Python app.
 
 The floating island is now rendered by the native Direct2D path: animated glass gradient, accent glow, sheen, rim, rounded cards, DirectWrite text and cached album artwork. DXGI composition swapchain transparency uses premultiplied alpha. The old egui island viewport and its WGSL shader path have been removed.
@@ -91,7 +91,7 @@ The 0.4.1 milestone is implemented on the main development branch `rust/wgpu-pro
 ## Next milestones
 
 - **0.4.1:** implementation and Windows verification complete; release candidate prepared, publication pending explicit approval.
-- **0.5.0:** expanded music center and active media-session selection.
+- **0.5.0:** music center, player selection, adaptive media polling, bounded metadata/artwork caches and playback-error feedback implemented; release-candidate packaging and final Windows runtime review pending.
 - **0.6.0:** Windows notification center and Do Not Disturb.
 - **0.7.0:** advanced themes, profiles, design customization and import/export.
 - **0.8.0:** application integration/automation and full bug-report workflow.
@@ -102,7 +102,7 @@ Third-party plugins are excluded. Android development remains postponed while Wi
 
 ## Verification
 
-Windows CI run [#48490998780](https://github.com/Dem1seRem1se/DinamicIslandRU/actions/runs/48490998780) for commit `740894528efb4a233b76f4d3fb9b4bdef4aab670` passed `cargo check`, `cargo test`, `cargo build --release` and both executable artifact uploads. The user also completed Windows runtime checks for widget management, compact/full paging, persistence after restart, weather, system metrics, network status and legacy-settings migration. The separate release-candidate packaging workflow builds the portable ZIP and Inno Setup installer, calculates SHA-256 checksums and uploads the packages as artifacts; it does not create a GitHub Release. The 0.4.1 release remains unpublished until its tag and publication are explicitly approved. The milestone adds `sysinfo 0.38.4` with only the component, network and system features; the weather service reuses the existing `reqwest` dependency.
+Windows CI run [#48749754181](https://github.com/Dem1seRem1se/DinamicIslandRU/actions/runs/48749754181) for commit `07f46b1cac7de6ffff59cc5ed8b4945e6f7f410d` passed `cargo check`, all unit and integration tests, the Windows x64 Release build and EXE artifact upload. The artifact SHA-256 is `d2a0ba050832210fd4f304c7250324709afb7eee2cf3157fe44cf23b21d79fb8`. The user previously completed Windows runtime checks for the 0.4.1 widget milestone; the new 0.5.0 media changes still need final hands-on review. The separate release-candidate packaging workflow builds the portable ZIP and Inno Setup installer, calculates SHA-256 checksums and uploads the packages as artifacts; it does not create a GitHub Release. The 0.5.0 tag and GitHub Release remain unpublished pending explicit approval. The milestone adds `sysinfo 0.38.4` with only the component, network and system features; the weather service reuses the existing `reqwest` dependency.
 
 ## Design editor
 
