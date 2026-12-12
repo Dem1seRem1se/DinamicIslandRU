@@ -3836,6 +3836,7 @@ impl DynamicIslandApp {
                 let y = base_height + 8.0 + slide;
                 let width = base_width - 16.0;
                 let alpha = |value: u8| (value as f32 * opacity).round() as u8;
+                Self::native_add_hit(&mut snapshot, x, y, width, 72.0, Action::DismissNotificationToast);
                 Self::native_add_shape(&mut snapshot, x, y, width, 72.0, 18.0,
                     [24, 30, 42, alpha(248)], [accent[0], accent[1], accent[2], alpha(115)]);
                 Self::native_add_shape(&mut snapshot, x + 1.0, y + 12.0, 3.0, 48.0, 2.0,
@@ -4036,6 +4037,11 @@ impl DynamicIslandApp {
                     }
                     Action::SelectTab(tab) => {
                         if let Ok(mut selected) = self.island_tab_state.lock() { *selected = tab; }
+                    }
+                    Action::DismissNotificationToast => {
+                        self.notification_active_toast = None;
+                        self.notification_toast_started_at = None;
+                        self.notification_toast_until = None;
                     }
                     Action::AddTab => {
                         const AVAILABLE: [&str; 6] = ["Обзор", "Заметки", "События", "Фокус", "Музыка", "Задачи"];
