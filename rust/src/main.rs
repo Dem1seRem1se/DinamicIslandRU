@@ -1975,8 +1975,10 @@ impl DynamicIslandApp {
                                 if self.notification_initial_snapshot_loaded && should_queue_toast {
                                     self.notification_toast_queue.push_back(item);
                                 }
-                                if let Some(id) = windows_id {
-                                    imported_windows_ids.push(id);
+                                if self.notification_initial_snapshot_loaded {
+                                    if let Some(id) = windows_id {
+                                        imported_windows_ids.push(id);
+                                    }
                                 }
                             }
                         }
