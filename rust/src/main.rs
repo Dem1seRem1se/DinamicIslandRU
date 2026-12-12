@@ -1731,7 +1731,7 @@ impl DynamicIslandApp {
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
-            ("⌂", "Главная"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
+            ("⌂", "Главная"), ("☷", "Уведомления"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
             ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
@@ -1863,6 +1863,114 @@ impl DynamicIslandApp {
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Экспериментальная версия · некоторые возможности зависят от Windows и подключённых приложений.")
             .size(10.0).color(Color32::from_rgb(119, 131, 148)));
+    }
+
+    fn show_notifications(&mut self, ui: &mut egui::Ui) {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        page_header(ui, "ЦЕНТР УВЕДОМЛЕНИЙ", "Уведомления", "История уведомлений и управление режимом тишины", accent);
+
+        let mut do_not_disturb = self.data.notification_center.do_not_disturb;
+        let mut mark_all_read = false;
+        let mut clear_dismissed = false;
+        glass_panel(ui, accent, 16, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("НЕ БЕСПОКОИТЬ").size(10.0).strong().color(accent));
+                    ui.label(egui::RichText::new("Скрывает всплывающие уведомления Dynamic Island RU, но сохраняет их в истории.")
+                        .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                });
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.checkbox(&mut do_not_disturb, if do_not_disturb { "Включено" } else { "Выключено" });
+                });
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(format!("Непрочитано: {}", self.data.notification_center.unread_count));
+                if ui.button("Прочитать все").clicked() { mark_all_read = true; }
+                if ui.button("Очистить скрытые").clicked() { clear_dismissed = true; }
+            });
+        });
+
+        let mut changed = false;
+        if do_not_disturb != self.data.notification_center.do_not_disturb {
+            self.data.notification_center.do_not_disturb = do_not_disturb;
+            changed = true;
+        }
+        if mark_all_read {
+            self.data.notification_center.mark_all_read();
+            changed = true;
+        }
+        if clear_dismissed {
+            let previous = self.data.notification_center.notifications.len();
+            self.data.notification_center.clear_dismissed();
+            changed |= previous != self.data.notification_center.notifications.len();
+        }
+
+        ui.add_space(12.0);
+        let items: Vec<notifications::NotificationItem> =
+            self.data.notification_center.notifications.iter().cloned().collect();
+        if items.is_empty() {
+            glass_panel(ui, accent, 22, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(20.0);
+                    ui.label(egui::RichText::new("♧").size(36.0).color(Color32::from_rgb(125, 145, 170)));
+                    ui.label(egui::RichText::new("Пока уведомлений нет").size(16.0).strong().color(Color32::WHITE));
+                    ui.label(egui::RichText::new("Подключение к системному источнику уведомлений Windows — следующий этап разработки 0.6.0.")
+                        .size(11.0).color(Color32::from_rgb(145, 160, 181)));
+                    ui.add_space(20.0);
+                });
+            });
+        } else {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for item in items {
+                    glass_panel(ui, accent, 12, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(&item.app_name).size(10.0).strong().color(accent));
+                                    if !item.is_read && !item.is_dismissed {
+                                        ui.label(egui::RichText::new("НОВОЕ").size(9.0).strong().color(Color32::from_rgb(126, 190, 255)));
+                                    }
+                                });
+                                ui.label(egui::RichText::new(&item.title).size(13.0).strong().color(Color32::WHITE));
+                                if !item.body.is_empty() {
+                                    ui.label(egui::RichText::new(&item.body).size(11.0).color(Color32::from_rgb(170, 182, 199)));
+                                }
+                                let received = chrono::DateTime::<chrono::Utc>::from_timestamp(item.received_at, 0)
+                                    .map(|value| value.with_timezone(&Local).format("%d.%m.%Y · %H:%M").to_string())
+                                    .unwrap_or_else(|| "Время неизвестно".to_owned());
+                                ui.label(egui::RichText::new(received).size(9.0).color(Color32::from_rgb(120, 136, 158)));
+                            });
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if !item.is_read && ui.small_button("Прочитано").clicked() {
+                                    self.data.notification_center.mark_read(&item.id);
+                                    changed = true;
+                                }
+                                if !item.is_dismissed && ui.small_button("Скрыть").clicked() {
+                                    self.data.notification_center.dismiss(&item.id);
+                                    changed = true;
+                                }
+                            });
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+            });
+        }
+
+        if changed {
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Центр уведомлений сохранён".to_owned(),
+                Err(error) => format!("Не удалось сохранить центр уведомлений: {error}"),
+            };
+        }
+        if !self.data_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(&self.data_status).size(10.0).color(Color32::from_rgb(126, 190, 156)));
+        }
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Режим тишины действует внутри приложения и не изменяет системный режим «Не беспокоить» Windows.")
+            .size(10.0).color(Color32::from_rgb(125, 137, 154)));
     }
 
     fn show_tasks(&mut self, ui: &mut egui::Ui) {
@@ -2870,6 +2978,8 @@ impl eframe::App for DynamicIslandApp {
                         ui.set_max_width(content_width);
                         if self.active_page == "Главная" {
                             self.show_home(ui, &ctx);
+                        } else if self.active_page == "Уведомления" {
+                            self.show_notifications(ui);
                         } else if self.active_page == "Задачи" {
                             self.show_tasks(ui);
                         } else if self.active_page == "Заметки" {
