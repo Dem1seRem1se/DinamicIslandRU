@@ -3366,12 +3366,12 @@ impl DynamicIslandApp {
                         if let Some(design) = self.design_profiles.activate(&self.profile_selected_id) {
                             self.design = design;
                             apply_app_style(ui.ctx(), &self.design);
-                            let _ = self.persist_design_and_profile();
+                            self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
                         }
                         self.profile_preview_original = None;
-                        self.settings_status = match save_design_profiles(&self.design_profiles) {
+                        self.settings_status = match self.persist_design_and_profile() {
                             Ok(()) => "Профиль удалён".to_owned(),
-                            Err(error) => format!("Профиль удалён, но не сохранён: {error}"),
+                            Err(error) => format!("Профиль удалён, но сохранён не полностью: {error}"),
                         };
                     } else {
                         self.settings_status = "Нельзя удалить последний профиль".to_owned();
@@ -3662,12 +3662,9 @@ impl DynamicIslandApp {
                 self.compact_widget_page = 0;
                 self.full_widget_page = 0;
             }
-            self.design_profiles.update_active_design(&self.design);
-            let design_result = save_design(&self.design);
-            let profiles_result = save_design_profiles(&self.design_profiles);
-            self.settings_status = match (design_result, profiles_result) {
-                (Ok(()), Ok(())) => "Изменения конструктора автоматически сохранены".to_owned(),
-                (Err(error), _) | (_, Err(error)) => format!("Не удалось сохранить настройки: {error}"),
+            self.settings_status = match self.persist_design_and_profile() {
+                Ok(()) => "Изменения конструктора автоматически сохранены".to_owned(),
+                Err(error) => format!("Не удалось сохранить настройки: {error}"),
             };
         }
     }
