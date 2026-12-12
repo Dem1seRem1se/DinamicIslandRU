@@ -1391,8 +1391,11 @@ fn save_design_profiles(store: &DesignProfileStore) -> Result<(), String> {
 
 fn load_design_profiles_from(path: &std::path::Path) -> DesignProfileStore {
     let backup = path.with_extension("json.bak");
-    let bytes = std::fs::read(path).ok().or_else(|| std::fs::read(backup).ok());
-    let mut store = bytes.and_then(|bytes| serde_json::from_slice::<DesignProfileStore>(&bytes).ok()).unwrap_or_default();
+    let primary = std::fs::read(path).ok()
+        .and_then(|bytes| serde_json::from_slice::<DesignProfileStore>(&bytes).ok());
+    let recovered = primary.or_else(|| std::fs::read(backup).ok()
+        .and_then(|bytes| serde_json::from_slice::<DesignProfileStore>(&bytes).ok()));
+    let mut store = recovered.unwrap_or_default();
     store.normalize();
     store
 }
