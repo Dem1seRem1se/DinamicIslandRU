@@ -2347,17 +2347,20 @@ impl DynamicIslandApp {
         }
         if clear_read {
             let removed = self.data.notification_center.clear_read();
-            if removed > 0 {
-                let center = &self.data.notification_center;
-                self.notification_toast_queue.retain(|queued| center.notifications.iter().any(|stored| stored.id == queued.id));
-                let active_removed = self.notification_active_toast.as_ref()
-                    .is_some_and(|active| !center.notifications.iter().any(|stored| stored.id == active.id));
-                if active_removed {
-                    self.notification_active_toast = None;
-                    self.notification_toast_started_at = None;
-                    self.notification_toast_until = None;
-                }
-                changed = true;
+            changed |= removed > 0;
+        }
+
+        // Keep transient toast surfaces consistent with every history/policy action.
+        // This covers mark-all-read, hide/delete operations, DND and per-app muting.
+        if changed {
+            let center = &self.data.notification_center;
+            self.notification_toast_queue.retain(|queued| center.should_surface(queued));
+            let dismiss_active = self.notification_active_toast.as_ref()
+                .is_some_and(|active| !center.should_surface(active));
+            if dismiss_active {
+                self.notification_active_toast = None;
+                self.notification_toast_started_at = None;
+                self.notification_toast_until = None;
             }
         }
 
