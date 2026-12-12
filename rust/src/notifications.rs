@@ -113,6 +113,14 @@ impl NotificationCenterState {
         self.recount_unread();
     }
 
+    /// Remove read notifications from local history without touching unread entries.
+    pub fn clear_read(&mut self) -> usize {
+        let previous = self.notifications.len();
+        self.notifications.retain(|item| !item.is_read);
+        self.recount_unread();
+        previous - self.notifications.len()
+    }
+
     pub fn prune_expired(&mut self, now: i64) {
         self.notifications.retain(|item| !item.is_expired(now));
         self.recount_unread();
@@ -213,6 +221,20 @@ mod tests {
         assert!(!state.should_surface(&notification));
         state.muted_apps.clear();
         assert!(state.should_surface(&notification));
+    }
+
+    #[test]
+    fn clear_read_removes_only_read_items_and_preserves_unread_count() {
+        let mut state = NotificationCenterState::default();
+        state.ingest(item("read", 1_000), 1_000);
+        state.ingest(item("unread", 1_001), 1_001);
+        assert!(state.mark_read("read"));
+        assert_eq!(state.unread_count, 1);
+        assert_eq!(state.clear_read(), 1);
+        assert_eq!(state.notifications.len(), 1);
+        assert_eq!(state.notifications.front().unwrap().id, "unread");
+        assert_eq!(state.unread_count, 1);
+        assert_eq!(state.clear_read(), 0);
     }
 
     #[test]
