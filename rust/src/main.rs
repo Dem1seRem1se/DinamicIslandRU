@@ -1912,7 +1912,7 @@ impl DynamicIslandApp {
             self.notification_access_operation = None;
             use windows::UI::Notifications::Management::UserNotificationListenerAccessStatus;
             self.notification_access_status = match result {
-                Ok(Some(UserNotificationListenerAccessStatus::Allowed)) => "Windows разрешила доступ. Получение истории подключим следующим этапом.".to_owned(),
+                Ok(Some(UserNotificationListenerAccessStatus::Allowed)) => "Доступ разрешён. История уведомлений Windows подключена.".to_owned(),
                 Ok(Some(UserNotificationListenerAccessStatus::Denied)) => "Доступ запрещён. Его можно изменить в параметрах конфиденциальности Windows.".to_owned(),
                 Ok(Some(UserNotificationListenerAccessStatus::Unspecified)) => "Окно разрешения закрыто без выбора. Запрос можно повторить.".to_owned(),
                 Ok(Some(_)) => "Получен неизвестный статус разрешения Windows".to_owned(),
@@ -1928,7 +1928,7 @@ impl DynamicIslandApp {
     fn poll_windows_notifications(&mut self, ctx: &egui::Context) {
         use windows::Foundation::AsyncStatus;
         use windows::UI::Notifications::{
-            KnownNotificationBindings, NotificationKinds, UserNotification,
+            NotificationKinds,
         };
         use windows::UI::Notifications::Management::{
             UserNotificationListener, UserNotificationListenerAccessStatus,
@@ -2042,14 +2042,14 @@ impl DynamicIslandApp {
         let received_at = notification.CreationTime()
             .map(|value| {
                 // WinRT DateTime is measured in 100-nanosecond intervals since 1601-01-01 UTC.
-                (value.UniversalTime - 116_444_736_000_000_000_i64) / 10_000_000
+                (value.universal_time - 116_444_736_000_000_000_i64) / 10_000_000
             })
             .unwrap_or_else(|_| Local::now().timestamp());
 
         let app_name = notification.AppInfo()
             .and_then(|app| app.DisplayInfo())
             .and_then(|display| display.DisplayName())
-            .map(|name| name.to_string())
+            .map(|name| name.to_string_lossy())
             .unwrap_or_else(|_| "Приложение Windows".to_owned());
 
         let mut text_elements = Vec::new();
@@ -2063,7 +2063,7 @@ impl DynamicIslandApp {
                         for index in 0..elements.Size().unwrap_or(0) {
                             if let Ok(element) = elements.GetAt(index) {
                                 if let Ok(text) = element.Text() {
-                                    let value = text.to_string();
+                                    let value = text.to_string_lossy();
                                     if !value.trim().is_empty() {
                                         text_elements.push(value);
                                     }
@@ -2136,7 +2136,8 @@ impl DynamicIslandApp {
                         .size(11.0).color(Color32::from_rgb(158, 170, 188)));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut auto_remove_windows, if auto_remove_windows { "Включена" } else { "Выключена" });
+                    let auto_remove_label = if auto_remove_windows { "Включена" } else { "Выключена" };
+                    ui.checkbox(&mut auto_remove_windows, auto_remove_label);
                 });
             });
             ui.separator();
