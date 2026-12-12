@@ -1948,6 +1948,29 @@ impl DynamicIslandApp {
             UserNotificationListener, UserNotificationListenerAccessStatus,
         };
 
+        // Enforce the seven-day local retention policy during normal polling.
+        // This only prunes the app's local history; it never removes Windows originals.
+        let previous_count = self.data.notification_center.notifications.len();
+        self.data.notification_center.prune_expired(Local::now().timestamp());
+        if self.data.notification_center.notifications.len() != previous_count {
+            let center = &self.data.notification_center;
+            self.notification_toast_queue.retain(|queued| {
+                center.notifications.iter().any(|stored| stored.id == queued.id)
+            });
+            let active_expired = self.notification_active_toast.as_ref().is_some_and(|active| {
+                !center.notifications.iter().any(|stored| stored.id == active.id)
+            });
+            if active_expired {
+                self.notification_active_toast = None;
+                self.notification_toast_started_at = None;
+                self.notification_toast_until = None;
+            }
+            self.data_status = match save_app_data(&self.data) {
+                Ok(()) => "Срок хранения старых уведомлений истёк; история обновлена".to_owned(),
+                Err(error) => format!("Не удалось сохранить очистку старых уведомлений: {error}"),
+            };
+        }
+
         // Complete the previous WinRT request without blocking the UI thread.
         let completed = self.notification_poll_operation.as_ref().and_then(|operation| {
             match operation.Status() {
