@@ -2198,7 +2198,7 @@ impl DynamicIslandApp {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("АВТООЧИСТКА WINDOWS").size(10.0).strong().color(accent));
-                    ui.label(egui::RichText::new("Удалять исходное уведомление только после успешного сохранения копии здесь.")
+                    ui.label(egui::RichText::new("Удалять запись из центра уведомлений Windows после сохранения копии. Баннер Windows эта настройка не блокирует.")
                         .size(11.0).color(Color32::from_rgb(158, 170, 188)));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2268,7 +2268,7 @@ impl DynamicIslandApp {
                     ui.add_space(20.0);
                     ui.label(egui::RichText::new("♧").size(36.0).color(Color32::from_rgb(125, 145, 170)));
                     ui.label(egui::RichText::new("Пока уведомлений нет").size(16.0).strong().color(Color32::WHITE));
-                    ui.label(egui::RichText::new("Подключение к системному источнику уведомлений Windows — следующий этап разработки 0.6.0.")
+                    ui.label(egui::RichText::new("Здесь появятся уведомления после предоставления Dynamic Island RU доступа в настройках Windows.")
                         .size(11.0).color(Color32::from_rgb(145, 160, 181)));
                     ui.add_space(20.0);
                 });
