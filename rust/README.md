@@ -278,3 +278,8 @@ The profile store (design-profiles.json) is authoritative; settings.json is main
 
 
 Recovery regression coverage also simulates a corrupt primary, a valid backup, and a leftover temporary file from an interrupted write. It verifies recovery from the last committed profile store, ignores the incomplete temp file, and preserves the recovered backup after the next successful save.
+
+
+## Windows notifications and application icon
+
+Fresh Windows notifications imported after the initial listener snapshot are queued and cause a hidden island to open so the notification card can be surfaced. The native window continues to suppress itself over fullscreen applications. Windows notification access must be granted to the app. The new brand artwork source is `assets/Dynamic_Island_RU_Icon.svg`; the embedded `.ico` resource has not yet been replaced.
