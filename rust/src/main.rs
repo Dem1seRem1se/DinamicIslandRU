@@ -6,7 +6,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use std::path::PathBuf;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::thread;
 use serde::{Deserialize, Serialize};
@@ -1591,6 +1591,10 @@ struct DynamicIslandApp {
     notification_poll_operation: Option<windows::Foundation::IAsyncOperation<windows::Foundation::Collections::IVectorView<windows::UI::Notifications::UserNotification>>>,
     #[cfg(windows)]
     notification_last_poll: Instant,
+    notification_initial_snapshot_loaded: bool,
+    notification_toast_queue: VecDeque<notifications::NotificationItem>,
+    notification_active_toast: Option<notifications::NotificationItem>,
+    notification_toast_until: Option<Instant>,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
@@ -1706,6 +1710,10 @@ impl DynamicIslandApp {
             notification_poll_operation: None,
             #[cfg(windows)]
             notification_last_poll: Instant::now(),
+            notification_initial_snapshot_loaded: false,
+            notification_toast_queue: VecDeque::new(),
+            notification_active_toast: None,
+            notification_toast_until: None,
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
@@ -1960,14 +1968,20 @@ impl DynamicIslandApp {
                         if let Some(item) = Self::notification_item_from_windows(&notification) {
                             let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
-                            if self.data.notification_center.ingest(item, now) {
+                            let should_queue_toast = self.data.notification_center.should_surface(&item);
+                            if self.data.notification_center.ingest(item.clone(), now) {
                                 changed = true;
+                                // The first listener snapshot is existing Windows history, not new activity.
+                                if self.notification_initial_snapshot_loaded && should_queue_toast {
+                                    self.notification_toast_queue.push_back(item);
+                                }
                                 if let Some(id) = windows_id {
                                     imported_windows_ids.push(id);
                                 }
                             }
                         }
                     }
+                    self.notification_initial_snapshot_loaded = true;
                     if changed {
                         match save_app_data(&self.data) {
                             Ok(()) => {
@@ -2029,6 +2043,31 @@ impl DynamicIslandApp {
             ctx.request_repaint_after(Duration::from_millis(150));
         } else {
             ctx.request_repaint_after(Duration::from_secs(3));
+        }
+    }
+
+    #[cfg(windows)]
+    fn advance_notification_toast(&mut self, ctx: &egui::Context) {
+        if self.data.notification_center.do_not_disturb {
+            self.notification_toast_queue.clear();
+            self.notification_active_toast = None;
+            self.notification_toast_until = None;
+            return;
+        }
+
+        if self.notification_toast_until.is_some_and(|until| Instant::now() >= until) {
+            self.notification_active_toast = None;
+            self.notification_toast_until = None;
+        }
+        if self.notification_active_toast.is_none() {
+            if let Some(next) = self.notification_toast_queue.pop_front() {
+                let duration = self.data.notification_center.toast_duration_secs.clamp(3, 10);
+                self.notification_active_toast = Some(next);
+                self.notification_toast_until = Some(Instant::now() + Duration::from_secs(duration as u64));
+            }
+        }
+        if self.notification_active_toast.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 
@@ -3143,6 +3182,8 @@ impl eframe::App for DynamicIslandApp {
         #[cfg(windows)]
         self.poll_windows_notifications(ctx);
         #[cfg(windows)]
+        self.advance_notification_toast(ctx);
+        #[cfg(windows)]
         self.process_native_island_events(ctx);
         if let Ok(mut pending) = self.focus_command.lock() {
             if let Some(command) = pending.take() {
@@ -3756,6 +3797,36 @@ impl DynamicIslandApp {
                 Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 169.0, 18.0, 18.0, 15.0, accent_rgba, true, false);
                 Self::native_add_hit(&mut snapshot, tab_x, 163.0, 24.0, 32.0, Action::AddTab);
                 self.native_add_selected_tab_content(&mut snapshot, &media, 198.0, 620.0, &main, &muted);
+            }
+        }
+
+        if snapshot.visible {
+            if let Some(toast) = self.notification_active_toast.as_ref() {
+                let (base_width, base_height) = match mode {
+                    Mode::Minimal => (190.0, 48.0),
+                    Mode::Compact => (460.0, 96.0),
+                    Mode::CompactExpanded => (460.0, 224.0),
+                    Mode::Full => (660.0, 296.0),
+                };
+                snapshot.toast_height = 88;
+                let x = 8.0;
+                let y = base_height + 8.0;
+                let width = base_width - 16.0;
+                Self::native_add_shape(&mut snapshot, x, y, width, 72.0, 18.0,
+                    [24, 30, 42, 248], [accent[0], accent[1], accent[2], 115]);
+                Self::native_add_shape(&mut snapshot, x + 1.0, y + 12.0, 3.0, 48.0, 2.0,
+                    [accent[0], accent[1], accent[2], 235], [accent[0], accent[1], accent[2], 0]);
+                let app = toast.app_name.chars().take(32).collect::<String>();
+                let title = toast.title.chars().take(48).collect::<String>();
+                let body = toast.body.chars().take(76).collect::<String>();
+                Self::native_add_text(&mut snapshot, app, x + 12.0, y + 7.0, width - 24.0, 14.0,
+                    9.0, [accent[0], accent[1], accent[2], 255], true, false);
+                Self::native_add_text(&mut snapshot, title, x + 12.0, y + 23.0, width - 24.0, 18.0,
+                    12.0, main, true, false);
+                if !body.is_empty() {
+                    Self::native_add_text(&mut snapshot, body, x + 12.0, y + 44.0, width - 24.0, 18.0,
+                        9.5, muted, false, false);
+                }
             }
         }
         snapshot
