@@ -6,10 +6,10 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 # Dynamic Island RU — Rust / Native Direct2D Island
 
-**Base branch:** `rust/wgpu-prototype`  
-**Current development branch:** `rust/wgpu-prototype`  
-**Application baseline:** `0.5.0`  
-**Next target:** `0.6.0` (notification center in active development; no release tag or GitHub Release)  
+**Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
+**Current development branch:** `0.7.0-customization`  
+**Application baseline:** `0.6.0` (not released; awaiting user testing)  
+**Next target:** `0.7.0` (design profiles, JSON import/export, preview and validation; isolated branch; no release tag or GitHub Release)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -266,3 +266,7 @@ Optional Windows cleanup removes imported notification entries from the Windows 
 ## Notification center — 0.6.0 work in progress
 
 The local notification history supports per-application popup preferences, Do Not Disturb, read/dismiss actions, and bulk removal of read entries. Bulk cleanup preserves unread notifications and removes matching queued or active island cards. Local history cleanup does not remove original Windows notifications; the separate opt-in Windows cleanup setting is only applied after the local copy has been saved. Windows notification access requires explicit user permission. This feature set is still under development and has not been released.
+
+## 0.7.0 development isolation
+
+All 0.7.0 work is performed on `0.7.0-customization`, created from the 0.6.0 baseline. Do not merge or cherry-pick into `rust/wgpu-prototype` until the user finishes testing 0.6.0 and explicitly approves integration. Design profiles are stored separately from app data (`data.json`) so switching appearance never changes tasks, notes, calendar events or notification history.

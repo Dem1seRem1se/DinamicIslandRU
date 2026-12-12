@@ -1245,6 +1245,155 @@ fn save_design(settings: &DesignSettings) -> Result<(), String> {
     save_design_to(&settings_path(), settings)
 }
 
+
+const DESIGN_PROFILE_SCHEMA_VERSION: u32 = 1;
+const MAX_DESIGN_PROFILES: usize = 20;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct DesignProfile {
+    id: String,
+    name: String,
+    design: DesignSettings,
+}
+impl Default for DesignProfile {
+    fn default() -> Self {
+        Self { id: "default".to_owned(), name: "Основной".to_owned(), design: DesignSettings::default() }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct DesignProfileStore {
+    schema_version: u32,
+    active_profile_id: String,
+    profiles: Vec<DesignProfile>,
+}
+impl Default for DesignProfileStore {
+    fn default() -> Self {
+        Self { schema_version: DESIGN_PROFILE_SCHEMA_VERSION, active_profile_id: "default".to_owned(), profiles: vec![DesignProfile::default()] }
+    }
+}
+
+fn normalize_design_settings(design: &mut DesignSettings) {
+    if !design.opacity.is_finite() { design.opacity = 0.94; }
+    design.opacity = design.opacity.clamp(0.0, 1.0);
+    if !design.glow.is_finite() { design.glow = 0.55; }
+    design.glow = design.glow.clamp(0.0, 1.0);
+    if !design.radius.is_finite() { design.radius = 0.34; }
+    design.radius = design.radius.clamp(0.12, 0.36);
+    if !design.font_size.is_finite() { design.font_size = 15.0; }
+    design.font_size = design.font_size.clamp(11.0, 24.0);
+    if !design.card_spacing.is_finite() { design.card_spacing = default_card_spacing(); }
+    design.card_spacing = design.card_spacing.clamp(4.0, 24.0);
+    if !design.island_scale.is_finite() { design.island_scale = 1.0; }
+    design.island_scale = design.island_scale.clamp(0.8, 1.2);
+    if !design.border_strength.is_finite() { design.border_strength = default_border_strength(); }
+    design.border_strength = design.border_strength.clamp(0.0, 1.0);
+    if !design.animation_intensity.is_finite() { design.animation_intensity = default_animation_intensity(); }
+    design.animation_intensity = design.animation_intensity.clamp(0.0, 1.0);
+    if design.font_family != "Стандартный" && design.font_family != "Моноширинный" {
+        design.font_family = "Стандартный".to_owned();
+    }
+    design.weather_city = design.weather_city.trim().chars().take(100).collect();
+    normalize_widget_config(design);
+}
+
+impl DesignProfileStore {
+    fn normalize(&mut self) {
+        self.schema_version = DESIGN_PROFILE_SCHEMA_VERSION;
+        let mut ids = std::collections::HashSet::new();
+        self.profiles.retain_mut(|profile| {
+            profile.id = profile.id.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(48).collect();
+            profile.name = profile.name.trim().chars().take(40).collect();
+            if profile.id.is_empty() || profile.name.is_empty() || !ids.insert(profile.id.clone()) { return false; }
+            normalize_design_settings(&mut profile.design);
+            true
+        });
+        self.profiles.truncate(MAX_DESIGN_PROFILES);
+        if self.profiles.is_empty() { self.profiles.push(DesignProfile::default()); }
+        if !self.profiles.iter().any(|profile| profile.id == self.active_profile_id) {
+            self.active_profile_id = self.profiles[0].id.clone();
+        }
+    }
+
+    fn import_design_json(json: &str) -> Result<DesignSettings, String> {
+        if json.len() > 262144 { return Err("Файл оформления превышает 256 КБ".to_owned()); }
+        let mut design: DesignSettings = serde_json::from_str(json)
+            .map_err(|error| format!("Некорректный JSON оформления: {error}"))?;
+        normalize_design_settings(&mut design);
+        Ok(design)
+    }
+
+    fn export_design_json(design: &DesignSettings) -> Result<String, String> {
+        let mut normalized = design.clone();
+        normalize_design_settings(&mut normalized);
+        serde_json::to_string_pretty(&normalized).map_err(|error| format!("Не удалось экспортировать оформление: {error}"))
+    }
+
+    fn add_profile(&mut self, name: &str, design: &DesignSettings) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 { return Err("Название профиля должно содержать от 1 до 40 символов".to_owned()); }
+        if self.profiles.len() >= MAX_DESIGN_PROFILES { return Err(format!("Можно создать не более {MAX_DESIGN_PROFILES} профилей")); }
+        let id = format!("profile-{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+        let mut design = design.clone();
+        normalize_design_settings(&mut design);
+        self.profiles.push(DesignProfile { id: id.clone(), name: name.to_owned(), design });
+        self.active_profile_id = id.clone();
+        Ok(id)
+    }
+
+    fn activate(&mut self, id: &str) -> Option<DesignSettings> {
+        let profile = self.profiles.iter().find(|profile| profile.id == id)?;
+        self.active_profile_id = id.to_owned();
+        Some(profile.design.clone())
+    }
+
+    fn remove_profile(&mut self, id: &str) -> bool {
+        if self.profiles.len() <= 1 { return false; }
+        let previous = self.profiles.len();
+        self.profiles.retain(|profile| profile.id != id);
+        if self.profiles.len() == previous { return false; }
+        if !self.profiles.iter().any(|profile| profile.id == self.active_profile_id) {
+            self.active_profile_id = self.profiles[0].id.clone();
+        }
+        true
+    }
+}
+
+fn design_profiles_path() -> PathBuf {
+    settings_path().with_file_name("design-profiles.json")
+}
+fn load_design_profiles_from(path: &std::path::Path) -> DesignProfileStore {
+    let backup = path.with_extension("json.bak");
+    let bytes = std::fs::read(path).ok().or_else(|| std::fs::read(backup).ok());
+    let mut store = bytes.and_then(|bytes| serde_json::from_slice::<DesignProfileStore>(&bytes).ok()).unwrap_or_default();
+    store.normalize();
+    store
+}
+fn save_design_profiles_to(path: &std::path::Path, store: &DesignProfileStore) -> Result<(), String> {
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога профилей")?)
+        .map_err(|error| format!("Не удалось создать каталог профилей: {error}"))?;
+    let mut normalized = store.clone();
+    normalized.normalize();
+    let bytes = serde_json::to_vec_pretty(&normalized)
+        .map_err(|error| format!("Не удалось сериализовать профили: {error}"))?;
+    let temp = path.with_extension("json.tmp");
+    let backup = path.with_extension("json.bak");
+    std::fs::write(&temp, bytes).map_err(|error| format!("Не удалось записать профили: {error}"))?;
+    if path.exists() {
+        let existing = std::fs::read(path).unwrap_or_default();
+        if serde_json::from_slice::<DesignProfileStore>(&existing).is_ok() {
+            if backup.exists() { std::fs::remove_file(&backup).map_err(|e| format!("Не удалось обновить резервную копию: {e}"))?; }
+            std::fs::rename(path, &backup).map_err(|e| format!("Не удалось создать резервную копию профилей: {e}"))?;
+        } else {
+            std::fs::remove_file(path).map_err(|e| format!("Не удалось заменить повреждённые профили: {e}"))?;
+        }
+    }
+    std::fs::rename(&temp, path).map_err(|e| format!("Не удалось сохранить профили: {e}"))?;
+    Ok(())
+}
+
 fn island_position_path() -> PathBuf {
     settings_path().with_file_name("island-position.json")
 }
@@ -4908,6 +5057,44 @@ mod app_data_tests {
             assert!((0.12..=0.36).contains(&design.radius));
         }
         assert_eq!(design.accent, [166, 181, 202]);
+    }
+
+
+    #[test]
+    fn design_profiles_round_trip_and_keep_independent_designs() {
+        let path = temporary_settings_path().with_file_name("profiles-test.json");
+        let mut store = DesignProfileStore::default();
+        let mut emerald = DesignSettings::default();
+        apply_island_preset(&mut emerald, IslandPreset::Emerald);
+        let id = store.add_profile("Изумруд", &emerald).expect("profile should be created");
+        save_design_profiles_to(&path, &store).expect("profiles should save");
+        let mut loaded = load_design_profiles_from(&path);
+        let restored = loaded.activate(&id).expect("profile should exist");
+        assert_eq!(restored.accent, emerald.accent);
+        assert_eq!(loaded.profiles.len(), 2);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profile_import_validates_and_clamps_untrusted_values() {
+        let mut design = DesignSettings::default();
+        design.opacity = f32::NAN;
+        design.font_size = 100.0;
+        let json = serde_json::to_string(&design).unwrap();
+        let imported = DesignProfileStore::import_design_json(&json).expect("valid design should import");
+        assert_eq!(imported.opacity, 0.94);
+        assert_eq!(imported.font_size, 24.0);
+        assert!(DesignProfileStore::import_design_json("{broken").is_err());
+    }
+
+    #[test]
+    fn design_profile_store_repairs_invalid_selection_and_preserves_one_profile() {
+        let mut store = DesignProfileStore::default();
+        store.active_profile_id = "missing".to_owned();
+        store.normalize();
+        assert_eq!(store.active_profile_id, "default");
+        assert!(!store.remove_profile("default"));
+        assert!(store.activate("default").is_some());
     }
 
     #[test]
