@@ -154,6 +154,13 @@ impl NotificationCenterState {
         self.recount_unread();
     }
 
+    /// Reconcile derived values after loading persisted JSON.
+    /// The stored counter may be stale after an interrupted/older save.
+    pub fn reconcile_loaded_state(&mut self) {
+        self.toast_duration_secs = self.toast_duration_secs.clamp(3, 10);
+        self.recount_unread();
+    }
+
     fn recount_unread(&mut self) {
         self.unread_count = self.notifications
             .iter()
@@ -333,5 +340,12 @@ mod tests {
         assert_eq!(legacy.toast_duration_secs, 5);
         assert!(legacy.muted_apps.is_empty());
         assert!(legacy.notifications.is_empty());
+
+        let mut stale: NotificationCenterState = serde_json::from_str(
+            r#"{"notifications":[{"id":"unread","windows_id":null,"app_name":"App","title":"Title","body":"Body","received_at":1000,"is_read":false,"is_dismissed":false}],"unread_count":99,"toast_duration_secs":99}"#
+        ).unwrap();
+        stale.reconcile_loaded_state();
+        assert_eq!(stale.unread_count, 1);
+        assert_eq!(stale.toast_duration_secs, 10);
     }
 }
