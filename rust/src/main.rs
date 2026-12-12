@@ -4583,7 +4583,7 @@ impl DynamicIslandApp {
                             }
                         }
                         if changed {
-                            if let Err(error) = save_design(&self.design) { self.settings_status = error; }
+                            if let Err(error) = self.persist_design_and_profile() { self.settings_status = error; }
                         }
                     }
                 }
