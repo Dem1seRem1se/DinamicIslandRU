@@ -1594,6 +1594,7 @@ struct DynamicIslandApp {
     notification_initial_snapshot_loaded: bool,
     notification_toast_queue: VecDeque<notifications::NotificationItem>,
     notification_active_toast: Option<notifications::NotificationItem>,
+    notification_toast_started_at: Option<Instant>,
     notification_toast_until: Option<Instant>,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
@@ -1713,6 +1714,7 @@ impl DynamicIslandApp {
             notification_initial_snapshot_loaded: false,
             notification_toast_queue: VecDeque::new(),
             notification_active_toast: None,
+            notification_toast_started_at: None,
             notification_toast_until: None,
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
@@ -2053,18 +2055,21 @@ impl DynamicIslandApp {
         if self.data.notification_center.do_not_disturb {
             self.notification_toast_queue.clear();
             self.notification_active_toast = None;
+            self.notification_toast_started_at = None;
             self.notification_toast_until = None;
             return;
         }
 
-        if self.notification_toast_until.is_some_and(|until| Instant::now() >= until) {
+        if self.notification_toast_until.is_some_and(|until| Instant::now() >= until + Duration::from_millis(240)) {
             self.notification_active_toast = None;
+            self.notification_toast_started_at = None;
             self.notification_toast_until = None;
         }
         if self.notification_active_toast.is_none() {
             if let Some(next) = self.notification_toast_queue.pop_front() {
                 let duration = self.data.notification_center.toast_duration_secs.clamp(3, 10);
                 self.notification_active_toast = Some(next);
+                self.notification_toast_started_at = Some(Instant::now());
                 self.notification_toast_until = Some(Instant::now() + Duration::from_secs(duration as u64));
             }
         }
@@ -3810,24 +3815,32 @@ impl DynamicIslandApp {
                     Mode::CompactExpanded => (460.0, 224.0),
                     Mode::Full => (660.0, 296.0),
                 };
-                snapshot.toast_height = 88;
+                let now = Instant::now();
+                let elapsed = self.notification_toast_started_at.map(|started| now.saturating_duration_since(started).as_secs_f32()).unwrap_or(0.0);
+                let duration = self.data.notification_center.toast_duration_secs.clamp(3, 10) as f32;
+                let fade_in = (elapsed / 0.22).clamp(0.0, 1.0);
+                let fade_out = self.notification_toast_until.map(|until| (until.saturating_duration_since(now).as_secs_f32() / 0.24).clamp(0.0, 1.0)).unwrap_or(1.0);
+                let opacity = fade_in.min(fade_out);
+                let slide = (1.0 - fade_in) * 14.0;
+                snapshot.toast_height = (88.0 * opacity).round() as i32;
                 let x = 8.0;
-                let y = base_height + 8.0;
+                let y = base_height + 8.0 + slide;
                 let width = base_width - 16.0;
+                let alpha = |value: u8| (value as f32 * opacity).round() as u8;
                 Self::native_add_shape(&mut snapshot, x, y, width, 72.0, 18.0,
-                    [24, 30, 42, 248], [accent[0], accent[1], accent[2], 115]);
+                    [24, 30, 42, alpha(248)], [accent[0], accent[1], accent[2], alpha(115)]);
                 Self::native_add_shape(&mut snapshot, x + 1.0, y + 12.0, 3.0, 48.0, 2.0,
-                    [accent[0], accent[1], accent[2], 235], [accent[0], accent[1], accent[2], 0]);
+                    [accent[0], accent[1], accent[2], alpha(235)], [accent[0], accent[1], accent[2], 0]);
                 let app = toast.app_name.chars().take(32).collect::<String>();
                 let title = toast.title.chars().take(48).collect::<String>();
                 let body = toast.body.chars().take(76).collect::<String>();
                 Self::native_add_text(&mut snapshot, app, x + 12.0, y + 7.0, width - 24.0, 14.0,
-                    9.0, [accent[0], accent[1], accent[2], 255], true, false);
+                    9.0, [accent[0], accent[1], accent[2], alpha(255)], true, false);
                 Self::native_add_text(&mut snapshot, title, x + 12.0, y + 23.0, width - 24.0, 18.0,
-                    12.0, main, true, false);
+                    12.0, [main[0], main[1], main[2], alpha(main[3])], true, false);
                 if !body.is_empty() {
                     Self::native_add_text(&mut snapshot, body, x + 12.0, y + 44.0, width - 24.0, 18.0,
-                        9.5, muted, false, false);
+                        9.5, [muted[0], muted[1], muted[2], alpha(muted[3])], false, false);
                 }
             }
         }
