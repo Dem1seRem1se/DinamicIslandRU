@@ -129,7 +129,7 @@ impl NotificationCenterState {
     pub fn should_surface(&self, item: &NotificationItem) -> bool {
         !self.do_not_disturb
             && !item.is_dismissed
-            && !self.muted_apps.iter().any(|app| app.trim().eq_ignore_ascii_case(item.app_name.trim()))
+            && !self.muted_apps.iter().any(|app| app.trim().to_lowercase() == item.app_name.trim().to_lowercase())
     }
 
     fn recount_unread(&mut self) {
