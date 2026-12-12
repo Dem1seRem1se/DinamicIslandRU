@@ -1296,7 +1296,17 @@ fn normalize_design_settings(design: &mut DesignSettings) {
         design.font_family = "Стандартный".to_owned();
     }
     design.weather_city = design.weather_city.trim().chars().take(100).collect();
+    if design.weather_city.is_empty() {
+        design.weather_city = default_weather_city();
+    }
     normalize_widget_config(design);
+    // Only the six tabs supported by the native island renderer may enter an imported profile.
+    const ALLOWED_TABS: [&str; 6] = ["Обзор", "Заметки", "События", "Фокус", "Музыка", "Задачи"];
+    design.island_tabs.retain(|tab| ALLOWED_TABS.contains(&tab.as_str()));
+    design.island_tabs.truncate(ALLOWED_TABS.len());
+    if design.island_tabs.is_empty() {
+        design.island_tabs = DesignSettings::default().island_tabs;
+    }
 }
 
 impl DesignProfileStore {
@@ -5275,6 +5285,17 @@ mod app_data_tests {
         assert_eq!(imported.opacity, 1.0);
         assert_eq!(imported.font_size, 24.0);
         assert!(DesignProfileStore::import_design_json("{broken").is_err());
+    }
+
+    #[test]
+    fn design_profile_import_discards_unknown_tabs_and_restores_empty_city() {
+        let mut design = DesignSettings::default();
+        design.island_tabs = vec!["Обзор".to_owned(), "Вкладка-инъекция".to_owned(), "Музыка".to_owned()];
+        design.weather_city = "   ".to_owned();
+        let json = serde_json::to_string(&design).unwrap();
+        let imported = DesignProfileStore::import_design_json(&json).expect("profile should import");
+        assert_eq!(imported.island_tabs, vec!["Обзор".to_owned(), "Музыка".to_owned()]);
+        assert_eq!(imported.weather_city, default_weather_city());
     }
 
     #[test]
