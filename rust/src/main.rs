@@ -1953,19 +1953,45 @@ impl DynamicIslandApp {
             match result {
                 Ok(items) => {
                     let mut changed = false;
+                    let mut imported_windows_ids = Vec::new();
                     let count = items.Size().unwrap_or(0);
                     for index in 0..count {
                         let Ok(notification) = items.GetAt(index) else { continue; };
                         if let Some(item) = Self::notification_item_from_windows(&notification) {
+                            let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
-                            changed |= self.data.notification_center.ingest(item, now);
+                            if self.data.notification_center.ingest(item, now) {
+                                changed = true;
+                                if let Some(id) = windows_id {
+                                    imported_windows_ids.push(id);
+                                }
+                            }
                         }
                     }
                     if changed {
-                        self.data_status = match save_app_data(&self.data) {
-                            Ok(()) => "Получены и сохранены уведомления Windows".to_owned(),
-                            Err(error) => format!("Не удалось сохранить уведомления: {error}"),
-                        };
+                        match save_app_data(&self.data) {
+                            Ok(()) => {
+                                self.data_status = "Получены и сохранены уведомления Windows".to_owned();
+                                // Never remove the Windows copy until the local history is safely persisted.
+                                if self.data.notification_center.auto_remove_windows && !imported_windows_ids.is_empty() {
+                                    match UserNotificationListener::Current() {
+                                        Ok(listener) => {
+                                            for id in imported_windows_ids {
+                                                if let Err(error) = listener.RemoveNotification(id) {
+                                                    self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
+                                                }
+                                            }
+                                        }
+                                        Err(error) => {
+                                            self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
+                                        }
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                self.data_status = format!("Не удалось сохранить уведомления: {error}");
+                            }
+                        }
                     }
                 }
                 Err(error) => {
@@ -2057,6 +2083,7 @@ impl DynamicIslandApp {
 
         Some(notifications::NotificationItem {
             id: format!("windows:{notification_id}:{received_at}"),
+            windows_id: Some(notification_id),
             app_name,
             title,
             body,
@@ -2073,6 +2100,7 @@ impl DynamicIslandApp {
         #[cfg(windows)]
         let mut request_windows_access = false;
         let mut do_not_disturb = self.data.notification_center.do_not_disturb;
+        let mut auto_remove_windows = self.data.notification_center.auto_remove_windows;
         let mut mark_all_read = false;
         let mut clear_dismissed = false;
         glass_panel(ui, accent, 16, |ui| {
@@ -2102,6 +2130,17 @@ impl DynamicIslandApp {
             });
             ui.separator();
             ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("АВТООЧИСТКА WINDOWS").size(10.0).strong().color(accent));
+                    ui.label(egui::RichText::new("Удалять исходное уведомление только после успешного сохранения копии здесь.")
+                        .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                });
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.checkbox(&mut auto_remove_windows, if auto_remove_windows { "Включена" } else { "Выключена" });
+                });
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
                 ui.label(format!("Непрочитано: {}", self.data.notification_center.unread_count));
                 if ui.button("Прочитать все").clicked() { mark_all_read = true; }
                 if ui.button("Очистить скрытые").clicked() { clear_dismissed = true; }
@@ -2123,6 +2162,10 @@ impl DynamicIslandApp {
         let mut changed = false;
         if do_not_disturb != self.data.notification_center.do_not_disturb {
             self.data.notification_center.do_not_disturb = do_not_disturb;
+            changed = true;
+        }
+        if auto_remove_windows != self.data.notification_center.auto_remove_windows {
+            self.data.notification_center.auto_remove_windows = auto_remove_windows;
             changed = true;
         }
         if mark_all_read {
