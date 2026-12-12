@@ -2224,6 +2224,41 @@ impl DynamicIslandApp {
             });
         });
 
+
+        let mut muted_apps = self.data.notification_center.muted_apps.clone();
+        let mut app_preferences_changed = false;
+        let mut app_names: Vec<String> = self.data.notification_center.notifications.iter()
+            .map(|item| item.app_name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .collect();
+        app_names.sort_by_key(|name| name.to_lowercase());
+        app_names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+        glass_panel(ui, accent, 14, |ui| {
+            ui.label(egui::RichText::new("ВСПЛЫВАЮЩИЕ КАРТОЧКИ ПО ПРИЛОЖЕНИЯМ").size(10.0).strong().color(accent));
+            ui.label(egui::RichText::new("Отключённые приложения останутся в истории, но не будут показывать карточки под островом.")
+                .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+            ui.add_space(6.0);
+            if app_names.is_empty() {
+                ui.label(egui::RichText::new("Список появится после получения первых уведомлений.")
+                    .size(11.0).color(Color32::from_rgb(135, 148, 166)));
+            } else {
+                egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                    for app_name in &app_names {
+                        let mut show_toasts = !muted_apps.iter()
+                            .any(|muted| muted.eq_ignore_ascii_case(app_name));
+                        if ui.checkbox(&mut show_toasts, app_name).changed() {
+                            if show_toasts {
+                                muted_apps.retain(|muted| !muted.eq_ignore_ascii_case(app_name));
+                            } else if !muted_apps.iter().any(|muted| muted.eq_ignore_ascii_case(app_name)) {
+                                muted_apps.push(app_name.clone());
+                            }
+                            app_preferences_changed = true;
+                        }
+                    }
+                });
+            }
+        });
+
         #[cfg(windows)]
         if request_windows_access {
             use windows::UI::Notifications::Management::UserNotificationListener;
@@ -2236,7 +2271,11 @@ impl DynamicIslandApp {
             }
         }
 
-        let mut changed = false;
+        let mut changed = app_preferences_changed;
+        if muted_apps != self.data.notification_center.muted_apps {
+            self.data.notification_center.muted_apps = muted_apps;
+            changed = true;
+        }
         if do_not_disturb != self.data.notification_center.do_not_disturb {
             self.data.notification_center.do_not_disturb = do_not_disturb;
             changed = true;
