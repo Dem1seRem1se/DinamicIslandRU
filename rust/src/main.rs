@@ -2001,9 +2001,9 @@ impl DynamicIslandApp {
                         if let Some(item) = Self::notification_item_from_windows(&notification) {
                             let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
-                            let should_queue_toast = self.data.notification_center.should_surface(&item);
                             if self.data.notification_center.ingest(item.clone(), now) {
                                 changed = true;
+                                let should_queue_toast = self.data.notification_center.should_surface(&item);
                                 // The first listener snapshot is existing Windows history, not new activity.
                                 if self.notification_initial_snapshot_loaded && should_queue_toast {
                                     if self.notification_toast_queue.len() < 20 {

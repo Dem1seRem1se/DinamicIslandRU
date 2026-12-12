@@ -146,7 +146,9 @@ impl NotificationCenterState {
         // Toast queues hold snapshots. Always consult the current history record
         // when available so marking an item read/dismissed also suppresses an
         // already-queued or currently displayed snapshot.
-        let current = self.notifications.iter().find(|stored| stored.id == item.id).unwrap_or(item);
+        let Some(current) = self.notifications.iter().find(|stored| stored.id == item.id) else {
+            return false;
+        };
         !self.do_not_disturb
             && !current.is_read
             && !current.is_dismissed
@@ -331,8 +333,38 @@ mod tests {
         assert_eq!(state.notifications.len(), 2);
 
         state.prune_expired(boundary);
+        assert_eq!(state.notifications.len(), 1);
+        assert_eq!(state.notifications.front().unwrap().id, "at-boundary");
+        assert_eq!(state.unread_count, 1);
+        state.prune_expired(boundary + 1);
         assert!(state.notifications.is_empty());
         assert_eq!(state.unread_count, 0);
+    }
+
+    #[test]
+    fn stale_toast_snapshot_is_not_surfaceable_after_history_record_is_removed() {
+        let mut state = NotificationCenterState::default();
+        let stale = item("removed", 10_000);
+        assert!(state.ingest(stale.clone(), 10_000));
+        assert!(state.should_surface(&stale));
+
+        assert_eq!(state.clear_read(), 0);
+        state.notifications.clear();
+        state.recount_unread();
+        assert!(!state.should_surface(&stale));
+    }
+
+    #[test]
+    fn stale_toast_snapshot_uses_current_read_and_dismissed_state() {
+        let mut state = NotificationCenterState::default();
+        let stale = item("changed", 10_000);
+        assert!(state.ingest(stale.clone(), 10_000));
+        assert!(state.should_surface(&stale));
+
+        assert!(state.mark_read("changed"));
+        assert!(!state.should_surface(&stale));
+        assert!(state.dismiss("changed"));
+        assert!(!state.should_surface(&stale));
     }
 
     #[test]
