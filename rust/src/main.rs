@@ -3293,11 +3293,17 @@ impl DynamicIslandApp {
                         match self.design_profiles.add_profile(suggested_name, &imported) {
                             Ok(id) => {
                                 self.profile_selected_id = id;
+                                self.design = imported;
+                                apply_app_style(ui.ctx(), &self.design);
+                                self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                                self.profile_preview_original = None;
                                 self.profile_import_json.clear();
                                 self.profile_name_input.clear();
-                                self.settings_status = match save_design_profiles(&self.design_profiles) {
-                                    Ok(()) => "Оформление импортировано в новый профиль".to_owned(),
-                                    Err(error) => format!("Профиль создан, но не сохранён: {error}"),
+                                let design_result = save_design(&self.design);
+                                let profiles_result = save_design_profiles(&self.design_profiles);
+                                self.settings_status = match (design_result, profiles_result) {
+                                    (Ok(()), Ok(())) => "Оформление импортировано и применено".to_owned(),
+                                    (Err(error), _) | (_, Err(error)) => format!("Оформление применено, ошибка сохранения: {error}"),
                                 };
                             }
                             Err(error) => self.settings_status = error,
