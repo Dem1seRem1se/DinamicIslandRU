@@ -1587,6 +1587,10 @@ struct DynamicIslandApp {
     notification_access_status: String,
     #[cfg(windows)]
     notification_access_operation: Option<windows::Foundation::IAsyncOperation<windows::UI::Notifications::Management::UserNotificationListenerAccessStatus>>,
+    #[cfg(windows)]
+    notification_poll_operation: Option<windows::Foundation::IAsyncOperation<windows::Foundation::Collections::IVectorView<windows::UI::Notifications::UserNotification>>>,
+    #[cfg(windows)]
+    notification_last_poll: Instant,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
@@ -1698,6 +1702,10 @@ impl DynamicIslandApp {
             notification_access_status,
             #[cfg(windows)]
             notification_access_operation: None,
+            #[cfg(windows)]
+            notification_poll_operation: None,
+            #[cfg(windows)]
+            notification_last_poll: Instant::now(),
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
@@ -1912,6 +1920,147 @@ impl DynamicIslandApp {
         } else if self.notification_access_operation.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
+    }
+
+    #[cfg(windows)]
+    fn poll_windows_notifications(&mut self, ctx: &egui::Context) {
+        use windows::Foundation::AsyncStatus;
+        use windows::UI::Notifications::{
+            KnownNotificationBindings, NotificationKinds, UserNotification,
+        };
+        use windows::UI::Notifications::Management::{
+            UserNotificationListener, UserNotificationListenerAccessStatus,
+        };
+
+        // Complete the previous WinRT request without blocking the UI thread.
+        let completed = self.notification_poll_operation.as_ref().and_then(|operation| {
+            match operation.Status() {
+                Ok(AsyncStatus::Completed) => Some(operation.GetResults()),
+                Ok(AsyncStatus::Error) => Some(Err(windows::core::Error::from_hresult(
+                    operation.ErrorCode().unwrap_or(windows::Win32::Foundation::E_FAIL),
+                ))),
+                Ok(AsyncStatus::Canceled) => None,
+                Ok(AsyncStatus::Started) => None,
+                Err(error) => Some(Err(error)),
+            }
+        });
+
+        if let Some(result) = completed {
+            self.notification_poll_operation = None;
+            match result {
+                Ok(items) => {
+                    let mut changed = false;
+                    let count = items.Size().unwrap_or(0);
+                    for index in 0..count {
+                        let Ok(notification) = items.GetAt(index) else { continue; };
+                        if let Some(item) = Self::notification_item_from_windows(&notification) {
+                            let now = Local::now().timestamp();
+                            changed |= self.data.notification_center.ingest(item, now);
+                        }
+                    }
+                    if changed {
+                        self.data_status = match save_app_data(&self.data) {
+                            Ok(()) => "Получены и сохранены уведомления Windows".to_owned(),
+                            Err(error) => format!("Не удалось сохранить уведомления: {error}"),
+                        };
+                    }
+                }
+                Err(error) => {
+                    self.notification_access_status =
+                        format!("Не удалось прочитать уведомления Windows: {error}");
+                }
+            }
+        }
+
+        // Poll at a low frequency. WinRT returns an async operation, so the UI remains responsive.
+        if self.notification_poll_operation.is_none()
+            && self.notification_last_poll.elapsed() >= Duration::from_secs(3)
+        {
+            self.notification_last_poll = Instant::now();
+            match UserNotificationListener::Current().and_then(|listener| {
+                let status = listener.GetAccessStatus()?;
+                if status != UserNotificationListenerAccessStatus::Allowed {
+                    return Ok(None);
+                }
+                listener.GetNotificationsAsync(NotificationKinds::Toast).map(Some)
+            }) {
+                Ok(Some(operation)) => {
+                    self.notification_poll_operation = Some(operation);
+                    ctx.request_repaint_after(Duration::from_millis(150));
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    self.notification_access_status =
+                        format!("Слушатель уведомлений Windows недоступен: {error}");
+                }
+            }
+        }
+
+        if self.notification_poll_operation.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        } else {
+            ctx.request_repaint_after(Duration::from_secs(3));
+        }
+    }
+
+    #[cfg(windows)]
+    fn notification_item_from_windows(
+        notification: &windows::UI::Notifications::UserNotification,
+    ) -> Option<notifications::NotificationItem> {
+        use windows::UI::Notifications::KnownNotificationBindings;
+
+        let notification_id = notification.Id().ok()?;
+        let received_at = notification.CreationTime()
+            .map(|value| {
+                // WinRT DateTime is measured in 100-nanosecond intervals since 1601-01-01 UTC.
+                (value.UniversalTime - 116_444_736_000_000_000_i64) / 10_000_000
+            })
+            .unwrap_or_else(|_| Local::now().timestamp());
+
+        let app_name = notification.AppInfo()
+            .and_then(|app| app.DisplayInfo())
+            .and_then(|display| display.DisplayName())
+            .map(|name| name.to_string())
+            .unwrap_or_else(|_| "Приложение Windows".to_owned());
+
+        let mut text_elements = Vec::new();
+        if let (Ok(content), Ok(template)) = (
+            notification.Notification(),
+            KnownNotificationBindings::ToastGeneric(),
+        ) {
+            if let Ok(visual) = content.Visual() {
+                if let Ok(binding) = visual.GetBinding(&template) {
+                    if let Ok(elements) = binding.GetTextElements() {
+                        for index in 0..elements.Size().unwrap_or(0) {
+                            if let Ok(element) = elements.GetAt(index) {
+                                if let Ok(text) = element.Text() {
+                                    let value = text.to_string();
+                                    if !value.trim().is_empty() {
+                                        text_elements.push(value);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let title = text_elements.first().cloned().unwrap_or_default();
+        let body = text_elements.iter().skip(1).cloned().collect::<Vec<_>>().join("\n");
+        if title.trim().is_empty() && body.trim().is_empty() {
+            return None;
+        }
+
+        Some(notifications::NotificationItem {
+            id: format!("windows:{notification_id}:{received_at}"),
+            app_name,
+            title,
+            body,
+            received_at,
+            is_read: false,
+            is_dismissed: false,
+        })
     }
 
     fn show_notifications(&mut self, ui: &mut egui::Ui) {
@@ -2929,6 +3078,8 @@ impl eframe::App for DynamicIslandApp {
         self.process_tray_actions(ctx);
         #[cfg(windows)]
         self.poll_notification_access(ctx);
+        #[cfg(windows)]
+        self.poll_windows_notifications(ctx);
         #[cfg(windows)]
         self.process_native_island_events(ctx);
         if let Ok(mut pending) = self.focus_command.lock() {
