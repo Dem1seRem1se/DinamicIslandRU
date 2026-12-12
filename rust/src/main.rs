@@ -1841,6 +1841,12 @@ struct DynamicIslandApp {
 }
 
 impl DynamicIslandApp {
+    fn persist_design_and_profile(&mut self) -> Result<(), String> {
+        self.design_profiles.update_active_design(&self.design);
+        save_design(&self.design)?;
+        save_design_profiles(&self.design_profiles)
+    }
+
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut design = load_design();
         let profiles_path = design_profiles_path();
@@ -3209,11 +3215,9 @@ impl DynamicIslandApp {
                         self.profile_preview_original = None;
                         apply_app_style(ui.ctx(), &self.design);
                         self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
-                        let a = save_design(&self.design);
-                        let b = save_design_profiles(&self.design_profiles);
-                        self.settings_status = match (a, b) {
-                            (Ok(()), Ok(())) => "Профиль оформления применён".to_owned(),
-                            (Err(error), _) | (_, Err(error)) => format!("Профиль применён, ошибка сохранения: {error}"),
+                        self.settings_status = match self.persist_design_and_profile() {
+                            Ok(()) => "Профиль оформления применён".to_owned(),
+                            Err(error) => format!("Профиль применён, ошибка сохранения: {error}"),
                         };
                     }
                 }
@@ -3268,7 +3272,7 @@ impl DynamicIslandApp {
                         if let Some(design) = self.design_profiles.activate(&self.profile_selected_id) {
                             self.design = design;
                             apply_app_style(ui.ctx(), &self.design);
-                            let _ = save_design(&self.design);
+                            let _ = self.persist_design_and_profile();
                         }
                         self.profile_preview_original = None;
                         self.settings_status = match save_design_profiles(&self.design_profiles) {
@@ -3309,11 +3313,9 @@ impl DynamicIslandApp {
                                 self.profile_preview_original = None;
                                 self.profile_import_json.clear();
                                 self.profile_name_input.clear();
-                                let design_result = save_design(&self.design);
-                                let profiles_result = save_design_profiles(&self.design_profiles);
-                                self.settings_status = match (design_result, profiles_result) {
-                                    (Ok(()), Ok(())) => "Оформление импортировано и применено".to_owned(),
-                                    (Err(error), _) | (_, Err(error)) => format!("Оформление применено, ошибка сохранения: {error}"),
+                                self.settings_status = match self.persist_design_and_profile() {
+                                    Ok(()) => "Оформление импортировано и применено".to_owned(),
+                                    Err(error) => format!("Оформление применено, ошибка сохранения: {error}"),
                                 };
                             }
                             Err(error) => self.settings_status = error,
@@ -3494,7 +3496,7 @@ impl DynamicIslandApp {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new("Сохранить конфигурацию").fill(accent)).clicked() {
                         self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
-                        self.settings_status = match save_design(&self.design) {
+                        self.settings_status = match self.persist_design_and_profile() {
                             Ok(()) => "Конфигурация острова сохранена".to_owned(),
                             Err(error) => format!("Ошибка сохранения: {error}"),
                         };
@@ -3549,7 +3551,7 @@ impl DynamicIslandApp {
             ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
             if ui.add(egui::Button::new("Применить и сохранить всё оформление").fill(accent)).clicked() {
                 apply_app_style(ui.ctx(), &self.design);
-                self.settings_status = match save_design(&self.design) {
+                self.settings_status = match self.persist_design_and_profile() {
                     Ok(()) => "Оформление острова сохранено".to_owned(),
                     Err(error) => format!("Ошибка сохранения: {error}"),
                 };
@@ -3611,7 +3613,7 @@ impl DynamicIslandApp {
                     let city = self.weather_city_input.trim().to_owned();
                     self.design.weather_city = city.clone();
                     let send_result = self.weather_commands.send(city);
-                    self.settings_status = match (send_result, save_design(&self.design)) {
+                    self.settings_status = match (send_result, self.persist_design_and_profile()) {
                         (Ok(()), Ok(())) => "Город сохранён. Погода обновляется в фоне.".to_owned(),
                         (Err(error), _) => format!("Не удалось передать запрос погоде: {error}"),
                         (_, Err(error)) => format!("Город применён, но настройки не сохранены: {error}"),
@@ -4566,7 +4568,7 @@ impl DynamicIslandApp {
                             }
                         }
                         if changed {
-                            if let Err(error) = save_design(&self.design) { self.settings_status = error; }
+                            if let Err(error) = self.persist_design_and_profile() { self.settings_status = error; }
                         }
                     }
                     Action::RemoveTab(tab) => {
