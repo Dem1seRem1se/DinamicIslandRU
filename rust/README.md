@@ -93,7 +93,7 @@ The 0.4.1 milestone is implemented on the main development branch `rust/wgpu-pro
 
 - **0.4.1:** implementation and Windows verification complete; release candidate prepared, publication pending explicit approval.
 - **0.5.0:** music center, player selection, adaptive media polling, bounded metadata/artwork caches and playback-error feedback implemented; release-candidate packaging and final Windows runtime review pending.
-- **0.6.0:** Windows notification center and Do Not Disturb.
+- **0.6.0:** Windows notification center and Do Not Disturb. The history view includes non-destructive All / Unread / Read filters and case-insensitive search across application names, titles and message bodies; the search and filter remain active while navigating between app pages.
 - **0.7.0:** advanced themes, profiles, design customization and import/export.
 - **0.8.0:** application integration/automation and full bug-report workflow.
 - **0.9.0:** synchronization architecture for settings and user data, designed with a future Android client in mind.
