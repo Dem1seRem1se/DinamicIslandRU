@@ -2101,6 +2101,7 @@ impl DynamicIslandApp {
         let mut request_windows_access = false;
         let mut do_not_disturb = self.data.notification_center.do_not_disturb;
         let mut auto_remove_windows = self.data.notification_center.auto_remove_windows;
+        let mut toast_duration_secs = self.data.notification_center.toast_duration_secs.clamp(3, 10);
         let mut mark_all_read = false;
         let mut clear_dismissed = false;
         glass_panel(ui, accent, 16, |ui| {
@@ -2142,6 +2143,16 @@ impl DynamicIslandApp {
             });
             ui.separator();
             ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("ВРЕМЯ ПОКАЗА КАРТОЧКИ").size(10.0).strong().color(accent));
+                    ui.label(egui::RichText::new("Сколько секунд уведомление остаётся под островом.").size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                });
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add(egui::Slider::new(&mut toast_duration_secs, 3..=10).suffix(" сек."));
+                });
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
                 ui.label(format!("Непрочитано: {}", self.data.notification_center.unread_count));
                 if ui.button("Прочитать все").clicked() { mark_all_read = true; }
                 if ui.button("Очистить скрытые").clicked() { clear_dismissed = true; }
@@ -2167,6 +2178,10 @@ impl DynamicIslandApp {
         }
         if auto_remove_windows != self.data.notification_center.auto_remove_windows {
             self.data.notification_center.auto_remove_windows = auto_remove_windows;
+            changed = true;
+        }
+        if toast_duration_secs != self.data.notification_center.toast_duration_secs {
+            self.data.notification_center.toast_duration_secs = toast_duration_secs;
             changed = true;
         }
         if mark_all_read {
