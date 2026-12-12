@@ -10,6 +10,9 @@ pub const NOTIFICATION_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
 pub struct NotificationItem {
     /// Stable source identifier (Windows notification ID when available).
     pub id: String,
+    /// Original Windows toast ID, retained for optional removal after persistence.
+    #[serde(default)]
+    pub windows_id: Option<u32>,
     pub app_name: String,
     pub title: String,
     pub body: String,
@@ -36,6 +39,8 @@ pub struct NotificationCenterState {
     /// App-level quiet mode. It suppresses Dynamic Island notification surfaces;
     /// it does not change Windows Focus Assist or system notification settings.
     pub do_not_disturb: bool,
+    /// Remove imported Windows notifications only after the local copy is saved.
+    pub auto_remove_windows: bool,
     pub unread_count: usize,
 }
 
@@ -44,6 +49,7 @@ impl Default for NotificationCenterState {
         Self {
             notifications: VecDeque::new(),
             do_not_disturb: false,
+            auto_remove_windows: false,
             unread_count: 0,
         }
     }
@@ -121,6 +127,7 @@ mod tests {
     fn item(id: &str, received_at: i64) -> NotificationItem {
         NotificationItem {
             id: id.to_owned(),
+            windows_id: None,
             app_name: "Тестовое приложение".to_owned(),
             title: "Новое уведомление".to_owned(),
             body: "Текст уведомления".to_owned(),
