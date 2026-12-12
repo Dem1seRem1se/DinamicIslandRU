@@ -68,6 +68,10 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 Ветка `rust/wgpu-prototype` — единственная поддерживаемая версия Dynamic Island RU. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
 
+## Windows notification center — 0.6.0 (in development)
+
+The Windows notification listener requires explicit user permission and polls toast notifications asynchronously. Imported notifications are persisted in the app-local history under `%APPDATA%\\DynamicIslandRU-Rust`; the first snapshot is treated as existing history, not new activity. Toast cards are queued separately (maximum 20), can be suppressed globally with the app-local Do Not Disturb mode or per application, and are not shown after an item is read or dismissed. The local history supports search and read-status filters. Bulk history actions are intentionally distinct: **Hide read** marks read entries as dismissed but keeps their records; **Delete read** removes only read local records; **Clear hidden** removes dismissed local records. The seven-day retention policy applies only to local history. Optional Windows notification-center cleanup is disabled by default and removes a Windows record only after the local copy has been saved; it does not block the original Windows banner. App-local Do Not Disturb does not change Windows Focus Assist.
+
 ## Data safety
 
 The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Import from the Python app will be an explicit, one-way migration step.
