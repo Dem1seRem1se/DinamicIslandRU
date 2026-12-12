@@ -328,6 +328,16 @@ mod tests {
     }
 
     #[test]
+    fn reconciliation_repairs_stale_unread_count_after_deserialization() {
+        let json = r#"{"notifications":[{"id":"one","app_name":"App","title":"Title","body":"Body","received_at":1000,"is_read":false,"is_dismissed":false},{"id":"two","app_name":"App","title":"Title","body":"Body","received_at":1001,"is_read":true}],"unread_count":99}"#;
+        let mut state: NotificationCenterState = serde_json::from_str(json).unwrap();
+        assert_eq!(state.unread_count, 99);
+        state.reconcile();
+        assert_eq!(state.unread_count, 1);
+        assert!(!state.notifications.back().unwrap().is_dismissed);
+    }
+
+    #[test]
     fn notification_state_round_trips_and_legacy_empty_data_uses_defaults() {
         let mut state = NotificationCenterState::default();
         state.do_not_disturb = true;
