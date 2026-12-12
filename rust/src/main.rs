@@ -5333,6 +5333,29 @@ mod app_data_tests {
     }
 
     #[test]
+    fn design_profile_edits_update_only_the_active_profile() {
+        let mut store = DesignProfileStore::default();
+        let mut second = DesignSettings::default();
+        apply_island_preset(&mut second, IslandPreset::Emerald);
+        let second_id = store.add_profile("Изумруд", &second).unwrap();
+        let mut edited = second.clone();
+        edited.opacity = 0.42;
+        store.update_active_design(&edited);
+        assert_eq!(store.profiles[0].design.opacity, DesignSettings::default().opacity);
+        assert_eq!(store.profiles.iter().find(|p| p.id == second_id).unwrap().design.opacity, 0.42);
+    }
+
+    #[test]
+    fn design_profile_store_enforces_profile_limit() {
+        let mut store = DesignProfileStore::default();
+        for index in 1..MAX_DESIGN_PROFILES {
+            store.add_profile(&format!("Профиль {index}"), &DesignSettings::default()).unwrap();
+        }
+        assert_eq!(store.profiles.len(), MAX_DESIGN_PROFILES);
+        assert!(store.add_profile("Лишний", &DesignSettings::default()).is_err());
+    }
+
+    #[test]
     fn design_profile_store_repairs_invalid_selection_and_preserves_one_profile() {
         let mut store = DesignProfileStore::default();
         store.active_profile_id = "missing".to_owned();
