@@ -1071,9 +1071,13 @@ fn read_app_data_file(path: &std::path::Path) -> Option<AppData> {
 
 fn load_app_data_from(path: &std::path::Path) -> AppData {
     let backup_path = path.with_extension("json.bak");
-    read_app_data_file(path)
+    let mut data = read_app_data_file(path)
         .or_else(|| read_app_data_file(&backup_path))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // unread_count is derived data; rebuild it instead of trusting a stale
+    // serialized value from an older or partially migrated data file.
+    data.notification_center.reconcile();
+    data
 }
 
 fn load_app_data() -> AppData {
