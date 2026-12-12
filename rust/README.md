@@ -257,3 +257,8 @@ The Windows notification center uses `UserNotificationListener` and requires exp
 The floating island can show queued notification cards below its main surface. Card duration is configurable (3–10 seconds), with a short fade/slide transition and a manual dismiss target. The queue is capped at 20 items. Per-application popup preferences can mute a source while retaining its notifications in history; changing a rule also removes matching queued or active cards. When the island is hidden, the active card is returned to the queue; enabling the app-level Do Not Disturb mode clears active and queued cards while preserving imported history.
 
 Optional Windows cleanup removes imported notification entries from the Windows notification center only after the local data file has been saved successfully. It is disabled by default. This does not suppress the original Windows banner. Do Not Disturb is local to Dynamic Island RU and does not toggle Windows Focus Assist.
+
+
+## Notification center — 0.6.0 work in progress
+
+The local notification history supports per-application popup preferences, Do Not Disturb, read/dismiss actions, and bulk removal of read entries. Bulk cleanup preserves unread notifications and removes matching queued or active island cards. Local history cleanup does not remove original Windows notifications; the separate opt-in Windows cleanup setting is only applied after the local copy has been saved. Windows notification access requires explicit user permission. This feature set is still under development and has not been released.
