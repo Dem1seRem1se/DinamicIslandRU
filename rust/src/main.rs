@@ -5348,7 +5348,7 @@ mod app_data_tests {
         let loaded = load_design_profiles_from(&path);
         assert_eq!(loaded.schema_version, DESIGN_PROFILE_SCHEMA_VERSION);
         assert!(save_design_profiles_to(&path, &loaded).is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), future);
+        assert_eq!(std::fs::read(&path).unwrap(), future.to_vec());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
