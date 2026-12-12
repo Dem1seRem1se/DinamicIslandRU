@@ -4669,7 +4669,17 @@ mod app_data_tests {
             app_name: "Тест".to_owned(),
             title: "Заголовок".to_owned(),
             body: "Текст".to_owned(),
-            received_at: 1_000,
+            received_at: Local::now().timestamp() - 10,
+            is_read: false,
+            is_dismissed: false,
+        });
+        data.notification_center.notifications.push_back(notifications::NotificationItem {
+            id: "expired".to_owned(),
+            windows_id: None,
+            app_name: "Тест".to_owned(),
+            title: "Старое уведомление".to_owned(),
+            body: "Истёк срок хранения".to_owned(),
+            received_at: Local::now().timestamp() - notifications::NOTIFICATION_RETENTION_SECS - 1,
             is_read: false,
             is_dismissed: false,
         });
@@ -4677,6 +4687,8 @@ mod app_data_tests {
         save_app_data_to(&path, &data).expect("test data should save");
         let restored = load_app_data_from(&path);
         assert_eq!(restored.notification_center.unread_count, 1);
+        assert_eq!(restored.notification_center.notifications.len(), 1);
+        assert_eq!(restored.notification_center.notifications.front().unwrap().id, "persisted");
         let _ = std::fs::remove_dir_all(path.parent().expect("data path has a parent"));
     }
 
