@@ -128,6 +128,7 @@ impl NotificationCenterState {
 
     pub fn should_surface(&self, item: &NotificationItem) -> bool {
         !self.do_not_disturb
+            && !item.is_read
             && !item.is_dismissed
             && !self.muted_apps.iter().any(|app| app.trim().to_lowercase() == item.app_name.trim().to_lowercase())
     }
@@ -211,6 +212,22 @@ mod tests {
         assert!(!state.should_surface(&notification));
         assert_eq!(state.notifications.len(), 1);
         assert_eq!(state.unread_count, 1);
+    }
+
+    #[test]
+    fn reading_or_dismissing_notification_suppresses_toast() {
+        let mut state = NotificationCenterState::default();
+        let read = item("read-toast", 1_000);
+        let dismissed = item("dismissed-toast", 1_001);
+        state.ingest(read.clone(), 1_000);
+        state.ingest(dismissed.clone(), 1_001);
+        assert!(state.should_surface(&read));
+        assert!(state.should_surface(&dismissed));
+        assert!(state.mark_read("read-toast"));
+        assert!(state.dismiss("dismissed-toast"));
+        assert!(!state.should_surface(&read));
+        assert!(!state.should_surface(&dismissed));
+        assert_eq!(state.notifications.len(), 2);
     }
 
     #[test]
