@@ -3255,13 +3255,17 @@ impl DynamicIslandApp {
                     if let Some(profile) = self.design_profiles.profiles.iter().find(|profile| profile.id == self.profile_selected_id) {
                         if self.profile_preview_original.is_none() { self.profile_preview_original = Some(self.design.clone()); }
                         self.design = profile.design.clone();
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
                         apply_app_style(ui.ctx(), &self.design);
+                        self.settings_status = format!("Предпросмотр профиля «{}» — изменения пока не сохранены", profile.name);
                     }
                 }
                 if self.profile_preview_original.is_some() && ui.button("Отменить предпросмотр").clicked() {
                     if let Some(previous) = self.profile_preview_original.take() {
                         self.design = previous;
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
                         apply_app_style(ui.ctx(), &self.design);
+                        self.settings_status = "Предпросмотр отменён".to_owned();
                     }
                 }
             });
