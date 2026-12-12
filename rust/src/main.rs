@@ -4081,6 +4081,7 @@ mod app_data_tests {
             ],
             notes: "Текст заметки".to_owned(),
             focus_duration_minutes: 40,
+            notification_center: notifications::NotificationCenterState::default(),
             calendar_events: vec![CalendarEvent {
                 date: "2026-12-08".to_owned(),
                 time: "09:30".to_owned(),
