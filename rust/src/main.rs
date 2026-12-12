@@ -1349,6 +1349,24 @@ impl DesignProfileStore {
         Some(profile.design.clone())
     }
 
+    fn rename_profile(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err("Название профиля должно содержать от 1 до 40 символов".to_owned());
+        }
+        let profile = self.profiles.iter_mut().find(|profile| profile.id == id)
+            .ok_or_else(|| "Профиль не найден".to_owned())?;
+        profile.name = name.to_owned();
+        Ok(())
+    }
+
+    fn update_active_design(&mut self, design: &DesignSettings) {
+        if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == self.active_profile_id) {
+            profile.design = design.clone();
+            normalize_design_settings(&mut profile.design);
+        }
+    }
+
     fn remove_profile(&mut self, id: &str) -> bool {
         if self.profiles.len() <= 1 { return false; }
         let previous = self.profiles.len();
@@ -1364,6 +1382,13 @@ impl DesignProfileStore {
 fn design_profiles_path() -> PathBuf {
     settings_path().with_file_name("design-profiles.json")
 }
+fn load_design_profiles() -> DesignProfileStore {
+    load_design_profiles_from(&design_profiles_path())
+}
+fn save_design_profiles(store: &DesignProfileStore) -> Result<(), String> {
+    save_design_profiles_to(&design_profiles_path(), store)
+}
+
 fn load_design_profiles_from(path: &std::path::Path) -> DesignProfileStore {
     let backup = path.with_extension("json.bak");
     let bytes = std::fs::read(path).ok().or_else(|| std::fs::read(backup).ok());
@@ -1755,6 +1780,11 @@ struct DynamicIslandApp {
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
     design: DesignSettings,
+    design_profiles: DesignProfileStore,
+    profile_selected_id: String,
+    profile_name_input: String,
+    profile_import_json: String,
+    profile_preview_original: Option<DesignSettings>,
     data: AppData,
     task_input: String,
     calendar_date: String,
@@ -1799,7 +1829,19 @@ struct DynamicIslandApp {
 
 impl DynamicIslandApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let design = load_design();
+        let mut design = load_design();
+        let profiles_path = design_profiles_path();
+        let mut design_profiles = load_design_profiles();
+        if !profiles_path.exists() {
+            if let Some(default_profile) = design_profiles.profiles.iter_mut().find(|profile| profile.id == "default") {
+                default_profile.design = design.clone();
+            }
+            let _ = save_design_profiles(&design_profiles);
+        } else if let Some(active_profile) = design_profiles.profiles.iter().find(|profile| profile.id == design_profiles.active_profile_id) {
+            design = active_profile.design.clone();
+            let _ = save_design(&design);
+        }
+        let profile_selected_id = design_profiles.active_profile_id.clone();
         apply_app_style(&cc.egui_ctx, &design);
 
         let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
@@ -1877,6 +1919,11 @@ impl DynamicIslandApp {
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
             design,
+            design_profiles,
+            profile_selected_id,
+            profile_name_input: String::new(),
+            profile_import_json: String::new(),
+            profile_preview_original: None,
             data,
             task_input: String::new(),
             calendar_date: Local::now().format("%Y-%m-%d").to_string(),
@@ -3129,6 +3176,137 @@ impl DynamicIslandApp {
         page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Конструктор острова",
             "Соберите собственный вид: порядок карточек, виджеты и оформление", accent);
 
+        // Профили оформления хранятся отдельно от задач, заметок, календаря и уведомлений.
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ПРОФИЛИ ОФОРМЛЕНИЯ").size(10.0).strong().color(accent));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                egui::ComboBox::from_id_salt("design-profile-selector")
+                    .selected_text(self.design_profiles.profiles.iter()
+                        .find(|profile| profile.id == self.profile_selected_id)
+                        .map(|profile| profile.name.as_str()).unwrap_or("Профиль"))
+                    .show_ui(ui, |ui| {
+                        for profile in &self.design_profiles.profiles {
+                            ui.selectable_value(&mut self.profile_selected_id, profile.id.clone(), &profile.name);
+                        }
+                    });
+                if ui.button("Применить").clicked() {
+                    if let Some(design) = self.design_profiles.activate(&self.profile_selected_id) {
+                        self.design = design;
+                        self.profile_preview_original = None;
+                        apply_app_style(ui.ctx(), &self.design);
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                        let a = save_design(&self.design);
+                        let b = save_design_profiles(&self.design_profiles);
+                        self.settings_status = match (a, b) {
+                            (Ok(()), Ok(())) => "Профиль оформления применён".to_owned(),
+                            (Err(error), _) | (_, Err(error)) => format!("Профиль применён, ошибка сохранения: {error}"),
+                        };
+                    }
+                }
+                if ui.button("Предпросмотр").clicked() {
+                    if let Some(profile) = self.design_profiles.profiles.iter().find(|profile| profile.id == self.profile_selected_id) {
+                        if self.profile_preview_original.is_none() { self.profile_preview_original = Some(self.design.clone()); }
+                        self.design = profile.design.clone();
+                        apply_app_style(ui.ctx(), &self.design);
+                    }
+                }
+                if self.profile_preview_original.is_some() && ui.button("Отменить предпросмотр").clicked() {
+                    if let Some(previous) = self.profile_preview_original.take() {
+                        self.design = previous;
+                        apply_app_style(ui.ctx(), &self.design);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Название");
+                ui.add(egui::TextEdit::singleline(&mut self.profile_name_input).desired_width(180.0).hint_text("Например, Ночной"));
+                if ui.button("Создать из текущего").clicked() {
+                    match self.design_profiles.add_profile(&self.profile_name_input, &self.design) {
+                        Ok(id) => {
+                            self.profile_selected_id = id;
+                            self.profile_name_input.clear();
+                            self.profile_preview_original = None;
+                            self.settings_status = match save_design_profiles(&self.design_profiles) {
+                                Ok(()) => "Новый профиль создан".to_owned(),
+                                Err(error) => format!("Профиль создан, но не сохранён: {error}"),
+                            };
+                        }
+                        Err(error) => self.settings_status = error,
+                    }
+                }
+                if ui.button("Переименовать выбранный").clicked() {
+                    match self.design_profiles.rename_profile(&self.profile_selected_id, &self.profile_name_input) {
+                        Ok(()) => {
+                            self.profile_name_input.clear();
+                            self.settings_status = match save_design_profiles(&self.design_profiles) {
+                                Ok(()) => "Название профиля обновлено".to_owned(),
+                                Err(error) => format!("Название изменено, но не сохранено: {error}"),
+                            };
+                        }
+                        Err(error) => self.settings_status = error,
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Удалить выбранный").clicked() {
+                    if self.design_profiles.remove_profile(&self.profile_selected_id) {
+                        self.profile_selected_id = self.design_profiles.active_profile_id.clone();
+                        if let Some(design) = self.design_profiles.activate(&self.profile_selected_id) {
+                            self.design = design;
+                            apply_app_style(ui.ctx(), &self.design);
+                            let _ = save_design(&self.design);
+                        }
+                        self.profile_preview_original = None;
+                        self.settings_status = match save_design_profiles(&self.design_profiles) {
+                            Ok(()) => "Профиль удалён".to_owned(),
+                            Err(error) => format!("Профиль удалён, но не сохранён: {error}"),
+                        };
+                    } else {
+                        self.settings_status = "Нельзя удалить последний профиль".to_owned();
+                    }
+                }
+                if ui.button("Экспорт выбранного в буфер").clicked() {
+                    if let Some(profile) = self.design_profiles.profiles.iter().find(|profile| profile.id == self.profile_selected_id) {
+                        match DesignProfileStore::export_design_json(&profile.design) {
+                            Ok(json) => {
+                                ui.ctx().copy_text(json);
+                                self.settings_status = "JSON оформления скопирован в буфер обмена".to_owned();
+                            }
+                            Err(error) => self.settings_status = error,
+                        }
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("ИМПОРТ JSON").size(10.0).strong().color(accent));
+            ui.add(egui::TextEdit::multiline(&mut self.profile_import_json)
+                .desired_rows(4).desired_width(f32::INFINITY)
+                .hint_text("Вставьте сюда JSON, экспортированный из Dynamic Island RU"));
+            if ui.button("Импортировать как новый профиль").clicked() {
+                match DesignProfileStore::import_design_json(&self.profile_import_json) {
+                    Ok(imported) => {
+                        let suggested_name = if self.profile_name_input.trim().is_empty() { "Импортированный" } else { self.profile_name_input.trim() };
+                        match self.design_profiles.add_profile(suggested_name, &imported) {
+                            Ok(id) => {
+                                self.profile_selected_id = id;
+                                self.profile_import_json.clear();
+                                self.profile_name_input.clear();
+                                self.settings_status = match save_design_profiles(&self.design_profiles) {
+                                    Ok(()) => "Оформление импортировано в новый профиль".to_owned(),
+                                    Err(error) => format!("Профиль создан, но не сохранён: {error}"),
+                                };
+                            }
+                            Err(error) => self.settings_status = error,
+                        }
+                    }
+                    Err(error) => self.settings_status = error,
+                }
+            }
+            ui.label(egui::RichText::new(format!("Профилей: {} / {}", self.design_profiles.profiles.len(), MAX_DESIGN_PROFILES))
+                .size(10.0).color(Color32::from_rgb(150, 164, 184)));
+        });
+
         // Live visual mock-up of the island, using the current saved card order and visibility.
         glass_panel(ui, accent, 20, |ui| {
             ui.horizontal(|ui| {
@@ -3369,9 +3547,12 @@ impl DynamicIslandApp {
                 self.compact_widget_page = 0;
                 self.full_widget_page = 0;
             }
-            self.settings_status = match save_design(&self.design) {
-                Ok(()) => "Изменения конструктора автоматически сохранены".to_owned(),
-                Err(error) => format!("Не удалось сохранить настройки: {error}"),
+            self.design_profiles.update_active_design(&self.design);
+            let design_result = save_design(&self.design);
+            let profiles_result = save_design_profiles(&self.design_profiles);
+            self.settings_status = match (design_result, profiles_result) {
+                (Ok(()), Ok(())) => "Изменения конструктора автоматически сохранены".to_owned(),
+                (Err(error), _) | (_, Err(error)) => format!("Не удалось сохранить настройки: {error}"),
             };
         }
     }
