@@ -1664,6 +1664,7 @@ impl DynamicIslandApp {
                 Ok(UserNotificationListenerAccessStatus::Allowed) => "Доступ к уведомлениям Windows разрешён".to_owned(),
                 Ok(UserNotificationListenerAccessStatus::Denied) => "Доступ запрещён в настройках Windows".to_owned(),
                 Ok(UserNotificationListenerAccessStatus::Unspecified) => "Разрешение ещё не запрошено".to_owned(),
+                Ok(_) => "Получен неизвестный статус разрешения Windows".to_owned(),
                 Err(error) => format!("Слушатель уведомлений недоступен: {error}"),
             }
         };
@@ -1889,7 +1890,9 @@ impl DynamicIslandApp {
         let completion = match self.notification_access_operation.as_ref() {
             Some(operation) => match operation.Status() {
                 Ok(AsyncStatus::Completed) => Some(operation.GetResults().map(Some)),
-                Ok(AsyncStatus::Error) => Some(Err(operation.ErrorCode().unwrap_or_else(|_| windows::core::Error::from_win32()))),
+                Ok(AsyncStatus::Error) => Some(Err(windows::core::Error::from_hresult(
+                    operation.ErrorCode().unwrap_or(windows::Win32::Foundation::E_FAIL),
+                ))),
                 Ok(AsyncStatus::Canceled) => Some(Ok(None)),
                 Ok(AsyncStatus::Started) => None,
                 Err(error) => Some(Err(error)),
