@@ -20,7 +20,9 @@ pub struct NotificationItem {
     pub body: String,
     /// Unix timestamp in seconds.
     pub received_at: i64,
+    #[serde(default)]
     pub is_read: bool,
+    #[serde(default)]
     pub is_dismissed: bool,
 }
 
@@ -147,7 +149,7 @@ impl NotificationCenterState {
             && !self.muted_apps.iter().any(|app| app.trim().to_lowercase() == item.app_name.trim().to_lowercase())
     }
 
-    fn recount_unread(&mut self) {
+    /// Rebuild derived counters after loading persisted data or applying a migration.\n    pub fn reconcile(&mut self) {\n        self.recount_unread();\n    }\n\n    fn recount_unread(&mut self) {
         self.unread_count = self.notifications
             .iter()
             .filter(|item| !item.is_read && !item.is_dismissed)
