@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - rust/wgpu-prototype
+      - 0.7.0-customization
       - sync/test-folder-0.2.12
     paths:
       - "rust/**"
