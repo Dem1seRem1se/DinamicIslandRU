@@ -4660,6 +4660,27 @@ mod app_data_tests {
     }
 
     #[test]
+    fn loading_app_data_reconciles_notification_unread_count() {
+        let path = temporary_app_data_path();
+        let mut data = AppData::default();
+        data.notification_center.notifications.push_back(notifications::NotificationItem {
+            id: "persisted".to_owned(),
+            windows_id: None,
+            app_name: "Тест".to_owned(),
+            title: "Заголовок".to_owned(),
+            body: "Текст".to_owned(),
+            received_at: 1_000,
+            is_read: false,
+            is_dismissed: false,
+        });
+        data.notification_center.unread_count = 77;
+        save_app_data_to(&path, &data).expect("test data should save");
+        let restored = load_app_data_from(&path);
+        assert_eq!(restored.notification_center.unread_count, 1);
+        let _ = std::fs::remove_dir_all(path.parent().expect("data path has a parent"));
+    }
+
+    #[test]
     fn missing_app_data_fields_use_defaults() {
         let restored: AppData = serde_json::from_str("{}").expect("empty object should use defaults");
         assert!(restored.tasks.is_empty());
