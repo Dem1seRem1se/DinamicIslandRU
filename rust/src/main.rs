@@ -5437,6 +5437,37 @@ mod app_data_tests {
     }
 
     #[test]
+    fn design_profiles_recovery_keeps_backup_and_ignores_stale_temp_file() {
+        let path = temporary_settings_path().with_file_name("profiles-crash-recovery.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let backup = path.with_extension("json.bak");
+        let temp = path.with_extension("json.tmp");
+
+        let mut recovered = DesignProfileStore::default();
+        recovered.profiles[0].name = "Последняя сохранённая тема".to_owned();
+        std::fs::write(&path, b"{truncated").unwrap();
+        std::fs::write(&backup, serde_json::to_vec(&recovered).unwrap()).unwrap();
+
+        let mut stale = DesignProfileStore::default();
+        stale.profiles[0].name = "Незавершённая тема".to_owned();
+        std::fs::write(&temp, serde_json::to_vec(&stale).unwrap()).unwrap();
+
+        let loaded = load_design_profiles_from(&path);
+        assert_eq!(loaded.profiles[0].name, "Последняя сохранённая тема");
+
+        let mut next = loaded.clone();
+        next.profiles[0].name = "Новая сохранённая тема".to_owned();
+        save_design_profiles_to(&path, &next).expect("recovery save should succeed");
+
+        let primary = read_compatible_design_profiles(&path).unwrap();
+        let preserved_backup = read_compatible_design_profiles(&backup).unwrap();
+        assert_eq!(primary.profiles[0].name, "Новая сохранённая тема");
+        assert_eq!(preserved_backup.profiles[0].name, "Последняя сохранённая тема");
+        assert!(!temp.exists(), "stale temporary file should be replaced or removed");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn design_profiles_save_keeps_previous_valid_store_as_backup() {
         let path = temporary_settings_path().with_file_name("profiles-rotation.json");
         let mut first = DesignProfileStore::default();

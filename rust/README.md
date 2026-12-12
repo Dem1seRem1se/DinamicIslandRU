@@ -275,3 +275,6 @@ All 0.7.0 work is performed on `0.7.0-customization`, created from the 0.6.0 bas
 ## Design profile persistence hardening — 0.7.0
 
 The profile store (design-profiles.json) is authoritative; settings.json is maintained as a compatibility mirror. Profile persistence completes before the mirror is updated, so a mirror-write failure does not lose the saved profile and startup can rebuild the mirror. Profile JSON is written to a sibling temporary file and flushed with sync_all before replacement. The previous valid primary is retained as a backup, with a rollback attempt if final replacement fails. Future schema versions are protected in both the primary and backup files. Added tests cover backup rotation and future-schema protection. CI verification is pending.
+
+
+Recovery regression coverage also simulates a corrupt primary, a valid backup, and a leftover temporary file from an interrupted write. It verifies recovery from the last committed profile store, ignores the incomplete temp file, and preserves the recovered backup after the next successful save.
