@@ -2196,6 +2196,7 @@ impl DynamicIslandApp {
         let mut toast_duration_secs = self.data.notification_center.toast_duration_secs.clamp(3, 10);
         let mut mark_all_read = false;
         let mut clear_dismissed = false;
+        let mut dismiss_read = false;
         let mut clear_read = false;
         glass_panel(ui, accent, 16, |ui| {
             #[cfg(windows)]
@@ -2248,6 +2249,9 @@ impl DynamicIslandApp {
             ui.horizontal(|ui| {
                 ui.label(format!("Непрочитано: {}", self.data.notification_center.unread_count));
                 if ui.button("Прочитать все").clicked() { mark_all_read = true; }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Скрыть прочитанные").clicked() { dismiss_read = true; }
                 if ui.button("Удалить прочитанные").clicked() { clear_read = true; }
                 if ui.button("Очистить скрытые").clicked() { clear_dismissed = true; }
             });
@@ -2336,6 +2340,10 @@ impl DynamicIslandApp {
             let previous = self.data.notification_center.notifications.len();
             self.data.notification_center.clear_dismissed();
             changed |= previous != self.data.notification_center.notifications.len();
+        }
+        if dismiss_read {
+            let hidden = self.data.notification_center.dismiss_read();
+            changed |= hidden > 0;
         }
         if clear_read {
             let removed = self.data.notification_center.clear_read();
