@@ -6,6 +6,8 @@ pub const MAX_NOTIFICATIONS: usize = 200;
 /// Notification records older than this are discarded during ingestion and cleanup.
 pub const NOTIFICATION_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
 
+fn default_toast_duration_secs() -> u8 { 5 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NotificationItem {
     /// Stable source identifier (Windows notification ID when available).
@@ -41,6 +43,9 @@ pub struct NotificationCenterState {
     pub do_not_disturb: bool,
     /// Remove imported Windows notifications only after the local copy is saved.
     pub auto_remove_windows: bool,
+    /// How long a notification toast remains visible below the island.
+    #[serde(default = "default_toast_duration_secs")]
+    pub toast_duration_secs: u8,
     pub unread_count: usize,
 }
 
@@ -50,6 +55,7 @@ impl Default for NotificationCenterState {
             notifications: VecDeque::new(),
             do_not_disturb: false,
             auto_remove_windows: false,
+            toast_duration_secs: default_toast_duration_secs(),
             unread_count: 0,
         }
     }
@@ -203,6 +209,7 @@ mod tests {
         assert_eq!(decoded, state);
         let legacy: NotificationCenterState = serde_json::from_str("{}").unwrap();
         assert!(!legacy.do_not_disturb);
+        assert_eq!(legacy.toast_duration_secs, 5);
         assert!(legacy.notifications.is_empty());
     }
 }
