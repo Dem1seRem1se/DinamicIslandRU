@@ -1076,7 +1076,7 @@ fn load_app_data_from(path: &std::path::Path) -> AppData {
         .unwrap_or_default();
     // unread_count is derived data; rebuild it instead of trusting a stale
     // serialized value from an older or partially migrated data file.
-    data.notification_center.reconcile();
+    data.notification_center.reconcile_loaded_state();
     data
 }
 
