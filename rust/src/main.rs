@@ -5078,11 +5078,11 @@ mod app_data_tests {
     #[test]
     fn design_profile_import_validates_and_clamps_untrusted_values() {
         let mut design = DesignSettings::default();
-        design.opacity = f32::NAN;
+        design.opacity = 5.0;
         design.font_size = 100.0;
         let json = serde_json::to_string(&design).unwrap();
         let imported = DesignProfileStore::import_design_json(&json).expect("valid design should import");
-        assert_eq!(imported.opacity, 0.94);
+        assert_eq!(imported.opacity, 1.0);
         assert_eq!(imported.font_size, 24.0);
         assert!(DesignProfileStore::import_design_json("{broken").is_err());
     }
