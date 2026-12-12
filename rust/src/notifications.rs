@@ -1,0 +1,201 @@
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+/// Maximum number of notification records retained by the local notification center.
+pub const MAX_NOTIFICATIONS: usize = 200;
+/// Notification records older than this are discarded during ingestion and cleanup.
+pub const NOTIFICATION_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NotificationItem {
+    /// Stable source identifier (Windows notification ID when available).
+    pub id: String,
+    pub app_name: String,
+    pub title: String,
+    pub body: String,
+    /// Unix timestamp in seconds.
+    pub received_at: i64,
+    pub is_read: bool,
+    pub is_dismissed: bool,
+}
+
+impl NotificationItem {
+    pub fn is_expired(&self, now: i64) -> bool {
+        now.saturating_sub(self.received_at) > NOTIFICATION_RETENTION_SECS
+    }
+
+    pub fn has_content(&self) -> bool {
+        !self.title.trim().is_empty() || !self.body.trim().is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct NotificationCenterState {
+    pub notifications: VecDeque<NotificationItem>,
+    /// App-level quiet mode. It suppresses Dynamic Island notification surfaces;
+    /// it does not change Windows Focus Assist or system notification settings.
+    pub do_not_disturb: bool,
+    pub unread_count: usize,
+}
+
+impl Default for NotificationCenterState {
+    fn default() -> Self {
+        Self {
+            notifications: VecDeque::new(),
+            do_not_disturb: false,
+            unread_count: 0,
+        }
+    }
+}
+
+impl NotificationCenterState {
+    pub fn ingest(&mut self, item: NotificationItem, now: i64) -> bool {
+        if !item.has_content() || item.is_expired(now) {
+            return false;
+        }
+        if self.notifications.iter().any(|existing| existing.id == item.id) {
+            return false;
+        }
+        self.notifications.push_front(item);
+        while self.notifications.len() > MAX_NOTIFICATIONS {
+            self.notifications.pop_back();
+        }
+        self.recount_unread();
+        true
+    }
+
+    pub fn mark_read(&mut self, id: &str) -> bool {
+        let Some(item) = self.notifications.iter_mut().find(|item| item.id == id) else {
+            return false;
+        };
+        let changed = !item.is_read;
+        item.is_read = true;
+        self.recount_unread();
+        changed
+    }
+
+    pub fn mark_all_read(&mut self) {
+        for item in &mut self.notifications {
+            item.is_read = true;
+        }
+        self.recount_unread();
+    }
+
+    pub fn dismiss(&mut self, id: &str) -> bool {
+        let Some(item) = self.notifications.iter_mut().find(|item| item.id == id) else {
+            return false;
+        };
+        let changed = !item.is_dismissed;
+        item.is_dismissed = true;
+        self.recount_unread();
+        changed
+    }
+
+    pub fn clear_dismissed(&mut self) {
+        self.notifications.retain(|item| !item.is_dismissed);
+        self.recount_unread();
+    }
+
+    pub fn prune_expired(&mut self, now: i64) {
+        self.notifications.retain(|item| !item.is_expired(now));
+        self.recount_unread();
+    }
+
+    pub fn should_surface(&self, item: &NotificationItem) -> bool {
+        !self.do_not_disturb && !item.is_dismissed
+    }
+
+    fn recount_unread(&mut self) {
+        self.unread_count = self.notifications
+            .iter()
+            .filter(|item| !item.is_read && !item.is_dismissed)
+            .count();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, received_at: i64) -> NotificationItem {
+        NotificationItem {
+            id: id.to_owned(),
+            app_name: "Тестовое приложение".to_owned(),
+            title: "Новое уведомление".to_owned(),
+            body: "Текст уведомления".to_owned(),
+            received_at,
+            is_read: false,
+            is_dismissed: false,
+        }
+    }
+
+    #[test]
+    fn ingestion_deduplicates_by_source_id_and_counts_unread() {
+        let mut state = NotificationCenterState::default();
+        assert!(state.ingest(item("42", 1_000), 1_000));
+        assert!(!state.ingest(item("42", 1_001), 1_001));
+        assert_eq!(state.notifications.len(), 1);
+        assert_eq!(state.unread_count, 1);
+    }
+
+    #[test]
+    fn ingestion_rejects_empty_and_expired_notifications() {
+        let mut state = NotificationCenterState::default();
+        let mut empty = item("empty", 1_000);
+        empty.title.clear();
+        empty.body.clear();
+        assert!(!state.ingest(empty, 1_000));
+        assert!(!state.ingest(item("old", 1_000), 1_000 + NOTIFICATION_RETENTION_SECS + 1));
+        assert!(state.notifications.is_empty());
+    }
+
+    #[test]
+    fn unread_count_tracks_read_and_dismiss_actions() {
+        let mut state = NotificationCenterState::default();
+        state.ingest(item("1", 1_000), 1_000);
+        state.ingest(item("2", 1_001), 1_001);
+        assert_eq!(state.unread_count, 2);
+        assert!(state.mark_read("1"));
+        assert_eq!(state.unread_count, 1);
+        assert!(state.dismiss("2"));
+        assert_eq!(state.unread_count, 0);
+        assert!(!state.mark_read("missing"));
+    }
+
+    #[test]
+    fn do_not_disturb_suppresses_surfaces_without_deleting_notifications() {
+        let mut state = NotificationCenterState::default();
+        let notification = item("1", 1_000);
+        state.ingest(notification.clone(), 1_000);
+        assert!(state.should_surface(&notification));
+        state.do_not_disturb = true;
+        assert!(!state.should_surface(&notification));
+        assert_eq!(state.notifications.len(), 1);
+    }
+
+    #[test]
+    fn retention_and_capacity_are_bounded() {
+        let mut state = NotificationCenterState::default();
+        for index in 0..=MAX_NOTIFICATIONS {
+            assert!(state.ingest(item(&index.to_string(), 2_000), 2_000));
+        }
+        assert_eq!(state.notifications.len(), MAX_NOTIFICATIONS);
+        state.prune_expired(2_000 + NOTIFICATION_RETENTION_SECS + 1);
+        assert!(state.notifications.is_empty());
+        assert_eq!(state.unread_count, 0);
+    }
+
+    #[test]
+    fn notification_state_round_trips_and_legacy_empty_data_uses_defaults() {
+        let mut state = NotificationCenterState::default();
+        state.do_not_disturb = true;
+        state.ingest(item("persisted", 1_000), 1_000);
+        let encoded = serde_json::to_string(&state).unwrap();
+        let decoded: NotificationCenterState = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, state);
+        let legacy: NotificationCenterState = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.do_not_disturb);
+        assert!(legacy.notifications.is_empty());
+    }
+}
