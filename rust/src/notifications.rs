@@ -113,6 +113,20 @@ impl NotificationCenterState {
         self.recount_unread();
     }
 
+    /// Hide all read notifications without deleting their local history records.
+    /// Returns the number of records whose dismissed state changed.
+    pub fn dismiss_read(&mut self) -> usize {
+        let mut changed = 0;
+        for item in &mut self.notifications {
+            if item.is_read && !item.is_dismissed {
+                item.is_dismissed = true;
+                changed += 1;
+            }
+        }
+        self.recount_unread();
+        changed
+    }
+
     /// Remove read notifications from local history without touching unread entries.
     pub fn clear_read(&mut self) -> usize {
         let previous = self.notifications.len();
@@ -238,6 +252,25 @@ mod tests {
         assert!(!state.should_surface(&notification));
         state.muted_apps.clear();
         assert!(state.should_surface(&notification));
+    }
+
+    #[test]
+    fn dismiss_read_hides_read_items_without_deleting_history() {
+        let mut state = NotificationCenterState::default();
+        state.ingest(item("read", 1_000), 1_000);
+        state.ingest(item("unread", 1_001), 1_001);
+        assert!(state.mark_read("read"));
+
+        assert_eq!(state.dismiss_read(), 1);
+        assert_eq!(state.notifications.len(), 2);
+        let hidden = state.notifications.iter().find(|item| item.id == "read").unwrap();
+        assert!(hidden.is_read);
+        assert!(hidden.is_dismissed);
+        assert_eq!(state.unread_count, 1);
+        assert_eq!(state.dismiss_read(), 0);
+        assert_eq!(state.clear_dismissed(), ());
+        assert_eq!(state.notifications.len(), 1);
+        assert_eq!(state.notifications.front().unwrap().id, "unread");
     }
 
     #[test]
