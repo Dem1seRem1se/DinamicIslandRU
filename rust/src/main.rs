@@ -2234,7 +2234,7 @@ impl DynamicIslandApp {
             .filter(|name| !name.is_empty())
             .collect();
         app_names.sort_by_key(|name| name.to_lowercase());
-        app_names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+        app_names.dedup_by(|left, right| left.to_lowercase() == right.to_lowercase());
         glass_panel(ui, accent, 14, |ui| {
             ui.label(egui::RichText::new("ВСПЛЫВАЮЩИЕ КАРТОЧКИ ПО ПРИЛОЖЕНИЯМ").size(10.0).strong().color(accent));
             ui.label(egui::RichText::new("Отключённые приложения останутся в истории, но не будут показывать карточки под островом.")
@@ -2247,11 +2247,11 @@ impl DynamicIslandApp {
                 egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                     for app_name in &app_names {
                         let mut show_toasts = !muted_apps.iter()
-                            .any(|muted| muted.eq_ignore_ascii_case(app_name));
+                            .any(|muted| muted.to_lowercase() == app_name.to_lowercase());
                         if ui.checkbox(&mut show_toasts, app_name).changed() {
                             if show_toasts {
-                                muted_apps.retain(|muted| !muted.eq_ignore_ascii_case(app_name));
-                            } else if !muted_apps.iter().any(|muted| muted.eq_ignore_ascii_case(app_name)) {
+                                muted_apps.retain(|muted| !muted.to_lowercase() == app_name.to_lowercase());
+                            } else if !muted_apps.iter().any(|muted| muted.to_lowercase() == app_name.to_lowercase()) {
                                 muted_apps.push(app_name.clone());
                             }
                             app_preferences_changed = true;
