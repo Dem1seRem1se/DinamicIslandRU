@@ -49,6 +49,8 @@ pub struct NativeIslandSnapshot {
     pub visible: bool,
     pub position: Option<[i32; 2]>,
     pub mode: NativeIslandMode,
+    /// Additional logical pixels reserved below the island for a notification toast.
+    pub toast_height: i32,
     pub ui_scale: f32,
     pub font_scale: f32,
     pub force_monospace: bool,
@@ -65,6 +67,7 @@ impl Default for NativeIslandSnapshot {
             visible: false,
             position: None,
             mode: NativeIslandMode::Full,
+            toast_height: 0,
             ui_scale: 1.0,
             font_scale: 1.0,
             force_monospace: false,
@@ -342,6 +345,19 @@ unsafe extern "system" fn window_proc(
                     WINDOW_ANIMATION.with(|slot| *slot.borrow_mut() = None);
                 } else if state.visible && !animation_active {
                     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+                }
+                if state.visible && !animation_active && !fullscreen {
+                    let (base_width, base_height) = state.mode.dimensions();
+                    let scale = DPI_SCALE.with(Cell::get) * state.ui_scale.clamp(0.8, 1.2);
+                    let desired_width = (base_width as f32 * scale).round() as i32;
+                    let desired_height = ((base_height + state.toast_height.max(0)) as f32 * scale).round() as i32;
+                    let mut rect = RECT::default();
+                    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()
+                        && ((rect.bottom - rect.top) - desired_height).abs() > 1
+                    {
+                        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), rect.left, rect.top,
+                            desired_width, desired_height, SWP_NOACTIVATE | SWP_NOZORDER) };
+                    }
                 }
                 if (state.visible || animation_active) && !fullscreen {
                     let animation_time = STARTED_AT.with(|started| started.elapsed().as_secs_f32());
