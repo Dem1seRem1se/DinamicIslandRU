@@ -2295,6 +2295,7 @@ impl DynamicIslandApp {
                                         // island was hidden. The native window remains responsible
                                         // for suppressing itself over fullscreen applications.
                                         self.island_open.store(true, Ordering::SeqCst);
+                                        self.hide_root_after_island_open = true;
                                         ctx.request_repaint();
                                     }
                                 }
