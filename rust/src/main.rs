@@ -1975,7 +1975,9 @@ impl DynamicIslandApp {
                                 changed = true;
                                 // The first listener snapshot is existing Windows history, not new activity.
                                 if self.notification_initial_snapshot_loaded && should_queue_toast {
-                                    self.notification_toast_queue.push_back(item);
+                                    if self.notification_toast_queue.len() < 20 {
+                                        self.notification_toast_queue.push_back(item);
+                                    }
                                 }
                                 if self.notification_initial_snapshot_loaded {
                                     if let Some(id) = windows_id {
@@ -2055,6 +2057,14 @@ impl DynamicIslandApp {
         if self.data.notification_center.do_not_disturb {
             self.notification_toast_queue.clear();
             self.notification_active_toast = None;
+            self.notification_toast_started_at = None;
+            self.notification_toast_until = None;
+            return;
+        }
+        if !self.island_open.load(Ordering::SeqCst) {
+            if let Some(active) = self.notification_active_toast.take() {
+                self.notification_toast_queue.push_front(active);
+            }
             self.notification_toast_started_at = None;
             self.notification_toast_until = None;
             return;
