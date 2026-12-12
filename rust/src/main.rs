@@ -3541,7 +3541,7 @@ impl DynamicIslandApp {
         });
 
         let current_design = serde_json::to_vec(&self.design).ok();
-        if current_design != original_design {
+        if current_design != original_design && self.profile_preview_original.is_none() {
             #[cfg(windows)]
             {
                 self.compact_widget_page = 0;
