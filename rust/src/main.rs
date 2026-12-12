@@ -1596,6 +1596,8 @@ struct DynamicIslandApp {
     notification_active_toast: Option<notifications::NotificationItem>,
     notification_toast_started_at: Option<Instant>,
     notification_toast_until: Option<Instant>,
+    notification_search: String,
+    notification_filter: u8,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
@@ -1716,6 +1718,8 @@ impl DynamicIslandApp {
             notification_active_toast: None,
             notification_toast_started_at: None,
             notification_toast_until: None,
+            notification_search: String::new(),
+            notification_filter: 0,
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
@@ -2327,15 +2331,43 @@ impl DynamicIslandApp {
         }
 
         ui.add_space(12.0);
-        let items: Vec<notifications::NotificationItem> =
-            self.data.notification_center.notifications.iter().cloned().collect();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("ИСТОРИЯ").size(10.0).strong().color(accent));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.notification_search)
+                    .hint_text("Поиск по приложению и тексту…")
+                    .desired_width(230.0));
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.notification_filter, 0, "Все");
+            ui.selectable_value(&mut self.notification_filter, 1, "Непрочитанные");
+            ui.selectable_value(&mut self.notification_filter, 2, "Прочитанные");
+        });
+        let search = self.notification_search.trim().to_lowercase();
+        let items: Vec<notifications::NotificationItem> = self.data.notification_center.notifications.iter()
+            .filter(|item| match self.notification_filter {
+                1 => !item.is_read,
+                2 => item.is_read,
+                _ => true,
+            })
+            .filter(|item| search.is_empty() || [
+                item.app_name.as_str(), item.title.as_str(), item.body.as_str()
+            ].iter().any(|value| value.to_lowercase().contains(&search)))
+            .cloned()
+            .collect();
         if items.is_empty() {
             glass_panel(ui, accent, 22, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(20.0);
                     ui.label(egui::RichText::new("♧").size(36.0).color(Color32::from_rgb(125, 145, 170)));
-                    ui.label(egui::RichText::new("Пока уведомлений нет").size(16.0).strong().color(Color32::WHITE));
-                    ui.label(egui::RichText::new("Здесь появятся уведомления после предоставления Dynamic Island RU доступа в настройках Windows.")
+                    let empty_title = if self.data.notification_center.notifications.is_empty() {
+                        "Пока уведомлений нет"
+                    } else {
+                        "Ничего не найдено"
+                    };
+                    ui.label(egui::RichText::new(empty_title).size(16.0).strong().color(Color32::WHITE));
+                    ui.label(egui::RichText::new("Измените фильтр или поисковый запрос. История при этом не изменяется.")
                         .size(11.0).color(Color32::from_rgb(145, 160, 181)));
                     ui.add_space(20.0);
                 });
