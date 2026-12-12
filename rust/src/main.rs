@@ -2250,7 +2250,7 @@ impl DynamicIslandApp {
                             .any(|muted| muted.to_lowercase() == app_name.to_lowercase());
                         if ui.checkbox(&mut show_toasts, app_name).changed() {
                             if show_toasts {
-                                muted_apps.retain(|muted| !muted.to_lowercase() == app_name.to_lowercase());
+                                muted_apps.retain(|muted| muted.to_lowercase() != app_name.to_lowercase());
                             } else if !muted_apps.iter().any(|muted| muted.to_lowercase() == app_name.to_lowercase()) {
                                 muted_apps.push(app_name.clone());
                             }
