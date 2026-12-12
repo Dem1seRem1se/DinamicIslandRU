@@ -5272,6 +5272,38 @@ mod app_data_tests {
     }
 
     #[test]
+    fn design_profile_rename_validates_name() {
+        let mut store = DesignProfileStore::default();
+        assert!(store.rename_profile("default", "  ").is_err());
+        assert!(store.rename_profile("default", "Ночной режим").is_ok());
+        assert_eq!(store.profiles[0].name, "Ночной режим");
+    }
+
+    #[test]
+    fn design_profile_json_export_import_round_trip() {
+        let mut design = DesignSettings::default();
+        apply_island_preset(&mut design, IslandPreset::Violet);
+        let json = DesignProfileStore::export_design_json(&design).expect("export should work");
+        let imported = DesignProfileStore::import_design_json(&json).expect("import should work");
+        assert_eq!(imported.accent, design.accent);
+        assert_eq!(imported.font_family, design.font_family);
+    }
+
+    #[test]
+    fn design_profiles_load_from_backup_when_primary_is_corrupt() {
+        let path = temporary_settings_path().with_file_name("profiles-recovery.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let backup = path.with_extension("json.bak");
+        let mut expected = DesignProfileStore::default();
+        expected.profiles[0].name = "Резервная тема".to_owned();
+        std::fs::write(&path, "{broken").unwrap();
+        std::fs::write(&backup, serde_json::to_vec(&expected).unwrap()).unwrap();
+        let loaded = load_design_profiles_from(&path);
+        assert_eq!(loaded.profiles[0].name, "Резервная тема");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn design_profile_store_repairs_invalid_selection_and_preserves_one_profile() {
         let mut store = DesignProfileStore::default();
         store.active_profile_id = "missing".to_owned();
