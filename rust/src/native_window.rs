@@ -123,6 +123,7 @@ pub enum NativeIslandAction {
     SelectTab(String),
     AddTab,
     RemoveTab(String),
+    DismissNotificationToast,
 }
 
 #[derive(Clone, Debug)]
