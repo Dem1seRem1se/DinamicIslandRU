@@ -2083,8 +2083,17 @@ impl DynamicIslandApp {
                 self.notification_toast_until = Some(Instant::now() + Duration::from_secs(duration as u64));
             }
         }
-        if self.notification_active_toast.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(100));
+        if let (Some(started), Some(until)) = (self.notification_toast_started_at, self.notification_toast_until) {
+            let now = Instant::now();
+            let elapsed = now.saturating_duration_since(started);
+            let remaining = until.saturating_duration_since(now);
+            if elapsed < Duration::from_millis(220) || remaining < Duration::from_millis(240) {
+                // Keep the entrance and dismissal transitions smooth without
+                // forcing a high-frequency repaint for the entire display time.
+                ctx.request_repaint_after(Duration::from_millis(16));
+            } else {
+                ctx.request_repaint_after((remaining - Duration::from_millis(240)).min(Duration::from_secs(1)));
+            }
         }
     }
 
@@ -3831,7 +3840,9 @@ impl DynamicIslandApp {
                 let fade_out = self.notification_toast_until.map(|until| (until.saturating_duration_since(now).as_secs_f32() / 0.24).clamp(0.0, 1.0)).unwrap_or(1.0);
                 let opacity = fade_in.min(fade_out);
                 let slide = (1.0 - fade_in) * 14.0;
-                snapshot.toast_height = (88.0 * opacity).round() as i32;
+                // Keep the native window at a stable size for the whole toast lifecycle;
+                // animate only the card pixels to avoid resizing on every frame.
+                snapshot.toast_height = 88;
                 let x = 8.0;
                 let y = base_height + 8.0 + slide;
                 let width = base_width - 16.0;
