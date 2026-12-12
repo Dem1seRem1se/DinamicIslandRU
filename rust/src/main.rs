@@ -1405,17 +1405,32 @@ fn save_design_profiles(store: &DesignProfileStore) -> Result<(), String> {
     save_design_profiles_to(&design_profiles_path(), store)
 }
 
+fn read_compatible_design_profiles(path: &std::path::Path) -> Option<DesignProfileStore> {
+    let bytes = std::fs::read(path).ok()?;
+    let store = serde_json::from_slice::<DesignProfileStore>(&bytes).ok()?;
+    if store.schema_version > DESIGN_PROFILE_SCHEMA_VERSION {
+        return None;
+    }
+    Some(store)
+}
+
 fn load_design_profiles_from(path: &std::path::Path) -> DesignProfileStore {
     let backup = path.with_extension("json.bak");
-    let primary = std::fs::read(path).ok()
-        .and_then(|bytes| serde_json::from_slice::<DesignProfileStore>(&bytes).ok());
-    let recovered = primary.or_else(|| std::fs::read(backup).ok()
-        .and_then(|bytes| serde_json::from_slice::<DesignProfileStore>(&bytes).ok()));
+    let recovered = read_compatible_design_profiles(path)
+        .or_else(|| read_compatible_design_profiles(&backup));
     let mut store = recovered.unwrap_or_default();
     store.normalize();
     store
 }
 fn save_design_profiles_to(path: &std::path::Path, store: &DesignProfileStore) -> Result<(), String> {
+    if let Ok(existing) = std::fs::read(path) {
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&existing) {
+            if value.get("schema_version").and_then(serde_json::Value::as_u64)
+                .is_some_and(|version| version > DESIGN_PROFILE_SCHEMA_VERSION as u64) {
+                return Err("Файл профилей создан более новой версией приложения; сохранение заблокировано для защиты данных".to_owned());
+            }
+        }
+    }
     std::fs::create_dir_all(path.parent().ok_or("Нет каталога профилей")?)
         .map_err(|error| format!("Не удалось создать каталог профилей: {error}"))?;
     let mut normalized = store.clone();
@@ -5322,6 +5337,19 @@ mod app_data_tests {
         let imported = DesignProfileStore::import_design_json(&json).expect("import should work");
         assert_eq!(imported.accent, design.accent);
         assert_eq!(imported.font_family, design.font_family);
+    }
+
+    #[test]
+    fn future_profile_schema_is_not_overwritten_by_older_app() {
+        let path = temporary_settings_path().with_file_name("profiles-future-schema.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let future = br#"{ "schema_version": 999, "active_profile_id": "future", "profiles": [] }"#;
+        std::fs::write(&path, future).unwrap();
+        let loaded = load_design_profiles_from(&path);
+        assert_eq!(loaded.schema_version, DESIGN_PROFILE_SCHEMA_VERSION);
+        assert!(save_design_profiles_to(&path, &loaded).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), future);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
