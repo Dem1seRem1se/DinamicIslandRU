@@ -1383,6 +1383,13 @@ impl DesignProfileStore {
         }
     }
 
+    fn reset_profile(&mut self, id: &str) -> Option<DesignSettings> {
+        let profile = self.profiles.iter_mut().find(|profile| profile.id == id)?;
+        profile.design = DesignSettings::default();
+        self.active_profile_id = id.to_owned();
+        Some(profile.design.clone())
+    }
+
     fn remove_profile(&mut self, id: &str) -> bool {
         if self.profiles.len() <= 1 { return false; }
         let previous = self.profiles.len();
@@ -1819,6 +1826,7 @@ struct DynamicIslandApp {
     profile_name_input: String,
     profile_import_json: String,
     profile_preview_original: Option<DesignSettings>,
+    profile_reset_confirm: bool,
     data: AppData,
     task_input: String,
     calendar_date: String,
@@ -1964,6 +1972,7 @@ impl DynamicIslandApp {
             profile_name_input: String::new(),
             profile_import_json: String::new(),
             profile_preview_original: None,
+            profile_reset_confirm: false,
             data,
             task_input: String::new(),
             calendar_date: Local::now().format("%Y-%m-%d").to_string(),
@@ -3287,6 +3296,28 @@ impl DynamicIslandApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                if !self.profile_reset_confirm && ui.button("Сбросить выбранный профиль").clicked() {
+                    self.profile_reset_confirm = true;
+                }
+                if self.profile_reset_confirm {
+                    ui.label("Вернуть выбранному профилю стандартное оформление?");
+                    if ui.button("Подтвердить сброс").clicked() {
+                        if let Some(design) = self.design_profiles.reset_profile(&self.profile_selected_id) {
+                            self.design = design;
+                            apply_app_style(ui.ctx(), &self.design);
+                            self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                            self.profile_preview_original = None;
+                            self.settings_status = match self.persist_design_and_profile() {
+                                Ok(()) => "Оформление выбранного профиля сброшено".to_owned(),
+                                Err(error) => format!("Сброс выполнен, ошибка сохранения: {error}"),
+                            };
+                        }
+                        self.profile_reset_confirm = false;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        self.profile_reset_confirm = false;
+                    }
+                }
                 if ui.button("Удалить выбранный").clicked() {
                     if self.design_profiles.remove_profile(&self.profile_selected_id) {
                         self.profile_selected_id = self.design_profiles.active_profile_id.clone();
@@ -5364,6 +5395,21 @@ mod app_data_tests {
         let loaded = load_design_profiles_from(&path);
         assert_eq!(loaded.profiles[0].name, "Резервная тема");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn resetting_one_profile_keeps_other_profiles_unchanged() {
+        let mut store = DesignProfileStore::default();
+        let mut other = DesignSettings::default();
+        apply_island_preset(&mut other, IslandPreset::Emerald);
+        let other_id = store.add_profile("Изумруд", &other).unwrap();
+        let mut changed = other.clone();
+        changed.opacity = 0.35;
+        store.update_active_design(&changed);
+        let reset = store.reset_profile("default").expect("default profile should reset");
+        assert_eq!(reset.opacity, DesignSettings::default().opacity);
+        assert_eq!(store.active_profile_id, "default");
+        assert_eq!(store.profiles.iter().find(|p| p.id == other_id).unwrap().design.opacity, 0.35);
     }
 
     #[test]
