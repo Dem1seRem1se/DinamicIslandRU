@@ -1903,6 +1903,7 @@ impl DynamicIslandApp {
                 ))),
                 Ok(AsyncStatus::Canceled) => Some(Ok(None)),
                 Ok(AsyncStatus::Started) => None,
+                Ok(_) => Some(Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))),
                 Err(error) => Some(Err(error)),
             },
             None => None,
@@ -1914,6 +1915,7 @@ impl DynamicIslandApp {
                 Ok(Some(UserNotificationListenerAccessStatus::Allowed)) => "Windows разрешила доступ. Получение истории подключим следующим этапом.".to_owned(),
                 Ok(Some(UserNotificationListenerAccessStatus::Denied)) => "Доступ запрещён. Его можно изменить в параметрах конфиденциальности Windows.".to_owned(),
                 Ok(Some(UserNotificationListenerAccessStatus::Unspecified)) => "Окно разрешения закрыто без выбора. Запрос можно повторить.".to_owned(),
+                Ok(Some(_)) => "Получен неизвестный статус разрешения Windows".to_owned(),
                 Ok(None) => "Запрос разрешения отменён.".to_owned(),
                 Err(error) => format!("Ошибка запроса разрешения Windows: {error}"),
             };
@@ -1941,6 +1943,7 @@ impl DynamicIslandApp {
                 ))),
                 Ok(AsyncStatus::Canceled) => None,
                 Ok(AsyncStatus::Started) => None,
+                Ok(_) => Some(Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))),
                 Err(error) => Some(Err(error)),
             }
         });
