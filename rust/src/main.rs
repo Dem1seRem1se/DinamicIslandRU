@@ -2276,6 +2276,17 @@ impl DynamicIslandApp {
             self.data.notification_center.muted_apps = muted_apps;
             changed = true;
         }
+        if app_preferences_changed {
+            let center = &self.data.notification_center;
+            self.notification_toast_queue.retain(|item| center.should_surface(item));
+            let dismiss_active = self.notification_active_toast.as_ref()
+                .is_some_and(|item| !center.should_surface(item));
+            if dismiss_active {
+                self.notification_active_toast = None;
+                self.notification_toast_started_at = None;
+                self.notification_toast_until = None;
+            }
+        }
         if do_not_disturb != self.data.notification_center.do_not_disturb {
             self.data.notification_center.do_not_disturb = do_not_disturb;
             changed = true;
