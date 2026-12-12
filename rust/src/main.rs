@@ -2410,6 +2410,20 @@ impl DynamicIslandApp {
             });
         }
 
+        // A notification acknowledged or hidden in the history must no longer
+        // remain queued for a later toast. Keep the local history untouched.
+        {
+            let center = &self.data.notification_center;
+            self.notification_toast_queue.retain(|item| center.should_surface(item));
+            let dismiss_active = self.notification_active_toast.as_ref()
+                .is_some_and(|item| !center.should_surface(item));
+            if dismiss_active {
+                self.notification_active_toast = None;
+                self.notification_toast_started_at = None;
+                self.notification_toast_until = None;
+            }
+        }
+
         if changed {
             self.data_status = match save_app_data(&self.data) {
                 Ok(()) => "Центр уведомлений сохранён".to_owned(),
