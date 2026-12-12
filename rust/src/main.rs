@@ -1583,6 +1583,10 @@ struct DynamicIslandApp {
     native_island_status: String,
     #[cfg(windows)]
     native_artwork: Option<Arc<native_renderer::ArtworkRun>>,
+    #[cfg(windows)]
+    notification_access_status: String,
+    #[cfg(windows)]
+    notification_access_operation: Option<windows::Foundation::IAsyncOperation<windows::UI::Notifications::Management::UserNotificationListenerAccessStatus>>,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
@@ -1654,6 +1658,16 @@ impl DynamicIslandApp {
             native_initial.force_monospace = design.font_family == "Моноширинный";
         }
         #[cfg(windows)]
+        let notification_access_status = {
+            use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
+            match UserNotificationListener::Current().and_then(|listener| listener.GetAccessStatus()) {
+                Ok(UserNotificationListenerAccessStatus::Allowed) => "Доступ к уведомлениям Windows разрешён".to_owned(),
+                Ok(UserNotificationListenerAccessStatus::Denied) => "Доступ запрещён в настройках Windows".to_owned(),
+                Ok(UserNotificationListenerAccessStatus::Unspecified) => "Разрешение ещё не запрошено".to_owned(),
+                Err(error) => format!("Слушатель уведомлений недоступен: {error}"),
+            }
+        };
+        #[cfg(windows)]
         let (native_island, native_island_status) = match native_window::NativeIslandWindow::spawn(native_initial) {
             Ok(window) => (Some(window), "Нативный Direct2D остров готов".to_owned()),
             Err(error) => (None, format!("Ошибка запуска нативного острова: {error}")),
@@ -1679,6 +1693,10 @@ impl DynamicIslandApp {
             native_island_status,
             #[cfg(windows)]
             native_artwork: None,
+            #[cfg(windows)]
+            notification_access_status,
+            #[cfg(windows)]
+            notification_access_operation: None,
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
@@ -1865,14 +1883,57 @@ impl DynamicIslandApp {
             .size(10.0).color(Color32::from_rgb(119, 131, 148)));
     }
 
+    #[cfg(windows)]
+    fn poll_notification_access(&mut self, ctx: &egui::Context) {
+        use windows::Foundation::AsyncStatus;
+        let completion = match self.notification_access_operation.as_ref() {
+            Some(operation) => match operation.Status() {
+                Ok(AsyncStatus::Completed) => Some(operation.GetResults().map(Some)),
+                Ok(AsyncStatus::Error) => Some(Err(operation.ErrorCode().unwrap_or_else(|_| windows::core::Error::from_win32()))),
+                Ok(AsyncStatus::Canceled) => Some(Ok(None)),
+                Ok(AsyncStatus::Started) => None,
+                Err(error) => Some(Err(error)),
+            },
+            None => None,
+        };
+        if let Some(result) = completion {
+            self.notification_access_operation = None;
+            use windows::UI::Notifications::Management::UserNotificationListenerAccessStatus;
+            self.notification_access_status = match result {
+                Ok(Some(UserNotificationListenerAccessStatus::Allowed)) => "Windows разрешила доступ. Получение истории подключим следующим этапом.".to_owned(),
+                Ok(Some(UserNotificationListenerAccessStatus::Denied)) => "Доступ запрещён. Его можно изменить в параметрах конфиденциальности Windows.".to_owned(),
+                Ok(Some(UserNotificationListenerAccessStatus::Unspecified)) => "Окно разрешения закрыто без выбора. Запрос можно повторить.".to_owned(),
+                Ok(None) => "Запрос разрешения отменён.".to_owned(),
+                Err(error) => format!("Ошибка запроса разрешения Windows: {error}"),
+            };
+        } else if self.notification_access_operation.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     fn show_notifications(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         page_header(ui, "ЦЕНТР УВЕДОМЛЕНИЙ", "Уведомления", "История уведомлений и управление режимом тишины", accent);
 
+        #[cfg(windows)]
+        let mut request_windows_access = false;
         let mut do_not_disturb = self.data.notification_center.do_not_disturb;
         let mut mark_all_read = false;
         let mut clear_dismissed = false;
         glass_panel(ui, accent, 16, |ui| {
+            #[cfg(windows)]
+            {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("СИСТЕМНЫЕ УВЕДОМЛЕНИЯ WINDOWS").size(10.0).strong().color(accent));
+                        ui.label(egui::RichText::new(&self.notification_access_status).size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                    });
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Запросить доступ").clicked() { request_windows_access = true; }
+                    });
+                });
+                ui.separator();
+            }
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("НЕ БЕСПОКОИТЬ").size(10.0).strong().color(accent));
@@ -1891,6 +1952,18 @@ impl DynamicIslandApp {
                 if ui.button("Очистить скрытые").clicked() { clear_dismissed = true; }
             });
         });
+
+        #[cfg(windows)]
+        if request_windows_access {
+            use windows::UI::Notifications::Management::UserNotificationListener;
+            match UserNotificationListener::Current().and_then(|listener| listener.RequestAccessAsync()) {
+                Ok(operation) => {
+                    self.notification_access_operation = Some(operation);
+                    self.notification_access_status = "Ожидаю ответ Windows…".to_owned();
+                }
+                Err(error) => self.notification_access_status = format!("Не удалось запросить разрешение: {error}"),
+            }
+        }
 
         let mut changed = false;
         if do_not_disturb != self.data.notification_center.do_not_disturb {
@@ -2851,6 +2924,8 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
+        #[cfg(windows)]
+        self.poll_notification_access(ctx);
         #[cfg(windows)]
         self.process_native_island_events(ctx);
         if let Ok(mut pending) = self.focus_command.lock() {
