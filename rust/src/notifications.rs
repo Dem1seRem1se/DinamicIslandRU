@@ -46,6 +46,9 @@ pub struct NotificationCenterState {
     /// How long a notification toast remains visible below the island.
     #[serde(default = "default_toast_duration_secs")]
     pub toast_duration_secs: u8,
+    /// Application display names whose notifications remain in history but do not pop up.
+    #[serde(default)]
+    pub muted_apps: Vec<String>,
     pub unread_count: usize,
 }
 
@@ -56,6 +59,7 @@ impl Default for NotificationCenterState {
             do_not_disturb: false,
             auto_remove_windows: false,
             toast_duration_secs: default_toast_duration_secs(),
+            muted_apps: Vec::new(),
             unread_count: 0,
         }
     }
@@ -115,7 +119,9 @@ impl NotificationCenterState {
     }
 
     pub fn should_surface(&self, item: &NotificationItem) -> bool {
-        !self.do_not_disturb && !item.is_dismissed
+        !self.do_not_disturb
+            && !item.is_dismissed
+            && !self.muted_apps.iter().any(|app| app.trim().eq_ignore_ascii_case(item.app_name.trim()))
     }
 
     fn recount_unread(&mut self) {
@@ -187,6 +193,28 @@ mod tests {
         assert_eq!(state.notifications.len(), 1);
     }
 
+
+    #[test]
+    fn muted_application_stays_in_history_but_does_not_surface() {
+        let mut state = NotificationCenterState::default();
+        let notification = item("muted", 1_000);
+        state.muted_apps.push("ТЕСТОВОЕ ПРИЛОЖЕНИЕ".to_owned());
+        assert!(state.ingest(notification.clone(), 1_000));
+        assert!(!state.should_surface(&notification));
+        assert_eq!(state.notifications.len(), 1);
+        assert_eq!(state.unread_count, 1);
+    }
+
+    #[test]
+    fn unmuting_application_restores_toast_eligibility() {
+        let mut state = NotificationCenterState::default();
+        let notification = item("unmuted", 1_000);
+        state.muted_apps.push(notification.app_name.clone());
+        assert!(!state.should_surface(&notification));
+        state.muted_apps.clear();
+        assert!(state.should_surface(&notification));
+    }
+
     #[test]
     fn retention_and_capacity_are_bounded() {
         let mut state = NotificationCenterState::default();
@@ -210,6 +238,7 @@ mod tests {
         let legacy: NotificationCenterState = serde_json::from_str("{}").unwrap();
         assert!(!legacy.do_not_disturb);
         assert_eq!(legacy.toast_duration_secs, 5);
+        assert!(legacy.muted_apps.is_empty());
         assert!(legacy.notifications.is_empty());
     }
 }
