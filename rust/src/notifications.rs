@@ -348,9 +348,9 @@ mod tests {
         assert!(state.ingest(stale.clone(), 10_000));
         assert!(state.should_surface(&stale));
 
-        assert_eq!(state.clear_read(), 0);
-        state.notifications.clear();
-        state.recount_unread();
+        assert!(state.dismiss("removed"));
+        state.clear_dismissed();
+        assert!(state.notifications.is_empty());
         assert!(!state.should_surface(&stale));
     }
 
