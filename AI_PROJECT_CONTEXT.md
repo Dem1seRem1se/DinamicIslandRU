@@ -38,13 +38,14 @@ Dynamic Island RU — Windows-приложение с плавающим инт�
 
 - Активный этап — **0.6.0: центр уведомлений Windows**.
 - Ветка: `rust/wgpu-prototype`.
-- Последний известный HEAD на момент создания документа: `32661487acee0a0546e3e9f8ab877adb74e59b2f`.
+- Последний известный HEAD после добавления регрессионного теста: `ceab28a4d4a6d53b8e36ae2aa51aea88efa98aa4`.
 - Последний известный CI run для предыдущего коммита: `48978540195`, SHA `6b06eb9a`, на последней проверке был `in_progress`. Для HEAD `32661487` запуск в выдаче workflow runs ещё не отображался. Поэтому статус CI последнего HEAD **не подтверждён**.
 - Версия Cargo/runtime/installer ранее была выставлена в 0.5.0. Этап 0.6.0 находится в разработке; не считать его выпущенной версией и не менять номер релиза без проверки файлов и отдельного решения.
 - Тег и GitHub Release для 0.6.0 не создавались.
 
 ### Последние коммиты 0.6.0
 
+- `ceab28a4` — Test notification retention boundary (точно 7 дней сохраняется; запись старше на секунду отклоняется/удаляется).
 - `32661487` — Enforce notification history retention during polling.
 - `72d1dd85` — Update project passport notification acknowledgement behavior.
 - `6b06eb9a` — Document toast queue acknowledgement behavior.
@@ -53,7 +54,7 @@ Dynamic Island RU — Windows-приложение с плавающим инт�
 - `49f52987` — Suppress acknowledged notifications from toast surfaces.
 - `45782c12` — Add notification history search and status filters.
 
-Проверяйте полные SHA и актуальный HEAD через GitHub API перед тем, как ссылаться на эти коммиты.
+Проверяйте полные SHA и актуальный HEAD через GitHub API перед тем, как ссылаться на эти коммиты. Регрессионный тест границы срока хранения добавлен в `rust/src/notifications.rs`; выполнение CI для этого коммита ещё требуется проверить.
 
 ## 4. Архитектура
 
