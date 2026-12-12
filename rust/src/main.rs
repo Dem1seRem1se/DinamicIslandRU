@@ -3817,7 +3817,6 @@ impl DynamicIslandApp {
                 };
                 let now = Instant::now();
                 let elapsed = self.notification_toast_started_at.map(|started| now.saturating_duration_since(started).as_secs_f32()).unwrap_or(0.0);
-                let duration = self.data.notification_center.toast_duration_secs.clamp(3, 10) as f32;
                 let fade_in = (elapsed / 0.22).clamp(0.0, 1.0);
                 let fade_out = self.notification_toast_until.map(|until| (until.saturating_duration_since(now).as_secs_f32() / 0.24).clamp(0.0, 1.0)).unwrap_or(1.0);
                 let opacity = fade_in.min(fade_out);
@@ -3831,9 +3830,20 @@ impl DynamicIslandApp {
                     [24, 30, 42, alpha(248)], [accent[0], accent[1], accent[2], alpha(115)]);
                 Self::native_add_shape(&mut snapshot, x + 1.0, y + 12.0, 3.0, 48.0, 2.0,
                     [accent[0], accent[1], accent[2], alpha(235)], [accent[0], accent[1], accent[2], 0]);
-                let app = toast.app_name.chars().take(32).collect::<String>();
-                let title = toast.title.chars().take(48).collect::<String>();
-                let body = toast.body.chars().take(76).collect::<String>();
+                let (app_limit, title_limit, body_limit) = match mode {
+                    Mode::Minimal => (20, 20, 26),
+                    Mode::Compact => (30, 42, 64),
+                    Mode::CompactExpanded => (30, 42, 64),
+                    Mode::Full => (40, 56, 90),
+                };
+                let fit_text = |value: &str, limit: usize| {
+                    let mut chars = value.chars();
+                    let text = chars.by_ref().take(limit).collect::<String>();
+                    if chars.next().is_some() { format!("{text}…") } else { text }
+                };
+                let app = fit_text(&toast.app_name, app_limit);
+                let title = fit_text(&toast.title, title_limit);
+                let body = fit_text(&toast.body, body_limit);
                 Self::native_add_text(&mut snapshot, app, x + 12.0, y + 7.0, width - 24.0, 14.0,
                     9.0, [accent[0], accent[1], accent[2], alpha(255)], true, false);
                 Self::native_add_text(&mut snapshot, title, x + 12.0, y + 23.0, width - 24.0, 18.0,
