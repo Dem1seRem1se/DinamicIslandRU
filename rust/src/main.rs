@@ -15,6 +15,7 @@ mod widgets;
 mod system_monitor;
 mod gpu_monitor;
 mod weather;
+mod notifications;
 
 #[cfg(windows)]
 mod native_renderer;
@@ -977,6 +978,8 @@ struct AppData {
     focus_duration_minutes: u32,
     #[serde(default)]
     calendar_events: Vec<CalendarEvent>,
+    #[serde(default)]
+    notification_center: notifications::NotificationCenterState,
 }
 
 impl Default for AppData {
@@ -986,6 +989,7 @@ impl Default for AppData {
             notes: String::new(),
             focus_duration_minutes: 25,
             calendar_events: Vec::new(),
+            notification_center: notifications::NotificationCenterState::default(),
         }
     }
 }
