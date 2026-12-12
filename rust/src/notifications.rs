@@ -267,6 +267,20 @@ mod tests {
     }
 
     #[test]
+    fn retention_boundary_keeps_exactly_seven_days_and_prunes_older_items() {
+        let mut state = NotificationCenterState::default();
+        let boundary = 50_000 + NOTIFICATION_RETENTION_SECS;
+        assert!(state.ingest(item("at-boundary", 50_000), boundary));
+        assert!(state.ingest(item("one-second-older", 49_999), boundary));
+        assert_eq!(state.notifications.len(), 1);
+        assert_eq!(state.notifications.front().unwrap().id, "at-boundary");
+
+        state.prune_expired(boundary + 1);
+        assert!(state.notifications.is_empty());
+        assert_eq!(state.unread_count, 0);
+    }
+
+    #[test]
     fn notification_state_round_trips_and_legacy_empty_data_uses_defaults() {
         let mut state = NotificationCenterState::default();
         state.do_not_disturb = true;
