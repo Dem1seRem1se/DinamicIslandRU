@@ -8,7 +8,8 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 **Base branch:** `rust/wgpu-prototype`  
 **Current development branch:** `rust/wgpu-prototype`  
-**Version:** `0.5.0` (release candidate; tag and GitHub Release not published)  
+**Application baseline:** `0.5.0`  
+**Next target:** `0.6.0` (notification center in active development; no release tag or GitHub Release)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -247,3 +248,12 @@ The card-spacing control in the island builder now applies to the compact, expan
 - В стандартной конфигурации включена только карточка музыки.
 - Дата и время постоянно отображаются в верхней панели компактного и полного режимов и не входят в каталог карточек.
 - Задачи, фокус, события, система, сеть и погода доступны в каталоге и добавляются пользователем вручную.
+
+
+## Notification center — 0.6.0 development
+
+The Windows notification center uses `UserNotificationListener` and requires explicit user permission. New Windows toast notifications are imported asynchronously into the local history. The first snapshot is treated as existing history and does not create popup cards.
+
+The floating island can show queued notification cards below its main surface. Card duration is configurable (3–10 seconds), with a short fade/slide transition and a manual dismiss target. The queue is capped at 20 items. When the island is hidden, the active card is returned to the queue; enabling the app-level Do Not Disturb mode clears active and queued cards while preserving imported history.
+
+Optional Windows cleanup removes imported notification entries from the Windows notification center only after the local data file has been saved successfully. It is disabled by default. This does not suppress the original Windows banner. Do Not Disturb is local to Dynamic Island RU and does not toggle Windows Focus Assist.
