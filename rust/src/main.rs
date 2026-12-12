@@ -1429,14 +1429,17 @@ fn load_design_profiles_from(path: &std::path::Path) -> DesignProfileStore {
     store.normalize();
     store
 }
+fn profile_file_has_future_schema(path: &std::path::Path) -> bool {
+    std::fs::read(path).ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| value.get("schema_version").and_then(serde_json::Value::as_u64))
+        .is_some_and(|version| version > DESIGN_PROFILE_SCHEMA_VERSION as u64)
+}
+
 fn save_design_profiles_to(path: &std::path::Path, store: &DesignProfileStore) -> Result<(), String> {
-    if let Ok(existing) = std::fs::read(path) {
-        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&existing) {
-            if value.get("schema_version").and_then(serde_json::Value::as_u64)
-                .is_some_and(|version| version > DESIGN_PROFILE_SCHEMA_VERSION as u64) {
-                return Err("Файл профилей создан более новой версией приложения; сохранение заблокировано для защиты данных".to_owned());
-            }
-        }
+    let backup = path.with_extension("json.bak");
+    if profile_file_has_future_schema(path) || profile_file_has_future_schema(&backup) {
+        return Err("Файл профилей или его резервная копия созданы более новой версией приложения; сохранение заблокировано для защиты данных".to_owned());
     }
     std::fs::create_dir_all(path.parent().ok_or("Нет каталога профилей")?)
         .map_err(|error| format!("Не удалось создать каталог профилей: {error}"))?;
@@ -1444,19 +1447,51 @@ fn save_design_profiles_to(path: &std::path::Path, store: &DesignProfileStore) -
     normalized.normalize();
     let bytes = serde_json::to_vec_pretty(&normalized)
         .map_err(|error| format!("Не удалось сериализовать профили: {error}"))?;
+
     let temp = path.with_extension("json.tmp");
-    let backup = path.with_extension("json.bak");
-    std::fs::write(&temp, bytes).map_err(|error| format!("Не удалось записать профили: {error}"))?;
+    let mut temp_file = std::fs::OpenOptions::new().create(true).truncate(true).write(true).open(&temp)
+        .map_err(|error| format!("Не удалось открыть временный файл профилей: {error}"))?;
+    if let Err(error) = std::io::Write::write_all(&mut temp_file, &bytes).and_then(|_| temp_file.sync_all()) {
+        drop(temp_file);
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Не удалось завершить запись временного файла профилей: {error}"));
+    }
+    drop(temp_file);
+
+    let mut moved_primary_to_backup = false;
     if path.exists() {
-        let existing = std::fs::read(path).unwrap_or_default();
-        if serde_json::from_slice::<DesignProfileStore>(&existing).is_ok() {
-            if backup.exists() { std::fs::remove_file(&backup).map_err(|e| format!("Не удалось обновить резервную копию: {e}"))?; }
-            std::fs::rename(path, &backup).map_err(|e| format!("Не удалось создать резервную копию профилей: {e}"))?;
+        if read_compatible_design_profiles(path).is_some() {
+            if backup.exists() {
+                std::fs::remove_file(&backup).map_err(|error| {
+                    let _ = std::fs::remove_file(&temp);
+                    format!("Не удалось подготовить резервную копию профилей: {error}")
+                })?;
+            }
+            if let Err(error) = std::fs::rename(path, &backup) {
+                let _ = std::fs::remove_file(&temp);
+                return Err(format!("Не удалось создать резервную копию профилей: {error}"));
+            }
+            moved_primary_to_backup = true;
         } else {
-            std::fs::remove_file(path).map_err(|e| format!("Не удалось заменить повреждённые профили: {e}"))?;
+            if backup.exists() && read_compatible_design_profiles(&backup).is_none() {
+                std::fs::remove_file(&backup).map_err(|error| {
+                    let _ = std::fs::remove_file(&temp);
+                    format!("Не удалось удалить повреждённую резервную копию профилей: {error}")
+                })?;
+            }
+            std::fs::remove_file(path).map_err(|error| {
+                let _ = std::fs::remove_file(&temp);
+                format!("Не удалось заменить повреждённые профили: {error}")
+            })?;
         }
     }
-    std::fs::rename(&temp, path).map_err(|e| format!("Не удалось сохранить профили: {e}"))?;
+    if let Err(error) = std::fs::rename(&temp, path) {
+        if moved_primary_to_backup && !path.exists() {
+            let _ = std::fs::rename(&backup, path);
+        }
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Не удалось завершить сохранение профилей: {error}"));
+    }
     Ok(())
 }
 
@@ -1872,8 +1907,11 @@ struct DynamicIslandApp {
 impl DynamicIslandApp {
     fn persist_design_and_profile(&mut self) -> Result<(), String> {
         self.design_profiles.update_active_design(&self.design);
-        save_design(&self.design)?;
-        save_design_profiles(&self.design_profiles)
+        // design-profiles.json is authoritative; settings.json is a compatibility mirror.
+        save_design_profiles(&self.design_profiles)?;
+        save_design(&self.design).map_err(|error| {
+            format!("Профиль сохранён, но совместимая копия settings.json не обновлена: {error}")
+        })
     }
 
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -5398,6 +5436,36 @@ mod app_data_tests {
         std::fs::write(&backup, serde_json::to_vec(&expected).unwrap()).unwrap();
         let loaded = load_design_profiles_from(&path);
         assert_eq!(loaded.profiles[0].name, "Резервная тема");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profiles_save_keeps_previous_valid_store_as_backup() {
+        let path = temporary_settings_path().with_file_name("profiles-rotation.json");
+        let mut first = DesignProfileStore::default();
+        first.profiles[0].name = "Первая тема".to_owned();
+        save_design_profiles_to(&path, &first).expect("initial profile store should save");
+        let mut second = first.clone();
+        second.profiles[0].name = "Вторая тема".to_owned();
+        save_design_profiles_to(&path, &second).expect("updated profile store should save");
+        let primary = read_compatible_design_profiles(&path).expect("primary should be valid");
+        let backup = read_compatible_design_profiles(&path.with_extension("json.bak"))
+            .expect("previous store should be kept as backup");
+        assert_eq!(primary.profiles[0].name, "Вторая тема");
+        assert_eq!(backup.profiles[0].name, "Первая тема");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn future_profile_schema_in_backup_blocks_profile_overwrite() {
+        let path = temporary_settings_path().with_file_name("profiles-future-backup.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let backup = path.with_extension("json.bak");
+        let future = br#"{ "schema_version": 999, "active_profile_id": "future", "profiles": [] }"#;
+        std::fs::write(&backup, future).unwrap();
+        assert!(save_design_profiles_to(&path, &DesignProfileStore::default()).is_err());
+        assert_eq!(std::fs::read(&backup).unwrap(), future.to_vec());
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

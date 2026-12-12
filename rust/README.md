@@ -270,3 +270,8 @@ The local notification history supports per-application popup preferences, Do No
 ## 0.7.0 development isolation
 
 All 0.7.0 work is performed on `0.7.0-customization`, created from the 0.6.0 baseline. Do not merge or cherry-pick into `rust/wgpu-prototype` until the user finishes testing 0.6.0 and explicitly approves integration. Design profiles are stored separately in `design-profiles.json`. The constructor supports create, rename, apply, delete, temporary preview/cancel (including island-tab synchronization and preview status), confirmed reset of the selected profile without affecting other profiles, JSON export to clipboard and JSON import from pasted text. Switching appearance never changes tasks, notes, calendar events or notification history. Legacy `settings.json` is used to seed the default profile on first launch.
+
+
+## Design profile persistence hardening — 0.7.0
+
+The profile store (design-profiles.json) is authoritative; settings.json is maintained as a compatibility mirror. Profile persistence completes before the mirror is updated, so a mirror-write failure does not lose the saved profile and startup can rebuild the mirror. Profile JSON is written to a sibling temporary file and flushed with sync_all before replacement. The previous valid primary is retained as a backup, with a rollback attempt if final replacement fails. Future schema versions are protected in both the primary and backup files. Added tests cover backup rotation and future-schema protection. CI verification is pending.
