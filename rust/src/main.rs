@@ -2291,8 +2291,8 @@ impl DynamicIslandApp {
                                 if self.notification_initial_snapshot_loaded && should_queue_toast {
                                     if self.notification_toast_queue.len() < 20 {
                                         self.notification_toast_queue.push_back(item);
-                                        // A fresh notification must be able to surface even when the
-                                        // island was hidden. The native window remains responsible
+                                        // A fresh notification must be surfaced even when the
+                                        // island was hidden; keep the app and island mutually exclusive. The native window remains responsible
                                         // for suppressing itself over fullscreen applications.
                                         self.island_open.store(true, Ordering::SeqCst);
                                         self.hide_root_after_island_open = true;
