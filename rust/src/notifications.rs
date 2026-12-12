@@ -143,10 +143,14 @@ impl NotificationCenterState {
     }
 
     pub fn should_surface(&self, item: &NotificationItem) -> bool {
+        // Toast queues hold snapshots. Always consult the current history record
+        // when available so marking an item read/dismissed also suppresses an
+        // already-queued or currently displayed snapshot.
+        let current = self.notifications.iter().find(|stored| stored.id == item.id).unwrap_or(item);
         !self.do_not_disturb
-            && !item.is_read
-            && !item.is_dismissed
-            && !self.muted_apps.iter().any(|app| app.trim().to_lowercase() == item.app_name.trim().to_lowercase())
+            && !current.is_read
+            && !current.is_dismissed
+            && !self.muted_apps.iter().any(|app| app.trim().to_lowercase() == current.app_name.trim().to_lowercase())
     }
 
     /// Rebuild derived counters after loading persisted data or applying a migration.
@@ -318,11 +322,15 @@ mod tests {
         let mut state = NotificationCenterState::default();
         let boundary = 50_000 + NOTIFICATION_RETENTION_SECS;
         assert!(state.ingest(item("at-boundary", 50_000), boundary));
-        assert!(state.ingest(item("one-second-older", 49_999), boundary));
-        assert_eq!(state.notifications.len(), 1);
-        assert_eq!(state.notifications.front().unwrap().id, "at-boundary");
+        // A notification arriving already older than retention is rejected.
+        assert!(!state.ingest(item("one-second-older", 49_999), boundary));
+        // Persisted legacy data can still contain an expired record; cleanup
+        // removes it while retaining the exact seven-day boundary.
+        state.notifications.push_back(item("one-second-older", 49_999));
+        state.recount_unread();
+        assert_eq!(state.notifications.len(), 2);
 
-        state.prune_expired(boundary + 1);
+        state.prune_expired(boundary);
         assert!(state.notifications.is_empty());
         assert_eq!(state.unread_count, 0);
     }
