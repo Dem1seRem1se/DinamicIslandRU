@@ -1345,7 +1345,13 @@ impl DesignProfileStore {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 40 { return Err("Название профиля должно содержать от 1 до 40 символов".to_owned()); }
         if self.profiles.len() >= MAX_DESIGN_PROFILES { return Err(format!("Можно создать не более {MAX_DESIGN_PROFILES} профилей")); }
-        let id = format!("profile-{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let mut id = format!("profile-{nonce:x}");
+        let mut suffix = 1_u32;
+        while self.profiles.iter().any(|profile| profile.id == id) {
+            id = format!("profile-{nonce:x}-{suffix}");
+            suffix = suffix.saturating_add(1);
+        }
         let mut design = design.clone();
         normalize_design_settings(&mut design);
         self.profiles.push(DesignProfile { id: id.clone(), name: name.to_owned(), design });
