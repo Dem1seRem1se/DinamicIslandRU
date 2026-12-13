@@ -283,3 +283,8 @@ Recovery regression coverage also simulates a corrupt primary, a valid backup, a
 ## Windows notifications and application icon
 
 Fresh Windows notifications imported after the initial listener snapshot are queued and cause a hidden island to open while the main app window is hidden, preserving the app/island exclusive mode. The native window continues to suppress itself over fullscreen applications. Windows notification access must be granted to the app. The new brand artwork source is `assets/Dynamic_Island_RU_Icon.svg`; the embedded `.ico` resource at `assets/Dynamic_Island_RU.ico` has been replaced with the new brand icon; verify it in the next Windows build.
+
+
+## Responsive media switching (0.7.0)
+
+The Windows GSMTC media worker now handles queued user commands before doing potentially slow metadata/artwork work. Its wait is interruptible by the command channel, so playback controls wake the worker immediately instead of waiting for the next polling timeout. Session selection uses the Windows source App ID rather than a transient list index. Metadata is invalidated after source/track changes, and artwork is fetched only for the selected or active player to avoid unrelated sessions delaying the visible player. CI and real Windows player latency still require verification.

@@ -200,9 +200,9 @@ struct MediaSnapshot {
     status: String,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum MediaCommand {
-    SelectSession(usize),
+    SelectSession(String),
     TogglePlayPause,
     Previous,
     Next,
@@ -632,6 +632,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             // Keep playback command failures visible across polling snapshots instead of
             // letting the next successful metadata poll immediately overwrite the message.
             let mut command_error: Option<(String, Instant)> = None;
+            let mut pending_commands: Vec<MediaCommand> = Vec::new();
 
             loop {
                 let mut next_poll_interval = Duration::from_millis(2500);
@@ -654,11 +655,64 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                 }
 
                 if let Some(current_manager) = manager.as_ref() {
+                    // Drain commands before slow metadata/artwork requests for all sessions.
+                    while let Some(command) = pending_commands.pop().or_else(|| receiver.try_recv().ok()) {
+                        let command = match command {
+                            MediaCommand::SelectSession(app_id) => {
+                                selected_session_app = Some(app_id.clone());
+                                metadata_cache.remove(&app_id);
+                                continue;
+                            }
+                            other => other,
+                        };
+                        let target_session = if let Some(target_app) = selected_session_app.as_deref() {
+                            current_manager.GetSessions().ok().and_then(|view| {
+                                let count = view.Size().ok()?;
+                                (0..count).find_map(|index| {
+                                    let session = view.GetAt(index).ok()?;
+                                    let app_id = session.SourceAppUserModelId().ok()?.to_string_lossy();
+                                    (app_id == target_app).then_some(session)
+                                })
+                            })
+                        } else {
+                            current_manager.GetCurrentSession().ok()
+                        };
+                        let Some(session) = target_session else { continue; };
+                        let is_track_skip = matches!(&command, MediaCommand::Next | MediaCommand::Previous);
+                        let command_result = match command {
+                            MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
+                            MediaCommand::Previous => session.TrySkipPreviousAsync(),
+                            MediaCommand::Next => session.TrySkipNextAsync(),
+                            MediaCommand::SelectSession(_) => continue,
+                        };
+                        match command_result {
+                            Ok(operation) => match operation.await {
+                                Ok(true) => { command_error = None; }
+                                Ok(false) => {
+                                    command_error = Some((
+                                        "Плеер не поддерживает или отклонил эту команду".to_owned(),
+                                        Instant::now(),
+                                    ));
+                                }
+                                Err(error) => {
+                                    command_error = Some((format!("Ошибка команды плееру: {error}"), Instant::now()));
+                                }
+                            },
+                            Err(error) => {
+                                command_error = Some((format!("Не удалось отправить команду: {error}"), Instant::now()));
+                            }
+                        }
+                        if is_track_skip {
+                            if let Some(app_id) = selected_session_app.as_ref() {
+                                metadata_cache.remove(app_id);
+                            }
+                        }
+                    }
+
                     let current_app_id = current_manager.GetCurrentSession().ok()
                         .and_then(|session| session.SourceAppUserModelId().ok())
                         .map(|value| value.to_string_lossy());
 
-                    let mut session_handles = Vec::new();
                     let mut session_infos = Vec::new();
                     if let Ok(session_view) = current_manager.GetSessions() {
                         let count = session_view.Size().unwrap_or(0);
@@ -704,9 +758,12 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                         let ttl = if artwork.is_some() { Duration::from_secs(30 * 60) } else { Duration::from_secs(15) };
                                         (cached_at.elapsed() < ttl).then(|| artwork.clone())
                                     });
+                                    let is_selected_for_artwork = selected_session_app.as_deref()
+                                        .map(|app_id| app_id == info.source_app)
+                                        .unwrap_or_else(|| current_app_id.as_deref() == Some(info.source_app.as_str()));
                                     let artwork = if let Some(cached_artwork) = cached_artwork {
                                         cached_artwork
-                                    } else {
+                                    } else if is_selected_for_artwork {
                                         let artwork = if let Ok(thumbnail) = properties.Thumbnail() {
                                             if let Ok(open_operation) = thumbnail.OpenReadAsync() {
                                                 if let Ok(stream) = open_operation.await {
@@ -734,6 +791,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                             }
                                         }
                                         artwork
+                                    } else {
+                                        None
                                     };
                                     info.artwork = artwork.clone();
                                     // Keep the last valid track if Windows returns empty metadata.
@@ -782,7 +841,6 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 if info.duration_secs > 0 { info.duration_secs } else { u64::MAX }
                             );
                             timeline_samples.insert(sample_key, sample);
-                            session_handles.push(session);
                             session_infos.push(info);
                         }
                     }
@@ -801,47 +859,6 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     );
                     if selected_session_index.is_none() {
                         selected_session_app = None;
-                    }
-
-                    while let Ok(command) = receiver.try_recv() {
-                        match command {
-                            MediaCommand::SelectSession(index) => {
-                                if index < session_handles.len() {
-                                    selected_session_index = Some(index);
-                                    selected_session_app = session_infos.get(index)
-                                        .map(|session| session.source_app.clone());
-                                }
-                                continue;
-                            }
-                            _ => {}
-                        }
-                        let Some(index) = selected_session_index.filter(|index| *index < session_handles.len()) else {
-                            continue;
-                        };
-                        let session = &session_handles[index];
-                        let command_result = match command {
-                            MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
-                            MediaCommand::Previous => session.TrySkipPreviousAsync(),
-                            MediaCommand::Next => session.TrySkipNextAsync(),
-                            MediaCommand::SelectSession(_) => continue,
-                        };
-                        match command_result {
-                            Ok(operation) => match operation.await {
-                                Ok(true) => { command_error = None; }
-                                Ok(false) => {
-                                    command_error = Some((
-                                        "Плеер не поддерживает или отклонил эту команду".to_owned(),
-                                        Instant::now(),
-                                    ));
-                                }
-                                Err(error) => {
-                                    command_error = Some((format!("Ошибка команды плееру: {error}"), Instant::now()));
-                                }
-                            },
-                            Err(error) => {
-                                command_error = Some((format!("Не удалось отправить команду: {error}"), Instant::now()));
-                            }
-                        }
                     }
 
                     if let Some(index) = selected_session_index.filter(|index| *index < session_infos.len()) {
@@ -875,7 +892,13 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     }
                 }
 
-                tokio::time::sleep(next_poll_interval).await;
+                // The dedicated worker sleeps on the command channel, so media controls
+                // interrupt the wait immediately instead of waiting for the next poll.
+                match receiver.recv_timeout(next_poll_interval) {
+                    Ok(command) => pending_commands.push(command),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
             }
         });
 
@@ -3047,7 +3070,9 @@ impl DynamicIslandApp {
                         });
                     if selected_index != self.selected_media_index {
                         self.selected_media_index = selected_index; self.media_selection_pending = true;
-                        let _ = self.media_commands.send(MediaCommand::SelectSession(selected_index));
+                        let selected_app = media.sessions.get(selected_index)
+                            .map(|session| session.source_app.clone()).unwrap_or_default();
+                        let _ = self.media_commands.send(MediaCommand::SelectSession(selected_app));
                     }
                 });
             });
