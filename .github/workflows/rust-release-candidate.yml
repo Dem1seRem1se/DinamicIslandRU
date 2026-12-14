@@ -39,7 +39,7 @@ jobs:
 
           Запустите DynamicIslandRU.exe.
           Приложение не требует установки. Пользовательские данные хранятся отдельно
-          в %APPDATA%\DynamicIslandRU-Rust и не удаляются при замене EXE.
+          в %APPDATA%\DynamicIslandRU-Rust-Beta; данные стабильной версии 0.6.0 в %APPDATA%\DynamicIslandRU-Rust не затрагиваются.
           "@ | Set-Content -Encoding UTF8 dist/portable/README.txt
           Compress-Archive -Path dist/portable/* -DestinationPath dist/DynamicIslandRU-Portable-win-x64.zip -Force
 

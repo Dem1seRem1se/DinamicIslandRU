@@ -2380,8 +2380,6 @@ impl DynamicIslandApp {
             }
         }
 
-        }
-
         // Retry failed local writes on the next listener poll. Windows copies are
         // never removed while the local save is still pending.
         if self.notification_persistence.needs_save() {
