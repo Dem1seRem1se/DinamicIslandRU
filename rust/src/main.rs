@@ -1913,6 +1913,7 @@ struct DynamicIslandApp {
     notification_last_poll: Instant,
     notification_initial_snapshot_loaded: bool,
     notification_persistence: notifications::NotificationPersistenceState,
+    notification_last_persistence_retry: Option<Instant>,
     notification_toast_queue: VecDeque<notifications::NotificationItem>,
     notification_active_toast: Option<notifications::NotificationItem>,
     notification_toast_started_at: Option<Instant>,
@@ -2061,6 +2062,7 @@ impl DynamicIslandApp {
             notification_last_poll: Instant::now(),
             notification_initial_snapshot_loaded: false,
             notification_persistence: notifications::NotificationPersistenceState::default(),
+            notification_last_persistence_retry: None,
             notification_toast_queue: VecDeque::new(),
             notification_active_toast: None,
             notification_toast_started_at: None,
@@ -2378,50 +2380,60 @@ impl DynamicIslandApp {
                         format!("Не удалось прочитать уведомления Windows: {error}");
                 }
             }
-        // Retry failed local writes on the next listener poll. Windows copies are
-        // never removed while the local save is still pending.
-        if self.notification_persistence.needs_save() {
-            match save_app_data(&self.data) {
-                Ok(()) => {
-                    self.notification_persistence.mark_saved();
-                    self.data_status = "Получены и сохранены уведомления Windows".to_owned();
-                }
-                Err(error) => {
-                    self.data_status = format!("Не удалось сохранить уведомления; повторим попытку: {error}");
+        }
+        
+        // Retry persistence independently of the WinRT listener. A failed disk write
+        // must be retried even if notification access is later unavailable.
+        let persistence_retry_due = self.notification_last_persistence_retry
+            .map(|last| last.elapsed() >= Duration::from_secs(3))
+            .unwrap_or(true);
+        if persistence_retry_due
+            && (self.notification_persistence.needs_save()
+                || !self.notification_persistence.pending_windows_removals().is_empty())
+        {
+            self.notification_last_persistence_retry = Some(Instant::now());
+            if self.notification_persistence.needs_save() {
+                match save_app_data(&self.data) {
+                    Ok(()) => {
+                        self.notification_persistence.mark_saved();
+                        self.data_status = "Получены и сохранены уведомления Windows".to_owned();
+                    }
+                    Err(error) => {
+                        self.data_status = format!("Не удалось сохранить уведомления; повторим попытку: {error}");
+                    }
                 }
             }
-        }
 
-        if !self.notification_persistence.needs_save() {
-            if self.data.notification_center.auto_remove_windows {
-                let pending_ids = self.notification_persistence.pending_windows_removals().to_vec();
-                if !pending_ids.is_empty() {
-                    match UserNotificationListener::Current() {
-                        Ok(listener) => {
-                            for id in pending_ids {
-                                let local_copy_exists = self.data.notification_center.notifications
-                                    .iter().any(|item| item.windows_id == Some(id));
-                                if !local_copy_exists {
-                                    self.notification_persistence.mark_windows_removed(id);
-                                    continue;
-                                }
-                                match listener.RemoveNotification(id) {
-                                    Ok(()) => self.notification_persistence.mark_windows_removed(id),
-                                    Err(error) => {
-                                        self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
+            if !self.notification_persistence.needs_save() {
+                if self.data.notification_center.auto_remove_windows {
+                    let pending_ids = self.notification_persistence.pending_windows_removals().to_vec();
+                    if !pending_ids.is_empty() {
+                        match UserNotificationListener::Current() {
+                            Ok(listener) => {
+                                for id in pending_ids {
+                                    let local_copy_exists = self.data.notification_center.notifications
+                                        .iter().any(|item| item.windows_id == Some(id));
+                                    if !local_copy_exists {
+                                        self.notification_persistence.mark_windows_removed(id);
+                                        continue;
+                                    }
+                                    match listener.RemoveNotification(id) {
+                                        Ok(()) => self.notification_persistence.mark_windows_removed(id),
+                                        Err(error) => {
+                                            self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Err(error) => {
-                            self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
+                            Err(error) => {
+                                self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
+                            }
                         }
                     }
+                } else {
+                    self.notification_persistence.clear_pending_windows_removals();
                 }
-            } else {
-                self.notification_persistence.clear_pending_windows_removals();
             }
-        }
         }
 
         // Poll at a low frequency. WinRT returns an async operation, so the UI remains responsive.
