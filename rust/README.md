@@ -9,6 +9,11 @@
 
 
 
+## Native island window sizing
+
+The native island resize check compares both width and height independently. This avoids stale window width when switching between layouts that share a height but use different widths. A regression test covers width-only changes, height-only changes and the 1 px tolerance.
+
+
 ## Island modes and built-in tabs
 
 The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×296; the expanded compact mode is 460×224. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. All dashboard modes share configurable tabs: Overview, Notes, Date, Events, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
