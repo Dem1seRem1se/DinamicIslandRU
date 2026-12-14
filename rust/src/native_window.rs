@@ -356,7 +356,10 @@ unsafe extern "system" fn window_proc(
                     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()
                         && window_size_differs(rect.right - rect.left, rect.bottom - rect.top, desired_width, desired_height)
                     {
-                        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), rect.left, rect.top,
+                        // Keep the island's horizontal center stable when its layout width changes.
+                        let current_width = rect.right - rect.left;
+                        let desired_left = centered_window_left(rect.left, current_width, desired_width);
+                        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), desired_left, rect.top,
                             desired_width, desired_height, SWP_NOACTIVATE | SWP_NOZORDER) };
                     }
                 }
