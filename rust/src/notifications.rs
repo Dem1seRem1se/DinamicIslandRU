@@ -268,6 +268,7 @@ mod tests {
     fn unmuting_application_restores_toast_eligibility() {
         let mut state = NotificationCenterState::default();
         let notification = item("unmuted", 1_000);
+        assert!(state.ingest(notification.clone(), 1_000));
         state.muted_apps.push(notification.app_name.clone());
         assert!(!state.should_surface(&notification));
         state.muted_apps.clear();
