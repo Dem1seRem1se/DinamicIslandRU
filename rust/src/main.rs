@@ -569,8 +569,10 @@ fn prune_media_timeline_cache(
 
 fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
     const TICKS_PER_SECOND: i64 = 10_000_000;
-    let duration_ticks = (end_ticks - start_ticks).max(0);
-    let position_ticks = (position_ticks - start_ticks).clamp(0, duration_ticks);
+    // Windows media timelines are external input; saturating arithmetic avoids
+    // overflow if a provider returns malformed or extreme TimeSpan values.
+    let duration_ticks = end_ticks.saturating_sub(start_ticks).max(0);
+    let position_ticks = position_ticks.saturating_sub(start_ticks).clamp(0, duration_ticks);
     (
         (position_ticks / TICKS_PER_SECOND) as u64,
         (duration_ticks / TICKS_PER_SECOND) as u64,
@@ -5749,6 +5751,19 @@ mod app_data_tests {
         assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 90_000_000), (6, 6));
         assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 0), (0, 6));
         assert_eq!(normalize_media_timeline(20_000_000, 10_000_000, 15_000_000), (0, 0));
+    }
+
+    #[test]
+    fn media_timeline_handles_extreme_provider_timestamps_without_overflow() {
+        let expected = (i64::MAX / 10_000_000) as u64;
+        assert_eq!(
+            normalize_media_timeline(i64::MIN, i64::MAX, i64::MAX),
+            (expected, expected),
+        );
+        assert_eq!(
+            normalize_media_timeline(i64::MAX, i64::MIN, i64::MIN),
+            (0, 0),
+        );
     }
 
     #[test]
