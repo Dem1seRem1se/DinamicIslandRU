@@ -177,8 +177,6 @@ impl NotificationCenterState {
     }
 }
 
-/// Queue a notification snapshot only after the initial Windows history import.
-/// The current history state is checked at enqueue time, and the queue is bounded.
 /// Remove queued or active toast snapshots that are no longer eligible according to current history.
 /// Returns true when the active card was removed so the caller can reset its animation timers.
 pub fn reconcile_toast_queue(
@@ -194,6 +192,8 @@ pub fn reconcile_toast_queue(
     active_removed
 }
 
+/// Queue a notification snapshot only after the initial Windows history import.
+/// The current history state is checked at enqueue time, and the queue is bounded.
 pub fn enqueue_toast(
     queue: &mut VecDeque<NotificationItem>,
     item: NotificationItem,
@@ -245,7 +245,7 @@ mod tests {
         let read = item("read", 1_001);
         assert!(center.ingest(muted.clone(), 1_000));
         assert!(center.ingest(read.clone(), 1_001));
-        center.muted_apps.push(muted.app_name.clone());
+        center.muted_apps.push("Muted app".to_owned());
         assert!(center.mark_read("read"));
 
         let mut queue = VecDeque::new();
@@ -259,7 +259,8 @@ mod tests {
         let mut center = NotificationCenterState::default();
         let read = item("read", 1_000);
         let dismissed = item("dismissed", 1_001);
-        let muted = item("muted", 1_002);
+        let mut muted = item("muted", 1_002);
+        muted.app_name = "Muted app".to_owned();
         let missing = item("missing", 1_003);
         for notification in [&read, &dismissed, &muted] {
             assert!(center.ingest(notification.clone(), notification.received_at));
