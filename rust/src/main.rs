@@ -1441,6 +1441,39 @@ fn design_profiles_path() -> PathBuf {
 fn load_design_profiles() -> DesignProfileStore {
     load_design_profiles_from(&design_profiles_path())
 }
+
+/// Load profiles without discarding the legacy settings file when the profile
+/// store is missing or cannot be recovered. This also handles interrupted first
+/// migrations and corrupt profile files with no usable backup.
+fn load_design_profiles_with_legacy_settings(
+    path: &std::path::Path,
+    legacy_design: &DesignSettings,
+) -> (DesignProfileStore, DesignSettings) {
+    let backup = path.with_extension("json.bak");
+    let has_compatible_store =
+        read_compatible_design_profiles(path).is_some()
+            || read_compatible_design_profiles(&backup).is_some();
+
+    let mut store = load_design_profiles_from(path);
+    if !has_compatible_store {
+        if let Some(default_profile) = store.profiles.iter_mut().find(|profile| profile.id == "default") {
+            default_profile.design = legacy_design.clone();
+            normalize_design_settings(&mut default_profile.design);
+        }
+        // A future-schema file deliberately blocks this write. The in-memory
+        // legacy design is still retained for this session rather than replaced
+        // with defaults; the newer file remains untouched.
+        let _ = save_design_profiles_to(path, &store);
+        return (store, legacy_design.clone());
+    }
+
+    let design = store.profiles
+        .iter()
+        .find(|profile| profile.id == store.active_profile_id)
+        .map(|profile| profile.design.clone())
+        .unwrap_or_else(|| legacy_design.clone());
+    (store, design)
+}
 fn save_design_profiles(store: &DesignProfileStore) -> Result<(), String> {
     save_design_profiles_to(&design_profiles_path(), store)
 }
@@ -1946,16 +1979,14 @@ impl DynamicIslandApp {
     }
 
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut design = load_design();
+        let legacy_design = load_design();
         let profiles_path = design_profiles_path();
-        let mut design_profiles = load_design_profiles();
-        if !profiles_path.exists() {
-            if let Some(default_profile) = design_profiles.profiles.iter_mut().find(|profile| profile.id == "default") {
-                default_profile.design = design.clone();
-            }
-            let _ = save_design_profiles(&design_profiles);
-        } else if let Some(active_profile) = design_profiles.profiles.iter().find(|profile| profile.id == design_profiles.active_profile_id) {
-            design = active_profile.design.clone();
+        let (mut design_profiles, mut design) =
+            load_design_profiles_with_legacy_settings(&profiles_path, &legacy_design);
+        if profiles_path.exists()
+            && (read_compatible_design_profiles(&profiles_path).is_some()
+                || read_compatible_design_profiles(&profiles_path.with_extension("json.bak")).is_some())
+        {
             let _ = save_design(&design);
         }
         let profile_selected_id = design_profiles.active_profile_id.clone();
@@ -5410,6 +5441,28 @@ mod app_data_tests {
         assert_eq!(design.accent, [166, 181, 202]);
     }
 
+
+    #[test]
+    fn corrupt_profile_store_without_backup_migrates_legacy_settings() {
+        let path = temporary_settings_path().with_file_name("profiles-corrupt-no-backup.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{truncated profile json").unwrap();
+
+        let mut legacy = DesignSettings::default();
+        legacy.accent = [17, 83, 149];
+        legacy.opacity = 0.73;
+
+        let (store, active_design) = load_design_profiles_with_legacy_settings(&path, &legacy);
+
+        assert_eq!(active_design.accent, [17, 83, 149]);
+        assert_eq!(active_design.opacity, 0.73);
+        assert_eq!(store.profiles[0].design.accent, [17, 83, 149]);
+        let repaired = read_compatible_design_profiles(&path)
+            .expect("legacy settings should be migrated into a valid profile store");
+        assert_eq!(repaired.profiles[0].design.accent, [17, 83, 149]);
+
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 
     #[test]
     fn design_profiles_round_trip_and_keep_independent_designs() {
