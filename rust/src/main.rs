@@ -1081,10 +1081,22 @@ fn format_duration(seconds: u64) -> String {
     format!("{minutes:02}:{remaining_seconds:02}")
 }
 
-fn app_data_path() -> PathBuf {
+fn app_data_directory_name(version: &str) -> &'static str {
+    if version.contains("-beta") { "DynamicIslandRU-Rust-Beta" } else { "DynamicIslandRU-Rust" }
+}
+
+fn app_identity_suffix(version: &str) -> &'static str {
+    if version.contains("-beta") { "-Beta" } else { "" }
+}
+
+fn app_data_dir() -> PathBuf {
     let root = std::env::var_os("APPDATA").map(PathBuf::from)
         .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
-    root.join("DynamicIslandRU-Rust").join("data.json")
+    root.join(app_data_directory_name(APP_VERSION))
+}
+
+fn app_data_path() -> PathBuf {
+    app_data_dir().join("data.json")
 }
 
 fn read_app_data_file(path: &std::path::Path) -> Option<AppData> {
@@ -1167,9 +1179,7 @@ fn save_app_data(data: &AppData) -> Result<(), String> {
 }
 
 fn settings_path() -> PathBuf {
-    let root = std::env::var_os("APPDATA").map(PathBuf::from)
-        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
-    root.join("DynamicIslandRU-Rust").join("settings.json")
+    app_data_dir().join("settings.json")
 }
 fn normalize_widget_config(design: &mut DesignSettings) {
     widgets::normalize_config(&mut design.widget_schema_version, &mut design.island_widgets,
@@ -1542,9 +1552,9 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run").map_err(|e| e.to_string())?;
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        key.set_value("DynamicIslandRU-Rust", &format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
+        key.set_value(&format!("DynamicIslandRU-Rust{}", app_identity_suffix(APP_VERSION)), &format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
     } else {
-        match key.delete_value("DynamicIslandRU-Rust") { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
+        match key.delete_value(&format!("DynamicIslandRU-Rust{}", app_identity_suffix(APP_VERSION))) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
     }
 }
 #[cfg(not(windows))]
@@ -1553,7 +1563,7 @@ fn set_autostart(_: bool) -> Result<(), String> { Err("Доступно толь
 fn get_autostart() -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
-        .and_then(|k| k.get_value::<String, _>("DynamicIslandRU-Rust")).is_ok()
+        .and_then(|k| k.get_value::<String, _>(&format!("DynamicIslandRU-Rust{}", app_identity_suffix(APP_VERSION)))).is_ok()
 }
 #[cfg(not(windows))]
 fn get_autostart() -> bool { false }
@@ -1772,10 +1782,8 @@ unsafe extern "system" {
 
 #[cfg(windows)]
 fn acquire_single_instance() -> Option<SingleInstanceGuard> {
-    let name: Vec<u16> = "Local\\DynamicIslandRU-Rust-SingleInstance"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let mutex_name = format!("Local\\DynamicIslandRU-Rust-SingleInstance{}", app_identity_suffix(APP_VERSION));
+    let name: Vec<u16> = mutex_name.encode_utf16().chain(std::iter::once(0)).collect();
     let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr()) };
     if handle.is_null() {
         return None;
@@ -4888,6 +4896,14 @@ mod app_data_tests {
             is_playing,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn beta_build_uses_isolated_storage_autostart_and_instance_identity() {
+        assert_eq!(app_data_directory_name("0.7.0-beta.1"), "DynamicIslandRU-Rust-Beta");
+        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-Beta");
+        assert_eq!(app_data_directory_name("0.6.0"), "DynamicIslandRU-Rust");
+        assert_eq!(app_identity_suffix("0.6.0"), "");
     }
 
     #[test]
