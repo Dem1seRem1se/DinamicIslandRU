@@ -2378,8 +2378,6 @@ impl DynamicIslandApp {
                         format!("Не удалось прочитать уведомления Windows: {error}");
                 }
             }
-        }
-
         // Retry failed local writes on the next listener poll. Windows copies are
         // never removed while the local save is still pending.
         if self.notification_persistence.needs_save() {
@@ -2423,6 +2421,7 @@ impl DynamicIslandApp {
             } else {
                 self.notification_persistence.clear_pending_windows_removals();
             }
+        }
         }
 
         // Poll at a low frequency. WinRT returns an async operation, so the UI remains responsive.
