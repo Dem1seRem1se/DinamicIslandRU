@@ -1,6 +1,6 @@
 #define AppName "Dynamic Island RU"
 #ifndef AppVersion
-  #define AppVersion "0.5.0"
+  #define AppVersion "0.7.0-beta.1"
 #endif
 #define AppPublisher "Dem1seRem1se"
 #define AppExeName "DynamicIslandRU.exe"

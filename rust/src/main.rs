@@ -30,7 +30,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.5.0";
+const APP_VERSION: &str = "0.7.0-beta.1";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -2398,6 +2398,16 @@ impl DynamicIslandApp {
 
     #[cfg(windows)]
     fn advance_notification_toast(&mut self, ctx: &egui::Context) {
+        // Queue entries are snapshots: re-check them against the live history so
+        // a read/dismiss/delete action can never surface an obsolete card later.
+        if notifications::reconcile_toast_queue(
+            &mut self.notification_toast_queue,
+            &mut self.notification_active_toast,
+            &self.data.notification_center,
+        ) {
+            self.notification_toast_started_at = None;
+            self.notification_toast_until = None;
+        }
         if self.data.notification_center.do_not_disturb {
             self.notification_toast_queue.clear();
             self.notification_active_toast = None;

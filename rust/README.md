@@ -8,7 +8,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 **Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
 **Current development branch:** `0.7.0-customization`  
-**Application baseline:** `0.6.0` (not released; awaiting user testing)  
+**Application baseline:** `0.6.0` (user-tested baseline; release preparation completed)  
 **Next target:** `0.7.0` (design profiles, JSON import/export, preview and validation; isolated branch; no release tag or GitHub Release)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
@@ -304,3 +304,12 @@ The Windows GSMTC media worker now handles queued user commands before doing pot
 - Вынесено правило помещения новых уведомлений в popup-очередь в тестируемую функцию: первичная синхронизация не всплывает, очередь ограничена 20 карточками, а актуальное состояние истории (DND, прочитано/скрыто, mute приложения) проверяется непосредственно перед постановкой.
 - Добавлены unit-тесты первичного снимка, текущих правил видимости, лимита очереди и FIFO-порядка. Изменение не затрагивает формат истории и пользовательские данные.
 - Проверка CI для этого коммита ожидается; ручная проверка Windows остаётся частью общего тестирования.
+
+
+## Актуализация 0.7.0 — 2026-12-14 (очередь уведомлений и версия beta)
+
+- Подтверждённый HEAD до этого изменения: `2fd64f8ffa6b2549a0278c41688bdcaf9944c2cb`; GitHub Actions run `49351629838` завершился **success**: check, unit/integration tests, Windows Release Build и upload executable.
+- Исправлена проверка устаревших snapshot-уведомлений: перед показом карточек очередь и активная карточка сверяются с актуальной историей. Прочитанные, скрытые, удалённые, muted и отсутствующие в истории уведомления больше не должны всплывать из старого snapshot.
+- Добавлены unit-тесты очистки очереди/активной карточки и сохранения порядка допустимых уведомлений.
+- Dev-сборка теперь маркируется как `0.7.0-beta.1` (Cargo package `0.7.0`), чтобы тестер не видел устаревшую версию 0.5.0. Это не GitHub Release и не релизный тег.
+- CI для текущего изменения ожидается. Не переносить изменения в `rust/wgpu-prototype`; 0.6.0 остаётся отдельной стабильной веткой.

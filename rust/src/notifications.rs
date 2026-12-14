@@ -179,6 +179,21 @@ impl NotificationCenterState {
 
 /// Queue a notification snapshot only after the initial Windows history import.
 /// The current history state is checked at enqueue time, and the queue is bounded.
+/// Remove queued or active toast snapshots that are no longer eligible according to current history.
+/// Returns true when the active card was removed so the caller can reset its animation timers.
+pub fn reconcile_toast_queue(
+    queue: &mut VecDeque<NotificationItem>,
+    active: &mut Option<NotificationItem>,
+    center: &NotificationCenterState,
+) -> bool {
+    queue.retain(|item| center.should_surface(item));
+    let active_removed = active.as_ref().is_some_and(|item| !center.should_surface(item));
+    if active_removed {
+        *active = None;
+    }
+    active_removed
+}
+
 pub fn enqueue_toast(
     queue: &mut VecDeque<NotificationItem>,
     item: NotificationItem,
@@ -237,6 +252,45 @@ mod tests {
         assert!(!enqueue_toast(&mut queue, muted, true, &center));
         assert!(!enqueue_toast(&mut queue, read, true, &center));
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn reconciliation_removes_read_dismissed_muted_and_missing_snapshots() {
+        let mut center = NotificationCenterState::default();
+        let read = item("read", 1_000);
+        let dismissed = item("dismissed", 1_001);
+        let muted = item("muted", 1_002);
+        let missing = item("missing", 1_003);
+        for notification in [&read, &dismissed, &muted] {
+            assert!(center.ingest(notification.clone(), notification.received_at));
+        }
+        assert!(center.mark_read("read"));
+        assert!(center.dismiss("dismissed"));
+        center.muted_apps.push(muted.app_name.clone());
+
+        let mut queue = VecDeque::from([read.clone(), dismissed.clone(), muted.clone(), missing]);
+        let mut active = Some(read);
+        assert!(reconcile_toast_queue(&mut queue, &mut active, &center));
+        assert!(active.is_none());
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn reconciliation_keeps_only_currently_eligible_toasts_and_active_card() {
+        let mut center = NotificationCenterState::default();
+        let first = item("first", 1_000);
+        let second = item("second", 1_001);
+        assert!(center.ingest(first.clone(), 1_000));
+        assert!(center.ingest(second.clone(), 1_001));
+        let mut queue = VecDeque::from([first.clone(), second.clone()]);
+        let mut active = Some(first);
+        assert!(!reconcile_toast_queue(&mut queue, &mut active, &center));
+        assert_eq!(queue.len(), 2);
+        assert!(active.is_some());
+        assert!(center.mark_read("second"));
+        assert!(!reconcile_toast_queue(&mut queue, &mut active, &center));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.front().unwrap().id, "first");
     }
 
     #[test]
