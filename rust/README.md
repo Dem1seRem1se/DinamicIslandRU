@@ -346,3 +346,7 @@ The Windows GSMTC media worker now handles queued user commands before doing pot
 ## Уточнение путей тестовой среды 0.7.0 — 2026-12-14
 
 - В чек-листе исправлено форматирование путей и разделение пунктов; beta хранит данные в `%APPDATA%\DynamicIslandRU-Rust-Beta`, стабильная версия — в `%APPDATA%\DynamicIslandRU-Rust`.
+
+
+### Native island centering
+When the native layout width changes, the window now adjusts its left coordinate to preserve the previous horizontal center rather than anchoring the left edge. This complements independent width/height resize detection. Implementation commit: `838c2da`; CI pending.
