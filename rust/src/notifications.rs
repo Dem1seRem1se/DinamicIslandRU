@@ -241,7 +241,8 @@ mod tests {
     #[test]
     fn toast_queue_respects_current_visibility_rules() {
         let mut center = NotificationCenterState::default();
-        let muted = item("muted", 1_000);
+        let mut muted = item("muted", 1_000);
+        muted.app_name = "Muted app".to_owned();
         let read = item("read", 1_001);
         assert!(center.ingest(muted.clone(), 1_000));
         assert!(center.ingest(read.clone(), 1_001));
