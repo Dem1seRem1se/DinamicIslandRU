@@ -416,13 +416,25 @@ unsafe extern "system" fn window_proc(
         WM_SIZE => {
             let width = (lparam.0 as u32 & 0xffff).max(1);
             let height = ((lparam.0 as u32 >> 16) & 0xffff).max(1);
-            RENDERER.with(|slot| {
-                if let Some(renderer) = slot.borrow_mut().as_mut() {
-                    if let Err(error) = renderer.resize(width, height) {
-                        send_event(NativeIslandEvent::RendererFailed(error.to_string()));
+            let resize_error = RENDERER.with(|slot| {
+                let mut renderer_slot = slot.borrow_mut();
+                let renderer = renderer_slot.as_mut()?;
+                match renderer.resize(width, height) {
+                    Ok(()) => None,
+                    Err(error) => {
+                        *renderer_slot = None;
+                        Some(error.to_string())
                     }
                 }
             });
+            if let Some(error) = resize_error {
+                send_event(NativeIslandEvent::RendererFailed(error));
+                match recreate_renderer_throttled(hwnd) {
+                    Ok(true) => send_event(NativeIslandEvent::RendererRecovered),
+                    Ok(false) => {}
+                    Err(recreate_error) => send_event(NativeIslandEvent::RendererFailed(recreate_error)),
+                }
+            }
             LRESULT(0)
         }
         WM_DPICHANGED => {
