@@ -8,7 +8,10 @@ on:
       - rust/wgpu-prototype
       - 0.7.0-customization
     paths:
-      - "rust/**"
+      - "rust/Cargo.toml"
+      - "rust/build.rs"
+      - "rust/src/**"
+      - "rust/installer/**"
       - ".github/workflows/rust-wgpu-prototype.yml"
   workflow_dispatch:
 

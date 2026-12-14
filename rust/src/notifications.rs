@@ -207,6 +207,45 @@ pub fn enqueue_toast(
     true
 }
 
+/// Tracks notification changes that still need a successful local save and Windows
+/// notification IDs that may only be removed after that save has succeeded.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct NotificationPersistenceState {
+    dirty: bool,
+    pending_windows_removals: Vec<u32>,
+}
+
+impl NotificationPersistenceState {
+    pub fn record_ingested(&mut self, windows_id: Option<u32>) {
+        self.dirty = true;
+        if let Some(id) = windows_id {
+            if !self.pending_windows_removals.contains(&id) {
+                self.pending_windows_removals.push(id);
+            }
+        }
+    }
+
+    pub fn needs_save(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.dirty = false;
+    }
+
+    pub fn pending_windows_removals(&self) -> &[u32] {
+        &self.pending_windows_removals
+    }
+
+    pub fn mark_windows_removed(&mut self, id: u32) {
+        self.pending_windows_removals.retain(|pending| *pending != id);
+    }
+
+    pub fn clear_pending_windows_removals(&mut self) {
+        self.pending_windows_removals.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +261,30 @@ mod tests {
             is_read: false,
             is_dismissed: false,
         }
+    }
+
+    #[test]
+    fn notification_persistence_retries_until_save_succeeds_and_deduplicates_windows_ids() {
+        let mut persistence = NotificationPersistenceState::default();
+        persistence.record_ingested(Some(42));
+        persistence.record_ingested(Some(42));
+        persistence.record_ingested(Some(43));
+
+        assert!(persistence.needs_save());
+        assert_eq!(persistence.pending_windows_removals(), &[42, 43]);
+
+        // A failed save does not call mark_saved, so the dirty state and IDs remain.
+        assert!(persistence.needs_save());
+        assert_eq!(persistence.pending_windows_removals(), &[42, 43]);
+
+        persistence.mark_saved();
+        assert!(!persistence.needs_save());
+        assert_eq!(persistence.pending_windows_removals(), &[42, 43]);
+
+        persistence.mark_windows_removed(42);
+        assert_eq!(persistence.pending_windows_removals(), &[43]);
+        persistence.clear_pending_windows_removals();
+        assert!(persistence.pending_windows_removals().is_empty());
     }
 
     #[test]

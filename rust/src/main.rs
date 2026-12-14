@@ -1912,6 +1912,7 @@ struct DynamicIslandApp {
     #[cfg(windows)]
     notification_last_poll: Instant,
     notification_initial_snapshot_loaded: bool,
+    notification_persistence: notifications::NotificationPersistenceState,
     notification_toast_queue: VecDeque<notifications::NotificationItem>,
     notification_active_toast: Option<notifications::NotificationItem>,
     notification_toast_started_at: Option<Instant>,
@@ -2059,6 +2060,7 @@ impl DynamicIslandApp {
             #[cfg(windows)]
             notification_last_poll: Instant::now(),
             notification_initial_snapshot_loaded: false,
+            notification_persistence: notifications::NotificationPersistenceState::default(),
             notification_toast_queue: VecDeque::new(),
             notification_active_toast: None,
             notification_toast_started_at: None,
@@ -2340,8 +2342,6 @@ impl DynamicIslandApp {
             self.notification_poll_operation = None;
             match result {
                 Ok(items) => {
-                    let mut changed = false;
-                    let mut imported_windows_ids = Vec::new();
                     let count = items.Size().unwrap_or(0);
                     for index in 0..count {
                         let Ok(notification) = items.GetAt(index) else { continue; };
@@ -2349,7 +2349,11 @@ impl DynamicIslandApp {
                             let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
                             if self.data.notification_center.ingest(item.clone(), now) {
-                                changed = true;
+                                // Keep the save pending until a local write succeeds. A transient
+                                // disk error must not turn the next poll into a silent duplicate.
+                                self.notification_persistence.record_ingested(
+                                    if self.notification_initial_snapshot_loaded { windows_id } else { None },
+                                );
                                 // The first listener snapshot is existing Windows history, not new activity.
                                 if notifications::enqueue_toast(
                                     &mut self.notification_toast_queue,
@@ -2364,45 +2368,62 @@ impl DynamicIslandApp {
                                     self.hide_root_after_island_open = true;
                                     ctx.request_repaint();
                                 }
-                                if self.notification_initial_snapshot_loaded {
-                                    if let Some(id) = windows_id {
-                                        imported_windows_ids.push(id);
-                                    }
-                                }
                             }
                         }
                     }
                     self.notification_initial_snapshot_loaded = true;
-                    if changed {
-                        match save_app_data(&self.data) {
-                            Ok(()) => {
-                                self.data_status = "Получены и сохранены уведомления Windows".to_owned();
-                                // Never remove the Windows copy until the local history is safely persisted.
-                                if self.data.notification_center.auto_remove_windows && !imported_windows_ids.is_empty() {
-                                    match UserNotificationListener::Current() {
-                                        Ok(listener) => {
-                                            for id in imported_windows_ids {
-                                                if let Err(error) = listener.RemoveNotification(id) {
-                                                    self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
-                                                }
-                                            }
-                                        }
-                                        Err(error) => {
-                                            self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
-                                        }
-                                    }
-                                }
-                            }
-                            Err(error) => {
-                                self.data_status = format!("Не удалось сохранить уведомления: {error}");
-                            }
-                        }
-                    }
                 }
                 Err(error) => {
                     self.notification_access_status =
                         format!("Не удалось прочитать уведомления Windows: {error}");
                 }
+            }
+        }
+
+        }
+
+        // Retry failed local writes on the next listener poll. Windows copies are
+        // never removed while the local save is still pending.
+        if self.notification_persistence.needs_save() {
+            match save_app_data(&self.data) {
+                Ok(()) => {
+                    self.notification_persistence.mark_saved();
+                    self.data_status = "Получены и сохранены уведомления Windows".to_owned();
+                }
+                Err(error) => {
+                    self.data_status = format!("Не удалось сохранить уведомления; повторим попытку: {error}");
+                }
+            }
+        }
+
+        if !self.notification_persistence.needs_save() {
+            if self.data.notification_center.auto_remove_windows {
+                let pending_ids = self.notification_persistence.pending_windows_removals().to_vec();
+                if !pending_ids.is_empty() {
+                    match UserNotificationListener::Current() {
+                        Ok(listener) => {
+                            for id in pending_ids {
+                                let local_copy_exists = self.data.notification_center.notifications
+                                    .iter().any(|item| item.windows_id == Some(id));
+                                if !local_copy_exists {
+                                    self.notification_persistence.mark_windows_removed(id);
+                                    continue;
+                                }
+                                match listener.RemoveNotification(id) {
+                                    Ok(()) => self.notification_persistence.mark_windows_removed(id),
+                                    Err(error) => {
+                                        self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
+                                    }
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
+                        }
+                    }
+                }
+            } else {
+                self.notification_persistence.clear_pending_windows_removals();
             }
         }
 
