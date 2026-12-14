@@ -288,3 +288,12 @@ Fresh Windows notifications imported after the initial listener snapshot are que
 ## Responsive media switching (0.7.0)
 
 The Windows GSMTC media worker now handles queued user commands before doing potentially slow metadata/artwork work. Its wait is interruptible by the command channel, so playback controls wake the worker immediately instead of waiting for the next polling timeout. Session selection uses the Windows source App ID rather than a transient list index. Metadata is invalidated after source/track changes, and artwork is fetched only for the selected or active player to avoid unrelated sessions delaying the visible player. CI and real Windows player latency still require verification.
+
+
+## Актуализация состояния 0.7.0 — 2026-12-14
+
+- Рабочая ветка: `0.7.0-customization`; подтверждённый HEAD на момент актуализации: `7b4a539e238d86e800e8dce3bdf9ed947c047594` (`Improve media command responsiveness and player switching`).
+- GitHub Actions run `49082047997` для этого коммита завершился со статусом **success**; job `Check and build Windows x64` завершён успешно. Это подтверждает CI-сборку и автоматические проверки, но не заменяет ручную проверку на реальной Windows.
+- В ветке собраны функции профилей оформления (создание, переименование, переключение, предпросмотр/отмена, сброс, JSON import/export, резервное восстановление), автоматическое открытие острова для новых уведомлений Windows и ускоренное переключение медиасеансов.
+- Ручная проверка уведомлений, профилей и переключения медиаплееров остаётся в общем пользовательском тестировании. Не переносить изменения в `rust/wgpu-prototype` и не выпускать 0.7.0 без отдельного согласования.
+- Следующий инженерный проход: проверить устойчивость сценариев профилей и уведомлений, затем закрыть обнаруженные регрессии; не менять датчик температуры GPU и не затрагивать пользовательские данные.
