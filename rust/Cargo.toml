@@ -2,7 +2,7 @@
 name = "dynamic-island-ru"
 version = "0.7.0"
 edition = "2024"
-description = "Dynamic Island RU desktop application"
+description = "PROJECT OVERLORD — Dynamic Island RU desktop application"
 license = "MIT"
 autobins = false
 

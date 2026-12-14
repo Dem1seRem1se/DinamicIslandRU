@@ -1,10 +1,18 @@
+<!-- PROJECT IDENTITY: PROJECT OVERLORD / Dynamic Island RU -->
+> **PROJECT OVERLORD** — кодовое имя проекта.  
+> **Продукт:** Dynamic Island RU (официальное название приложения сохраняется).  
+> **Владелец и автор проекта:** Dem1seRem1se.  
+> **Технический руководитель и ИИ-разработчик:** Саныч (ChatGPT, GPT-6).  
+> **Роль Саныча:** проектирование, анализ архитектуры, подготовка и проверка изменений, сопровождение документации и CI в рамках доступных инструментов.  
+> **Примечание об авторстве:** проектом и его решениями владеет Dem1seRem1se; Саныч указан как ИИ-участник разработки, а не как человек или юридический соавтор.
+
 
 
 ## Island modes and built-in tabs
 
 The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×296; the expanded compact mode is 460×224. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. All dashboard modes share configurable tabs: Overview, Notes, Date, Events, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
 
-# Dynamic Island RU — Rust / Native Direct2D Island
+# PROJECT OVERLORD — Dynamic Island RU (Rust / Native Direct2D Island)
 
 **Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
 **Current development branch:** `0.7.0-customization`  

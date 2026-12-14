@@ -3856,8 +3856,10 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("О ПРОГРАММЕ").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             ui.label(egui::RichText::new("Dynamic Island RU").size(16.0).strong().color(Color32::WHITE));
+            ui.label(egui::RichText::new("PROJECT OVERLORD").size(11.0).strong().color(accent));
             ui.label(format!("Версия: {}", APP_VERSION));
-            ui.label("Автор проекта: Dem1seRem1se");
+            ui.label("Владелец и автор проекта: Dem1seRem1se");
+            ui.label("Технический руководитель и ИИ-разработчик: Саныч (ChatGPT, GPT-6)");
             ui.hyperlink_to("Исходный код на GitHub", "https://github.com/Dem1seRem1se/DinamicIslandRU");
             ui.label("Лицензия: MIT");
         });
