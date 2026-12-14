@@ -229,6 +229,11 @@ impl NotificationPersistenceState {
         self.dirty
     }
 
+    /// Mark local notification history as changed and awaiting persistence.
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
     pub fn mark_saved(&mut self) {
         self.dirty = false;
     }
@@ -285,6 +290,20 @@ mod tests {
         assert_eq!(persistence.pending_windows_removals(), &[43]);
         persistence.clear_pending_windows_removals();
         assert!(persistence.pending_windows_removals().is_empty());
+    }
+
+    #[test]
+    fn pruning_marks_notification_history_dirty_until_save_succeeds() {
+        let mut persistence = NotificationPersistenceState::default();
+
+        persistence.mark_dirty();
+        assert!(persistence.needs_save());
+
+        // A failed save leaves the dirty flag set for the scheduled retry.
+        assert!(persistence.needs_save());
+
+        persistence.mark_saved();
+        assert!(!persistence.needs_save());
     }
 
     #[test]

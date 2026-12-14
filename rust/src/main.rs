@@ -2320,9 +2320,15 @@ impl DynamicIslandApp {
                 self.notification_toast_started_at = None;
                 self.notification_toast_until = None;
             }
+            // Pruning changes persisted history too; retain dirty state on write failure
+            // so the independent persistence retry can finish the cleanup.
+            self.notification_persistence.mark_dirty();
             self.data_status = match save_app_data(&self.data) {
-                Ok(()) => "Срок хранения старых уведомлений истёк; история обновлена".to_owned(),
-                Err(error) => format!("Не удалось сохранить очистку старых уведомлений: {error}"),
+                Ok(()) => {
+                    self.notification_persistence.mark_saved();
+                    "Срок хранения старых уведомлений истёк; история обновлена".to_owned()
+                }
+                Err(error) => format!("Не удалось сохранить очистку старых уведомлений; повторим попытку: {error}"),
             };
         }
 
