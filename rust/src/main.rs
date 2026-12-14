@@ -2309,18 +2309,19 @@ impl DynamicIslandApp {
                             let now = Local::now().timestamp();
                             if self.data.notification_center.ingest(item.clone(), now) {
                                 changed = true;
-                                let should_queue_toast = self.data.notification_center.should_surface(&item);
                                 // The first listener snapshot is existing Windows history, not new activity.
-                                if self.notification_initial_snapshot_loaded && should_queue_toast {
-                                    if self.notification_toast_queue.len() < 20 {
-                                        self.notification_toast_queue.push_back(item);
-                                        // A fresh notification must be surfaced even when the
-                                        // island was hidden; keep the app and island mutually exclusive. The native window remains responsible
-                                        // for suppressing itself over fullscreen applications.
-                                        self.island_open.store(true, Ordering::SeqCst);
-                                        self.hide_root_after_island_open = true;
-                                        ctx.request_repaint();
-                                    }
+                                if notifications::enqueue_toast(
+                                    &mut self.notification_toast_queue,
+                                    item.clone(),
+                                    self.notification_initial_snapshot_loaded,
+                                    &self.data.notification_center,
+                                ) {
+                                    // A fresh notification must be surfaced even when the
+                                    // island was hidden; keep the app and island mutually exclusive.
+                                    // The native window remains responsible for fullscreen suppression.
+                                    self.island_open.store(true, Ordering::SeqCst);
+                                    self.hide_root_after_island_open = true;
+                                    ctx.request_repaint();
                                 }
                                 if self.notification_initial_snapshot_loaded {
                                     if let Some(id) = windows_id {

@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 pub const MAX_NOTIFICATIONS: usize = 200;
 /// Notification records older than this are discarded during ingestion and cleanup.
 pub const NOTIFICATION_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
+/// Maximum number of pending toast cards waiting to be shown below the island.
+pub const MAX_TOAST_QUEUE: usize = 20;
 
 fn default_toast_duration_secs() -> u8 { 5 }
 
@@ -175,6 +177,21 @@ impl NotificationCenterState {
     }
 }
 
+/// Queue a notification snapshot only after the initial Windows history import.
+/// The current history state is checked at enqueue time, and the queue is bounded.
+pub fn enqueue_toast(
+    queue: &mut VecDeque<NotificationItem>,
+    item: NotificationItem,
+    initial_snapshot_loaded: bool,
+    center: &NotificationCenterState,
+) -> bool {
+    if !initial_snapshot_loaded || queue.len() >= MAX_TOAST_QUEUE || !center.should_surface(&item) {
+        return false;
+    }
+    queue.push_back(item);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +207,53 @@ mod tests {
             is_read: false,
             is_dismissed: false,
         }
+    }
+
+    #[test]
+    fn toast_queue_skips_initial_snapshot_and_enqueues_new_eligible_items() {
+        let mut center = NotificationCenterState::default();
+        let notification = item("new", 1_000);
+        assert!(center.ingest(notification.clone(), 1_000));
+        let mut queue = VecDeque::new();
+
+        assert!(!enqueue_toast(&mut queue, notification.clone(), false, &center));
+        assert!(queue.is_empty());
+        assert!(enqueue_toast(&mut queue, notification.clone(), true, &center));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.front().unwrap().id, "new");
+    }
+
+    #[test]
+    fn toast_queue_respects_current_visibility_rules() {
+        let mut center = NotificationCenterState::default();
+        let muted = item("muted", 1_000);
+        let read = item("read", 1_001);
+        assert!(center.ingest(muted.clone(), 1_000));
+        assert!(center.ingest(read.clone(), 1_001));
+        center.muted_apps.push(muted.app_name.clone());
+        assert!(center.mark_read("read"));
+
+        let mut queue = VecDeque::new();
+        assert!(!enqueue_toast(&mut queue, muted, true, &center));
+        assert!(!enqueue_toast(&mut queue, read, true, &center));
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn toast_queue_is_bounded_and_preserves_fifo_order() {
+        let mut center = NotificationCenterState::default();
+        let mut queue = VecDeque::new();
+        for index in 0..MAX_TOAST_QUEUE {
+            let notification = item(&format!("toast-{index}"), 1_000 + index as i64);
+            assert!(center.ingest(notification.clone(), notification.received_at));
+            assert!(enqueue_toast(&mut queue, notification, true, &center));
+        }
+        let overflow = item("overflow", 2_000);
+        assert!(center.ingest(overflow.clone(), 2_000));
+        assert!(!enqueue_toast(&mut queue, overflow, true, &center));
+        assert_eq!(queue.len(), MAX_TOAST_QUEUE);
+        assert_eq!(queue.front().unwrap().id, "toast-0");
+        assert_eq!(queue.back().unwrap().id, format!("toast-{}", MAX_TOAST_QUEUE - 1));
     }
 
     #[test]
