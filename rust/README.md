@@ -327,3 +327,8 @@ The Windows GSMTC media worker now handles queued user commands before doing pot
 - Выявлен риск совместного использования каталога данных между 0.6.0 и beta-сборкой. Для `0.7.0-beta.1` выделен отдельный каталог `%APPDATA%\\DynamicIslandRU-Rust-Beta`; стабильная версия продолжает использовать `%APPDATA%\\DynamicIslandRU-Rust`.
 - Отдельно разделены ключ автозапуска Windows и mutex single-instance, поэтому тестовая beta не должна отключать автозапуск стабильной версии или блокировать её запуск.
 - Добавлен unit-тест выбора изолированной идентичности beta/stable. CI ожидается; тестовый чек-лист обновлён.
+
+
+## Уточнение путей тестовой среды 0.7.0 — 2026-12-14
+
+- В чек-листе исправлено форматирование путей и разделение пунктов; beta хранит данные в `%APPDATA%\DynamicIslandRU-Rust-Beta`, стабильная версия — в `%APPDATA%\DynamicIslandRU-Rust`.
