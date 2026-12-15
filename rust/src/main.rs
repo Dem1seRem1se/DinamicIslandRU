@@ -5877,6 +5877,7 @@ impl DynamicIslandApp {
                             if let Some(next) = AVAILABLE.iter().find(|candidate| !tabs.iter().any(|tab| tab.as_str() == **candidate)) {
                                 tabs.push((*next).to_owned());
                                 if let Ok(mut selected) = self.island_tab_state.lock() { *selected = (*next).to_owned(); }
+                                self.island_tab_scroll = 0;
                                 self.design.island_tabs = tabs.clone();
                                 changed = true;
                             }
@@ -5892,6 +5893,7 @@ impl DynamicIslandApp {
                                 tabs.retain(|candidate| candidate != &tab);
                                 let next = tabs.first().cloned().unwrap_or_else(|| "Обзор".to_owned());
                                 if let Ok(mut selected) = self.island_tab_state.lock() { *selected = next; }
+                                self.island_tab_scroll = 0;
                                 self.design.island_tabs = tabs.clone();
                                 changed = true;
                             }
