@@ -4072,8 +4072,36 @@ impl DynamicIslandApp {
         // This prevents a tester from losing a rearrangement when navigating away.
         let original_design = serde_json::to_vec(&self.design).ok();
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Конструктор острова",
-            "Соберите собственный вид: порядок карточек, виджеты и оформление", accent);
+        let dark = ui.visuals().dark_mode;
+        let muted = if dark { Color32::from_rgb(153, 149, 173) } else { Color32::from_rgb(119, 113, 134) };
+        let secondary = if dark { Color32::from_rgb(177, 172, 196) } else { Color32::from_rgb(101, 94, 120) };
+        page_header(ui, "OVERLORD  /  ISLAND STUDIO", "Конструктор острова",
+            "Собери собственный интерфейс острова: виджеты, композицию, материалы и поведение.", accent);
+
+        let enabled_widgets = self.design.island_widgets.len();
+        let active_profile = self.design_profiles.profiles.iter()
+            .find(|profile| profile.id == self.profile_selected_id)
+            .map(|profile| profile.name.clone())
+            .unwrap_or_else(|| "Стандартный".to_owned());
+        glass_panel(ui, accent, 14, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("АКТИВНЫЙ ПРОФИЛЬ").size(8.0).strong().color(muted));
+                    ui.label(egui::RichText::new(&active_profile).size(14.0).strong());
+                });
+                ui.add_space(24.0);
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("ВИДЖЕТЫ В КОНФИГУРАЦИИ").size(8.0).strong().color(muted));
+                    ui.label(egui::RichText::new(format!("{enabled_widgets:02}")).size(18.0).strong().color(accent));
+                });
+                ui.add_space(24.0);
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("РЕЖИМ ПРИЛОЖЕНИЯ").size(8.0).strong().color(muted));
+                    ui.label(egui::RichText::new(if dark { "Dark · OVERLORD" } else { "Light · OVERLORD" }).size(12.0).strong().color(secondary));
+                });
+            });
+        });
+        ui.add_space(10.0);
 
         // Профили оформления хранятся отдельно от задач, заметок, календаря и уведомлений.
         glass_panel(ui, accent, 18, |ui| {
@@ -4231,15 +4259,15 @@ impl DynamicIslandApp {
                 }
             }
             ui.label(egui::RichText::new(format!("Профилей: {} / {}", self.design_profiles.profiles.len(), MAX_DESIGN_PROFILES))
-                .size(10.0).color(Color32::from_rgb(150, 164, 184)));
+                .size(10.0).color(muted));
         });
 
         // Live visual mock-up of the island, using the current saved card order and visibility.
         glass_panel(ui, accent, 20, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("ПРЕДПРОСМОТР ПОЛНОЙ ПАНЕЛИ").size(10.0).strong().color(accent));
+                ui.label(egui::RichText::new("LIVE PREVIEW  /  ПОЛНАЯ ПАНЕЛЬ").size(10.0).strong().color(accent));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new("Пример внешнего вида").size(10.0).color(Color32::from_rgb(150, 164, 184)));
+                    ui.label(egui::RichText::new("Пример внешнего вида").size(10.0).color(muted));
                 });
             });
             ui.add_space(10.0);
@@ -4303,9 +4331,9 @@ impl DynamicIslandApp {
 
         ui.add_space(12.0);
         glass_panel(ui, accent, 18, |ui| {
-            ui.label(egui::RichText::new("КАРТОЧКИ И ИХ ПОРЯДОК").size(10.0).strong().color(accent));
+            ui.label(egui::RichText::new("WIDGET LIBRARY  /  КАРТОЧКИ И ПОРЯДОК").size(10.0).strong().color(accent));
             ui.label(egui::RichText::new("Добавляйте и удаляйте виджеты, а порядок меняйте стрелками.")
-                .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                .size(11.0).color(secondary));
             ui.add_space(8.0);
             // The registry is the single source of truth for available built-in widgets.
             for definition in widgets::BUILTIN_WIDGETS.iter() {
@@ -4324,7 +4352,7 @@ impl DynamicIslandApp {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new(definition.title).size(13.0).strong());
-                            ui.label(egui::RichText::new(definition.description).size(10.0).color(Color32::from_rgb(150, 164, 184)));
+                            ui.label(egui::RichText::new(definition.description).size(10.0).color(muted));
                         });
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                             if enabled {
@@ -4413,9 +4441,9 @@ impl DynamicIslandApp {
 
         ui.add_space(12.0);
         glass_panel(ui, accent, 18, |ui| {
-            ui.label(egui::RichText::new("ОФОРМЛЕНИЕ ОСТРОВА").size(10.0).strong().color(accent));
+            ui.label(egui::RichText::new("VISUAL SYSTEM  /  ОФОРМЛЕНИЕ ОСТРОВА").size(10.0).strong().color(accent));
             ui.add_space(8.0);
-            ui.label(egui::RichText::new("ГОТОВЫЕ ТЕМЫ").size(10.0).strong().color(Color32::from_rgb(158, 170, 188)));
+            ui.label(egui::RichText::new("ГОТОВЫЕ ТЕМЫ").size(10.0).strong().color(secondary));
             let mut selected_preset = None;
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Системная").clicked() { selected_preset = Some(IslandPreset::SystemBlue); }
@@ -4436,7 +4464,7 @@ impl DynamicIslandApp {
                     apply_app_style(ui.ctx(), &self.design);
                 }
                 ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b()))
-                    .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                    .size(11.0).color(secondary));
             });
             ui.add(egui::Slider::new(&mut self.design.opacity, 0.0..=1.0).text("Непрозрачность фона").step_by(0.01));
             ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
