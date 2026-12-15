@@ -273,8 +273,15 @@ pub struct AutomationEngine {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutomationSkipReason {
-    InvalidEventId, DuplicateEvent, ChainDepthLimit, DisabledRule, SelfTrigger, Cooldown, ExecutionLimit,
+    InvalidEventId,
+    DuplicateEvent,
+    ChainDepthLimit,
+    DisabledRule,
+    SelfTrigger,
+    Cooldown,
+    ExecutionLimit,
 }
+
 impl AutomationSkipReason {
     pub fn label(self) -> &'static str {
         match self {
@@ -288,61 +295,111 @@ impl AutomationSkipReason {
         }
     }
 }
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AutomationSkip { pub rule_id: Option<String>, pub reason: AutomationSkipReason }
+pub struct AutomationSkip {
+    pub rule_id: Option<String>,
+    pub reason: AutomationSkipReason,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AutomationEvaluation {
     pub executions: Vec<AutomationExecution>,
     pub skipped: Vec<AutomationSkip>,
 }
+
 impl AutomationEngine {
     /// Compatibility wrapper for callers that only need executable actions.
-    pub fn evaluate(&mut self, store: &AutomationStore, event: &AppEvent) -> Vec<AutomationExecution> {
+    pub fn evaluate(
+        &mut self,
+        store: &AutomationStore,
+        event: &AppEvent,
+    ) -> Vec<AutomationExecution> {
         self.evaluate_detailed(store, event).executions
     }
 
     /// Explains why matching rules were skipped; non-matching rules are omitted.
-    pub fn evaluate_detailed(&mut self, store: &AutomationStore, event: &AppEvent) -> AutomationEvaluation {
+    pub fn evaluate_detailed(
+        &mut self,
+        store: &AutomationStore,
+        event: &AppEvent,
+    ) -> AutomationEvaluation {
         let mut evaluation = AutomationEvaluation::default();
         if event.id.trim().is_empty() {
-            evaluation.skipped.push(AutomationSkip { rule_id: None, reason: AutomationSkipReason::InvalidEventId });
+            evaluation.skipped.push(AutomationSkip {
+                rule_id: None,
+                reason: AutomationSkipReason::InvalidEventId,
+            });
             return evaluation;
         }
         if !self.remember_event(&event.id) {
-            evaluation.skipped.push(AutomationSkip { rule_id: None, reason: AutomationSkipReason::DuplicateEvent });
+            evaluation.skipped.push(AutomationSkip {
+                rule_id: None,
+                reason: AutomationSkipReason::DuplicateEvent,
+            });
             return evaluation;
         }
+
         let origin_depth = match &event.origin {
             EventOrigin::Application => 0,
             EventOrigin::Automation { depth, .. } => *depth,
         };
         if origin_depth >= MAX_CHAIN_DEPTH {
-            evaluation.skipped.push(AutomationSkip { rule_id: None, reason: AutomationSkipReason::ChainDepthLimit });
+            evaluation.skipped.push(AutomationSkip {
+                rule_id: None,
+                reason: AutomationSkipReason::ChainDepthLimit,
+            });
             return evaluation;
         }
+
         for rule in &store.rules {
-            if !rule.trigger.matches(&event.kind) { continue; }
+            if !rule.trigger.matches(&event.kind) {
+                continue;
+            }
             if !rule.enabled {
-                evaluation.skipped.push(AutomationSkip { rule_id: Some(rule.id.clone()), reason: AutomationSkipReason::DisabledRule });
+                evaluation.skipped.push(AutomationSkip {
+                    rule_id: Some(rule.id.clone()),
+                    reason: AutomationSkipReason::DisabledRule,
+                });
                 continue;
             }
-            if matches!(&event.origin, EventOrigin::Automation { rule_id, .. } if rule_id == &rule.id) {
-                evaluation.skipped.push(AutomationSkip { rule_id: Some(rule.id.clone()), reason: AutomationSkipReason::SelfTrigger });
+            if matches!(
+                &event.origin,
+                EventOrigin::Automation { rule_id, .. } if rule_id == &rule.id
+            ) {
+                evaluation.skipped.push(AutomationSkip {
+                    rule_id: Some(rule.id.clone()),
+                    reason: AutomationSkipReason::SelfTrigger,
+                });
                 continue;
             }
+
             let cooldown_ms = rule.cooldown_seconds.saturating_mul(1_000);
-            if self.last_fired_at.get(&rule.id).is_some_and(|last| event.occurred_at_ms.saturating_sub(*last) < cooldown_ms) {
-                evaluation.skipped.push(AutomationSkip { rule_id: Some(rule.id.clone()), reason: AutomationSkipReason::Cooldown });
+            if self.last_fired_at.get(&rule.id).is_some_and(|last| {
+                event.occurred_at_ms.saturating_sub(*last) < cooldown_ms
+            }) {
+                evaluation.skipped.push(AutomationSkip {
+                    rule_id: Some(rule.id.clone()),
+                    reason: AutomationSkipReason::Cooldown,
+                });
                 continue;
             }
             if evaluation.executions.len() >= MAX_RULES_PER_EVENT {
-                evaluation.skipped.push(AutomationSkip { rule_id: Some(rule.id.clone()), reason: AutomationSkipReason::ExecutionLimit });
+                evaluation.skipped.push(AutomationSkip {
+                    rule_id: Some(rule.id.clone()),
+                    reason: AutomationSkipReason::ExecutionLimit,
+                });
                 continue;
             }
-            self.last_fired_at.insert(rule.id.clone(), event.occurred_at_ms);
+
+            self.last_fired_at
+                .insert(rule.id.clone(), event.occurred_at_ms);
             evaluation.executions.push(AutomationExecution {
-                rule_id: rule.id.clone(), action: rule.action.clone(), event_id: event.id.clone(),
-                occurred_at_ms: event.occurred_at_ms, chain_depth: origin_depth.saturating_add(1),
+                rule_id: rule.id.clone(),
+                action: rule.action.clone(),
+                event_id: event.id.clone(),
+                occurred_at_ms: event.occurred_at_ms,
+                chain_depth: origin_depth.saturating_add(1),
             });
         }
         evaluation
@@ -402,44 +459,112 @@ mod tests {
     fn detailed_evaluation_explains_disabled_and_cooldown_skips() {
         let mut disabled = rule("disabled", AutomationTrigger::FocusCompleted, 0);
         disabled.enabled = false;
-        let rules = store(vec![disabled, rule("active", AutomationTrigger::FocusCompleted, 60)]);
+        let rules = store(vec![
+            disabled,
+            rule("active", AutomationTrigger::FocusCompleted, 60),
+        ]);
         let mut engine = AutomationEngine::default();
-        let first = engine.evaluate_detailed(&rules, &event("evt-detailed-1", 10_000, AppEventKind::FocusCompleted));
+
+        let first = engine.evaluate_detailed(
+            &rules,
+            &event("evt-detailed-1", 10_000, AppEventKind::FocusCompleted),
+        );
         assert_eq!(first.executions.len(), 1);
         assert_eq!(first.skipped.len(), 1);
         assert_eq!(first.skipped[0].rule_id.as_deref(), Some("disabled"));
-        assert_eq!(first.skipped[0].reason, AutomationSkipReason::DisabledRule);
-        let second = engine.evaluate_detailed(&rules, &event("evt-detailed-2", 20_000, AppEventKind::FocusCompleted));
+        assert_eq!(
+            first.skipped[0].reason,
+            AutomationSkipReason::DisabledRule
+        );
+
+        let second = engine.evaluate_detailed(
+            &rules,
+            &event("evt-detailed-2", 20_000, AppEventKind::FocusCompleted),
+        );
         assert!(second.executions.is_empty());
         assert_eq!(second.skipped.len(), 2);
-        assert!(second.skipped.iter().any(|skip| skip.reason == AutomationSkipReason::Cooldown));
+        assert!(second
+            .skipped
+            .iter()
+            .any(|skip| skip.reason == AutomationSkipReason::Cooldown));
     }
 
     #[test]
     fn detailed_evaluation_explains_duplicate_and_chain_limit() {
-        let rules = store(vec![rule("focus", AutomationTrigger::FocusCompleted, 0)]);
+        let rules = store(vec![rule(
+            "focus",
+            AutomationTrigger::FocusCompleted,
+            0,
+        )]);
         let mut engine = AutomationEngine::default();
-        let input = event("evt-detailed-duplicate", 10_000, AppEventKind::FocusCompleted);
+        let input = event(
+            "evt-detailed-duplicate",
+            10_000,
+            AppEventKind::FocusCompleted,
+        );
         assert_eq!(engine.evaluate_detailed(&rules, &input).executions.len(), 1);
-        assert_eq!(engine.evaluate_detailed(&rules, &input).skipped[0].reason, AutomationSkipReason::DuplicateEvent);
-        let mut deep = event("evt-detailed-deep", 11_000, AppEventKind::FocusCompleted);
-        deep.origin = EventOrigin::Automation { rule_id: "external".to_owned(), depth: MAX_CHAIN_DEPTH };
-        assert_eq!(engine.evaluate_detailed(&rules, &deep).skipped[0].reason, AutomationSkipReason::ChainDepthLimit);
+        assert_eq!(
+            engine.evaluate_detailed(&rules, &input).skipped[0].reason,
+            AutomationSkipReason::DuplicateEvent
+        );
+
+        let mut deep = event(
+            "evt-detailed-deep",
+            11_000,
+            AppEventKind::FocusCompleted,
+        );
+        deep.origin = EventOrigin::Automation {
+            rule_id: "external".to_owned(),
+            depth: MAX_CHAIN_DEPTH,
+        };
+        assert_eq!(
+            engine.evaluate_detailed(&rules, &deep).skipped[0].reason,
+            AutomationSkipReason::ChainDepthLimit
+        );
     }
 
     #[test]
     fn detailed_evaluation_explains_self_trigger_and_execution_cap() {
         let mut engine = AutomationEngine::default();
         let mut self_event = event("evt-self", 10_000, AppEventKind::FocusCompleted);
-        self_event.origin = EventOrigin::Automation { rule_id: "same".to_owned(), depth: 1 };
-        let self_result = engine.evaluate_detailed(&store(vec![rule("same", AutomationTrigger::FocusCompleted, 0)]), &self_event);
-        assert_eq!(self_result.skipped[0].reason, AutomationSkipReason::SelfTrigger);
-        let many_rules = store((0..(MAX_RULES_PER_EVENT + 2))
-            .map(|index| rule(&format!("rule-{index}"), AutomationTrigger::FocusCompleted, 0)).collect());
-        let capped = engine.evaluate_detailed(&many_rules, &event("evt-cap", 20_000, AppEventKind::FocusCompleted));
+        self_event.origin = EventOrigin::Automation {
+            rule_id: "same".to_owned(),
+            depth: 1,
+        };
+        let self_result = engine.evaluate_detailed(
+            &store(vec![rule(
+                "same",
+                AutomationTrigger::FocusCompleted,
+                0,
+            )]),
+            &self_event,
+        );
+        assert_eq!(
+            self_result.skipped[0].reason,
+            AutomationSkipReason::SelfTrigger
+        );
+
+        let many_rules = store(
+            (0..(MAX_RULES_PER_EVENT + 2))
+                .map(|index| {
+                    rule(
+                        &format!("rule-{index}"),
+                        AutomationTrigger::FocusCompleted,
+                        0,
+                    )
+                })
+                .collect(),
+        );
+        let capped = engine.evaluate_detailed(
+            &many_rules,
+            &event("evt-cap", 20_000, AppEventKind::FocusCompleted),
+        );
         assert_eq!(capped.executions.len(), MAX_RULES_PER_EVENT);
         assert_eq!(capped.skipped.len(), 2);
-        assert!(capped.skipped.iter().all(|skip| skip.reason == AutomationSkipReason::ExecutionLimit));
+        assert!(capped
+            .skipped
+            .iter()
+            .all(|skip| skip.reason == AutomationSkipReason::ExecutionLimit));
     }
 
     #[test]

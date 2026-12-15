@@ -2218,18 +2218,25 @@ impl DynamicIslandApp {
             automation::AppEventKind::MediaPlaybackChanged { is_playing: true } => "Воспроизведение началось",
             automation::AppEventKind::MediaPlaybackChanged { is_playing: false } => "Воспроизведение приостановлено",
         };
-        let evaluation = self.automation_engine.evaluate_detailed(&self.automation_store, &event);
+        let evaluation = self
+            .automation_engine
+            .evaluate_detailed(&self.automation_store, &event);
         for skipped in evaluation.skipped {
-            let rule_name = skipped.rule_id.as_deref()
+            let rule_name = skipped
+                .rule_id
+                .as_deref()
                 .and_then(|id| self.automation_store.rules.iter().find(|rule| rule.id == id))
                 .map(|rule| rule.name.clone())
                 .unwrap_or_else(|| "Событие".to_owned());
-            self.automation_journal.record(automation::AutomationJournalEntry {
-                rule_id: skipped.rule_id.unwrap_or_default(), rule_name,
-                trigger_label: trigger_label.to_owned(), action_label: "—".to_owned(),
-                executed_at: Local::now().format("%H:%M:%S").to_string(),
-                result_label: format!("Пропущено: {}", skipped.reason.label()),
-            });
+            self.automation_journal
+                .record(automation::AutomationJournalEntry {
+                    rule_id: skipped.rule_id.unwrap_or_default(),
+                    rule_name,
+                    trigger_label: trigger_label.to_owned(),
+                    action_label: "—".to_owned(),
+                    executed_at: Local::now().format("%H:%M:%S").to_string(),
+                    result_label: format!("Пропущено: {}", skipped.reason.label()),
+                });
         }
         for execution in evaluation.executions {
             let rule_name = self.automation_store.rules.iter()
