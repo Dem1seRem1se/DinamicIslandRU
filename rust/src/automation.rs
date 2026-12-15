@@ -33,7 +33,7 @@ pub struct AppEvent {
     pub kind: AppEventKind,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutomationTrigger {
     NotificationReceived,
@@ -54,7 +54,7 @@ impl AutomationTrigger {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutomationAction {
     ShowIsland,
@@ -139,6 +139,7 @@ impl AutomationStore {
             .map_err(|error| format!("Не удалось сериализовать правила автоматизации: {error}"))?;
         let temp_path = sibling_path(path, "tmp");
         let backup_path = sibling_path(path, "bak");
+        let corrupt_path = sibling_path(path, "corrupt");
 
         fs::write(&temp_path, bytes)
             .map_err(|error| format!("Не удалось записать временный файл автоматизаций: {error}"))?;
@@ -147,7 +148,7 @@ impl AutomationStore {
             return Err(format!("Не удалось завершить запись автоматизаций: {error}"));
         }
 
-        let mut primary_moved = false;
+        let mut previous_location: Option<PathBuf> = None;
         if path.exists() {
             if Self::load(path).is_ok() {
                 if backup_path.exists() {
@@ -160,16 +161,24 @@ impl AutomationStore {
                     let _ = fs::remove_file(&temp_path);
                     return Err(format!("Не удалось создать резервную копию автоматизаций: {error}"));
                 }
-                primary_moved = true;
+                previous_location = Some(backup_path.clone());
             } else {
-                let _ = fs::remove_file(path);
+                if corrupt_path.exists() {
+                    let _ = fs::remove_file(&temp_path);
+                    return Err("Повреждённый файл автоматизаций сохранён; файл .corrupt уже существует, автоматическая перезапись отменена".to_owned());
+                }
+                if let Err(error) = fs::rename(path, &corrupt_path) {
+                    let _ = fs::remove_file(&temp_path);
+                    return Err(format!("Не удалось сохранить повреждённый файл автоматизаций: {error}"));
+                }
+                previous_location = Some(corrupt_path.clone());
             }
         }
 
         if let Err(error) = fs::rename(&temp_path, path) {
             let _ = fs::remove_file(&temp_path);
-            if primary_moved {
-                let _ = fs::rename(&backup_path, path);
+            if let Some(previous) = previous_location {
+                let _ = fs::rename(previous, path);
             }
             return Err(format!("Не удалось применить новые правила автоматизации: {error}"));
         }
@@ -177,15 +186,16 @@ impl AutomationStore {
     }
 
     pub fn load_with_backup(path: &Path) -> Result<Self, String> {
+        let backup = sibling_path(path, "bak");
+        if !path.exists() {
+            return if backup.exists() { Self::load(&backup) } else { Ok(Self::default()) };
+        }
         match Self::load(path) {
             Ok(store) => Ok(store),
-            Err(primary_error) => {
-                let backup = sibling_path(path, "bak");
-                match Self::load(&backup) {
-                    Ok(store) => Ok(store),
-                    Err(_) => Err(primary_error),
-                }
-            }
+            Err(primary_error) => match Self::load(&backup) {
+                Ok(store) => Ok(store),
+                Err(_) => Err(primary_error),
+            },
         }
     }
 }
