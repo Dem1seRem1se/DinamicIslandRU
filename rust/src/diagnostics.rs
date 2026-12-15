@@ -34,7 +34,7 @@ impl DiagnosticReport {
             architecture: std::env::consts::ARCH.to_owned(),
             build_profile: if cfg!(debug_assertions) { "debug" } else { "release" }.to_owned(),
             uptime_seconds: uptime.as_secs(),
-            graphics_backend: graphics_backend.chars().take(120).collect(),
+            graphics_backend: graphics_backend.split(" · ").next().unwrap_or(graphics_backend).trim().chars().take(32).collect(),
             user_description: user_description.chars().take(MAX_DESCRIPTION_CHARS).collect(),
         }
     }
@@ -97,6 +97,8 @@ mod tests {
         assert!(!json.contains("APPDATA"));
         assert!(!json.contains("github_token"));
         assert_eq!(report.uptime_seconds, 123);
+        assert_eq!(report.graphics_backend, "DX12");
+        assert!(!json.contains("test adapter"));
     }
 
     #[test]
