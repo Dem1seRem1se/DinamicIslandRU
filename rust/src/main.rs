@@ -3197,7 +3197,11 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new(&self.notification_access_status).size(11.0).color(muted));
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Запросить доступ").clicked() { request_windows_access = true; }
+                        let access = egui::Button::new(egui::RichText::new("Запросить доступ").strong().color(primary))
+                            .fill(if dark { Color32::from_rgb(43, 39, 60) } else { Color32::from_rgb(245, 242, 250) })
+                            .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(68, 61, 88) } else { Color32::from_rgb(226, 221, 237) }))
+                            .corner_radius(CornerRadius::same(9));
+                        if ui.add(access).clicked() { request_windows_access = true; }
                     });
                 });
                 ui.add_space(5.0);
@@ -3239,12 +3243,24 @@ impl DynamicIslandApp {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(format!("Непрочитано: {}", self.data.notification_center.unread_count));
-                if ui.button("Прочитать все").clicked() { mark_all_read = true; }
+                let mark_read = egui::Button::new(egui::RichText::new("Прочитать все").strong().color(Color32::WHITE))
+                    .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(9));
+                if ui.add(mark_read).clicked() { mark_all_read = true; }
             });
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Скрыть прочитанные").clicked() { dismiss_read = true; }
-                if ui.button("Удалить прочитанные").clicked() { clear_read = true; }
-                if ui.button("Очистить скрытые").clicked() { clear_dismissed = true; }
+                let secondary_fill = if dark { Color32::from_rgb(43, 39, 60) } else { Color32::from_rgb(245, 242, 250) };
+                let secondary_stroke = if dark { Color32::from_rgb(68, 61, 88) } else { Color32::from_rgb(226, 221, 237) };
+                let hide = egui::Button::new(egui::RichText::new("Скрыть прочитанные").color(primary))
+                    .fill(secondary_fill).stroke(Stroke::new(1.0, secondary_stroke)).corner_radius(CornerRadius::same(9));
+                if ui.add(hide).clicked() { dismiss_read = true; }
+                let delete = egui::Button::new(egui::RichText::new("Удалить прочитанные").color(if dark { Color32::from_rgb(224, 153, 165) } else { Color32::from_rgb(177, 69, 91) }))
+                    .fill(if dark { Color32::from_rgb(57, 35, 48) } else { Color32::from_rgb(252, 240, 244) })
+                    .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(91, 52, 69) } else { Color32::from_rgb(239, 211, 220) }))
+                    .corner_radius(CornerRadius::same(9));
+                if ui.add(delete).clicked() { clear_read = true; }
+                let clear = egui::Button::new(egui::RichText::new("Очистить скрытые").color(primary))
+                    .fill(secondary_fill).stroke(Stroke::new(1.0, secondary_stroke)).corner_radius(CornerRadius::same(9));
+                if ui.add(clear).clicked() { clear_dismissed = true; }
             });
         });
 
@@ -4041,7 +4057,12 @@ impl DynamicIslandApp {
                             if !event.details.is_empty() { ui.label(egui::RichText::new(&event.details).size(10.0).color(muted)); }
                         });
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Удалить").clicked() { remove = Some(index); }
+                            let remove_button = egui::Button::new(egui::RichText::new("Удалить").size(9.0)
+                                .color(if dark { Color32::from_rgb(224, 153, 165) } else { Color32::from_rgb(177, 69, 91) }))
+                                .fill(if dark { Color32::from_rgb(57, 35, 48) } else { Color32::from_rgb(252, 240, 244) })
+                                .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(91, 52, 69) } else { Color32::from_rgb(239, 211, 220) }))
+                                .corner_radius(CornerRadius::same(8));
+                            if ui.add(remove_button).clicked() { remove = Some(index); }
                         });
                     });
                 });
@@ -4753,7 +4774,9 @@ impl DynamicIslandApp {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.weather_city_input)
                     .desired_width(260.0).hint_text("Например, Ставрополь"));
-                if ui.button("Применить и обновить").clicked() {
+                let apply_weather = egui::Button::new(egui::RichText::new("Применить и обновить").strong().color(Color32::WHITE))
+                    .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(9));
+                if ui.add(apply_weather).clicked() {
                     let city = self.weather_city_input.trim().to_owned();
                     self.design.weather_city = city.clone();
                     let send_result = self.weather_commands.send(city);
@@ -4787,14 +4810,20 @@ impl DynamicIslandApp {
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(64, 174, 133)));
                 if let (Some(url), Some(checksums)) = (info.installer_url.clone(), info.checksums_url.clone()) {
-                    if ui.button("Скачать и запустить установщик").clicked() {
+                    let install = egui::Button::new(egui::RichText::new("Скачать и запустить установщик").strong().color(Color32::WHITE))
+                        .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(9));
+                    if ui.add(install).clicked() {
                         download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
                     }
                 } else {
                     ui.label("Установщик отсутствует в этом релизе.");
                 }
                 if let (Some(url), Some(checksums)) = (info.portable_url.clone(), info.checksums_url.clone()) {
-                    if ui.button("Скачать portable-обновление").clicked() {
+                    let portable = egui::Button::new(egui::RichText::new("Скачать portable-обновление").strong().color(primary))
+                        .fill(if dark { Color32::from_rgb(43, 39, 60) } else { Color32::from_rgb(245, 242, 250) })
+                        .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(68, 61, 88) } else { Color32::from_rgb(226, 221, 237) }))
+                        .corner_radius(CornerRadius::same(9));
+                    if ui.add(portable).clicked() {
                         download_verified_update(url, "DynamicIslandRU-Portable-win-x64.zip", checksums, Arc::clone(&self.update_status), false, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
                     }
                 } else {
