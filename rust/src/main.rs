@@ -5304,8 +5304,8 @@ impl DynamicIslandApp {
         let text = text.into();
         let text = if width >= 48.0 && height >= 14.0 {
             let effective_size = size * snapshot.font_scale.max(0.7);
-            let glyph_factor = if bold { 0.70 } else { 0.66 };
-            let max_chars = ((width.max(1.0) - 6.0) / (effective_size.max(1.0) * glyph_factor))
+            let glyph_factor = if bold { 0.56 } else { 0.52 };
+            let max_chars = ((width.max(1.0) - 2.0) / (effective_size.max(1.0) * glyph_factor))
                 .floor()
                 .max(1.0) as usize;
             let mut chars = text.chars();
@@ -5405,10 +5405,10 @@ impl DynamicIslandApp {
         let system_temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
         let system_gpu_temperature = monitor.gpu_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "—".to_owned());
         let network_status = match monitor.internet_connected {
-            Some(true) => format!("Подключение обнаружено · интерфейсов: {}", monitor.network_interfaces),
-            Some(false) => format!("Нет подключения · интерфейсов: {}", monitor.network_interfaces),
-            None if monitor.network_interfaces > 0 => format!("Интерфейсы: {}", monitor.network_interfaces),
-            None => "Интерфейсы не обнаружены".to_owned(),
+            Some(true) => format!("Подключено · {} адапт.", monitor.network_interfaces),
+            Some(false) => format!("Нет связи · {} адапт.", monitor.network_interfaces),
+            None if monitor.network_interfaces > 0 => format!("Адаптеры · {}", monitor.network_interfaces),
+            None => "Сеть недоступна".to_owned(),
         };
         let network_download = format_network_rate(monitor.download_bytes_per_sec);
         let network_upload = format_network_rate(monitor.upload_bytes_per_sec);
@@ -5630,7 +5630,7 @@ impl DynamicIslandApp {
                 Self::native_add_shape(&mut snapshot, 622.0, 4.0, 24.0, 32.0, 10.0, control_active, control_stroke);
                 Self::native_add_text(&mut snapshot, date, 18.0, 11.0, 130.0, 22.0, 12.0, muted, true, false);
                 // The clock lane ends before the first control; keep a clear gap between them.
-                Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 48.0, 27.0, 17.0, main, true, true);
+                Self::native_add_text(&mut snapshot, clock, 506.0, 8.0, 56.0, 27.0, 16.0, main, true, true);
                 Self::native_add_text(&mut snapshot, "↩", 569.0, 7.0, 18.0, 28.0, 17.0, main, true, false);
                 Self::native_add_hit(&mut snapshot, 566.0, 4.0, 24.0, 32.0, Action::ReturnToApp);
                 Self::native_add_text(&mut snapshot, "▱", 597.0, 7.0, 18.0, 28.0, 15.0, main, true, false);
@@ -5659,7 +5659,7 @@ impl DynamicIslandApp {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 116.0, 20.0,
-                        [color[0], color[1], color[2], if light_theme { 218 } else { 214 }],
+                        [color[0], color[1], color[2], if light_theme { 242 } else { 246 }],
                         [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
                     Self::native_add_shape(&mut snapshot, x + 14.0, 47.0, (width - 28.0).min(54.0), 2.0, 1.0,
                         [color[0], color[1], color[2], 145], [color[0], color[1], color[2], 0]);
@@ -5763,15 +5763,15 @@ impl DynamicIslandApp {
                         Some(widgets::WidgetContent::System { cpu, memory, gpu, temperature, gpu_temperature }) => {
                             if widget_options.show_title { Self::native_add_text(&mut snapshot, "СИСТЕМА", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, format!("CPU {cpu} · RAM {memory}"), x + 14.0, 80.0, width - 28.0, 22.0, 12.0, main, true, false);
-                                Self::native_add_text(&mut snapshot, format!("GPU {gpu} · GPU {gpu_temperature} · датчики {temperature}"), x + 14.0, 119.0, width - 28.0, 18.0, 9.0, muted, false, false);
+                                Self::native_add_text(&mut snapshot, format!("CPU {cpu}  |  GPU {gpu}"), x + 14.0, 80.0, width - 28.0, 22.0, 12.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("RAM {memory}  |  GPU {gpu_temperature}"), x + 14.0, 119.0, width - 28.0, 18.0, 9.0, muted, false, false);
                             }
                         }
                         Some(widgets::WidgetContent::Network { status, download, upload }) => {
                             if widget_options.show_title { Self::native_add_text(&mut snapshot, "СЕТЬ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, status, x + 14.0, 80.0, width - 28.0, 22.0, 12.0, main, true, false);
-                                Self::native_add_text(&mut snapshot, format!("↓ {download} · ↑ {upload}"), x + 14.0, 119.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                                Self::native_add_text(&mut snapshot, fit_native_card_text(status, width - 28.0, 10.0, true), x + 14.0, 80.0, width - 28.0, 22.0, 10.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, format!("↓ {download}   ↑ {upload}"), x + 14.0, 119.0, width - 28.0, 18.0, 9.0, muted, false, false);
                             }
                         }
                         Some(widgets::WidgetContent::Weather { city, condition, temperature }) => {
