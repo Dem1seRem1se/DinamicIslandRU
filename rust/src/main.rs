@@ -3095,7 +3095,21 @@ impl DynamicIslandApp {
 
     fn show_notifications(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ЦЕНТР УВЕДОМЛЕНИЙ", "Уведомления", "История уведомлений и управление режимом тишины", accent);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        page_header(ui, "NOTIFICATION CENTER  /  INBOX", "Уведомления", "История событий и управление тем, что отвлекает.", accent);
+        ui.horizontal(|ui| {
+            glass_panel(ui, accent, 12, |ui| {
+                ui.label(egui::RichText::new("ВСЕГО").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(format!("{:02}", self.data.notification_center.notifications.len())).size(23.0).strong().color(primary));
+            });
+            glass_panel(ui, accent, 12, |ui| {
+                ui.label(egui::RichText::new("НЕ ПРОЧИТАНО").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(format!("{:02}", self.data.notification_center.unread_count)).size(23.0).strong().color(accent));
+            });
+        });
+        ui.add_space(10.0);
 
         #[cfg(windows)]
         let mut request_windows_access = false;
@@ -3112,13 +3126,14 @@ impl DynamicIslandApp {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("СИСТЕМНЫЕ УВЕДОМЛЕНИЯ WINDOWS").size(10.0).strong().color(accent));
-                        ui.label(egui::RichText::new(&self.notification_access_status).size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                        ui.label(egui::RichText::new(&self.notification_access_status).size(11.0).color(muted));
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Запросить доступ").clicked() { request_windows_access = true; }
                     });
                 });
-                ui.separator();
+                ui.add_space(5.0);
+            ui.separator();
             }
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -3181,7 +3196,7 @@ impl DynamicIslandApp {
             ui.add_space(6.0);
             if app_names.is_empty() {
                 ui.label(egui::RichText::new("Список появится после получения первых уведомлений.")
-                    .size(11.0).color(Color32::from_rgb(135, 148, 166)));
+                    .size(11.0).color(muted));
             } else {
                 egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                     for app_name in &app_names {
@@ -3302,15 +3317,15 @@ impl DynamicIslandApp {
             glass_panel(ui, accent, 22, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(20.0);
-                    ui.label(egui::RichText::new("♧").size(36.0).color(Color32::from_rgb(125, 145, 170)));
+                    ui.label(egui::RichText::new("♧").size(36.0).color(accent));
                     let empty_title = if self.data.notification_center.notifications.is_empty() {
                         "Пока уведомлений нет"
                     } else {
                         "Ничего не найдено"
                     };
-                    ui.label(egui::RichText::new(empty_title).size(16.0).strong().color(Color32::WHITE));
+                    ui.label(egui::RichText::new(empty_title).size(16.0).strong().color(primary));
                     ui.label(egui::RichText::new("Измените фильтр или поисковый запрос. История при этом не изменяется.")
-                        .size(11.0).color(Color32::from_rgb(145, 160, 181)));
+                        .size(11.0).color(muted));
                     ui.add_space(20.0);
                 });
             });
@@ -3323,17 +3338,17 @@ impl DynamicIslandApp {
                                 ui.horizontal(|ui| {
                                     ui.label(egui::RichText::new(&item.app_name).size(10.0).strong().color(accent));
                                     if !item.is_read && !item.is_dismissed {
-                                        ui.label(egui::RichText::new("НОВОЕ").size(9.0).strong().color(Color32::from_rgb(126, 190, 255)));
+                                        ui.label(egui::RichText::new("НОВОЕ").size(9.0).strong().color(accent));
                                     }
                                 });
                                 ui.label(egui::RichText::new(&item.title).size(13.0).strong().color(Color32::WHITE));
                                 if !item.body.is_empty() {
-                                    ui.label(egui::RichText::new(&item.body).size(11.0).color(Color32::from_rgb(170, 182, 199)));
+                                    ui.label(egui::RichText::new(&item.body).size(11.0).color(muted));
                                 }
                                 let received = chrono::DateTime::<chrono::Utc>::from_timestamp(item.received_at, 0)
                                     .map(|value| value.with_timezone(&Local).format("%d.%m.%Y · %H:%M").to_string())
                                     .unwrap_or_else(|| "Время неизвестно".to_owned());
-                                ui.label(egui::RichText::new(received).size(9.0).color(Color32::from_rgb(120, 136, 158)));
+                                ui.label(egui::RichText::new(received).size(9.0).color(muted));
                             });
                             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                 if !item.is_read && ui.small_button("Прочитано").clicked() {
@@ -3378,7 +3393,7 @@ impl DynamicIslandApp {
         }
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Режим тишины действует внутри приложения и не изменяет системный режим «Не беспокоить» Windows.")
-            .size(10.0).color(Color32::from_rgb(125, 137, 154)));
+            .size(10.0).color(muted));
     }
 
     fn show_tasks(&mut self, ui: &mut egui::Ui) {
