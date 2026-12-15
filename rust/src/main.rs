@@ -17,7 +17,6 @@ mod gpu_monitor;
 mod weather;
 mod notifications;
 mod automation;
-mod diagnostics;
 
 #[cfg(windows)]
 mod native_renderer;
@@ -2004,11 +2003,6 @@ struct DynamicIslandApp {
     automation_journal: automation::AutomationJournal,
     automation_last_media_state: Option<(String, bool)>,
     automation_media_state_initialized: bool,
-    diagnostic_description: String,
-    diagnostic_preview: Option<diagnostics::DiagnosticReport>,
-    diagnostic_status: String,
-    diagnostic_issue_url: Option<String>,
-    diagnostic_report_path: Option<PathBuf>,
 }
 
 impl DynamicIslandApp {
@@ -2171,11 +2165,6 @@ impl DynamicIslandApp {
             automation_journal: automation::AutomationJournal::default(),
             automation_last_media_state: None,
             automation_media_state_initialized: false,
-            diagnostic_description: String::new(),
-            diagnostic_preview: None,
-            diagnostic_status: "Отчёт ещё не сформирован".to_owned(),
-            diagnostic_issue_url: None,
-            diagnostic_report_path: None,
         }
     }
 
@@ -2439,125 +2428,27 @@ impl DynamicIslandApp {
         ui.label(egui::RichText::new(&self.automation_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
     }
 
-    fn show_diagnostics(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Диагностика и отчёт об ошибке");
-        ui.label("Отчёт формируется локально. Перед сохранением вы увидите точный состав файла.");
-        ui.add_space(10.0);
-
-        ui.group(|ui| {
-            ui.label(egui::RichText::new("ОПИСАНИЕ ПРОБЛЕМЫ").strong().size(10.0));
-            let description_response = ui.add(
-                egui::TextEdit::multiline(&mut self.diagnostic_description)
-                    .desired_rows(5)
-                    .char_limit(diagnostics::MAX_DESCRIPTION_CHARS)
-                    .hint_text("Что произошло? Что вы ожидали увидеть?"),
-            );
-            if description_response.changed() {
-                self.diagnostic_preview = None;
-                self.diagnostic_issue_url = None;
-                self.diagnostic_report_path = None;
-                self.diagnostic_status = "Описание изменено. Сформируйте предпросмотр заново.".to_owned();
-            }
-            ui.label(format!(
-                "{} / {} символов",
-                self.diagnostic_description.chars().count(),
-                diagnostics::MAX_DESCRIPTION_CHARS
-            ));
-            ui.horizontal(|ui| {
-                if ui.button("Сформировать предпросмотр").clicked() {
-                    self.diagnostic_preview = Some(diagnostics::DiagnosticReport::create(
-                        APP_VERSION,
-                        self.app_started_at.elapsed(),
-                        &self.graphics_backend,
-                        &self.diagnostic_description,
-                    ));
-                    self.diagnostic_status = "Предпросмотр готов. Проверьте содержимое перед сохранением.".to_owned();
-                }
-                if ui.button("Очистить").clicked() {
-                    self.diagnostic_description.clear();
-                    self.diagnostic_preview = None;
-                    self.diagnostic_issue_url = None;
-                    self.diagnostic_report_path = None;
-                    self.diagnostic_status = "Черновик очищен".to_owned();
-                }
-            });
-        });
-
+    fn show_feedback(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Обратная связь");
+        ui.label("Нашли ошибку, есть идея или предложение? Напишите разработчику в Telegram.");
         ui.add_space(12.0);
         ui.group(|ui| {
-            ui.label(egui::RichText::new("ЧТО ПОПАДЁТ В ОТЧЁТ").strong().size(10.0));
-            ui.label("• Версия приложения, ОС и архитектура");
-            ui.label("• Тип сборки, время работы приложения и графический backend");
-            ui.label("• Только ваше описание проблемы (до 4 000 символов)");
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new("Не собираются: заметки, задачи, календарь, уведомления, имена пользователя и компьютера, локальные пути, токены и содержимое других файлов. Ничего не отправляется без вашего подтверждения на GitHub.").color(Color32::from_rgb(150, 190, 170)));
+            ui.label(egui::RichText::new("TELEGRAM").strong().size(10.0));
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("@Dem1seRem1se").size(18.0).strong());
+                if ui.button("Копировать").clicked() {
+                    ui.ctx().copy_text("@Dem1seRem1se".to_owned());
+                }
+            });
+            ui.hyperlink_to("Написать в Telegram", "https://t.me/Dem1seRem1se");
         });
-
-        if let Some(report) = self.diagnostic_preview.as_ref() {
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("ПРЕДПРОСМОТР JSON").strong().size(10.0));
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Подготовить отправку").clicked() {
-                        match report.save_local(&app_data_dir().join("reports")) {
-                            Ok(path) => {
-                                let issue_url = diagnostics::github_issue_draft_url(report);
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(issue_url.clone()));
-                                self.diagnostic_issue_url = Some(issue_url);
-                                self.diagnostic_report_path = Some(path.clone());
-                                self.diagnostic_status = format!("JSON сохранён: {}. Открываю GitHub — прикрепите этот файл к обращению. Если браузер не открылся, скопируйте ссылку ниже.", path.display());
-                            }
-                            Err(error) => {
-                                self.diagnostic_issue_url = None;
-                                self.diagnostic_report_path = None;
-                                self.diagnostic_status = error;
-                            }
-                        }
-                    }
-                });
-            });
-            match report.preview_json() {
-                Ok(preview) => {
-                    let mut preview_text = preview;
-                    ui.add(
-                        egui::TextEdit::multiline(&mut preview_text)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_rows(14)
-                            .interactive(false),
-                    );
-                }
-                Err(error) => { ui.colored_label(Color32::LIGHT_RED, error); }
-            }
-        }
-
-        if let (Some(url), Some(path)) = (self.diagnostic_issue_url.clone(), self.diagnostic_report_path.clone()) {
-            ui.add_space(10.0);
-            ui.hyperlink_to("Открыть подготовленное обращение на GitHub", &url);
-            let full_text = self.diagnostic_preview.as_ref().map(diagnostics::github_issue_full_text);
-            ui.horizontal(|ui| {
-                if ui.button("Копировать ссылку").clicked() {
-                    ui.ctx().copy_text(url.clone());
-                    self.diagnostic_status = "Ссылка скопирована. Если браузер не открылся, вставьте её в адресную строку.".to_owned();
-                }
-                if ui.add_enabled(full_text.is_some(), egui::Button::new("Копировать полный текст")).clicked() {
-                    if let Some(text) = full_text.clone() {
-                        ui.ctx().copy_text(text);
-                        self.diagnostic_status = "Полный текст скопирован. Вставьте его в описание обращения на GitHub.".to_owned();
-                    }
-                }
-            });
-            ui.label(format!("Прикрепите файл: {}", path.display()));
-            ui.label(egui::RichText::new("Важно: браузер откроет черновик. Проверьте текст, прикрепите JSON и нажмите Submit new issue — до этого обращение не отправлено.").size(10.0).color(Color32::from_rgb(220, 190, 130)));
-        }
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new(&self.diagnostic_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
     }
 
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
             ("⌂", "Главная"), ("☷", "Уведомления"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
-            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚡", "Автоматизация"), ("⚕", "Диагностика"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
+            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚡", "Автоматизация"), ("✉", "Обратная связь"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
@@ -4502,8 +4393,8 @@ impl eframe::App for DynamicIslandApp {
                             self.show_system(ui);
                         } else if self.active_page == "Автоматизация" {
                             self.show_automations(ui);
-                        } else if self.active_page == "Диагностика" {
-                            self.show_diagnostics(ui);
+                        } else if self.active_page == "Обратная связь" {
+                            self.show_feedback(ui);
                         } else if self.active_page == "Конструктор острова" {
                             self.show_island_builder(ui);
                         } else if self.active_page == "Настройки" {
