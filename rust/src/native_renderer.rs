@@ -279,7 +279,7 @@ impl NativeGlassRenderer {
                     r: ar,
                     g: ag,
                     b: ab,
-                    a: opacity * glow * (0.10 + pulse * 0.035),
+                    a: opacity * glow * if style.light_theme { 0.045 + pulse * 0.018 } else { 0.13 + pulse * 0.055 },
                 },
                 None,
             )?;
@@ -323,7 +323,7 @@ impl NativeGlassRenderer {
             target.DrawRoundedRectangle(&rounded, &rim_brush, 1.0, None);
 
             let accent_rim = target.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: ar, g: ag, b: ab, a: opacity * border * 0.20 },
+                &D2D1_COLOR_F { r: ar, g: ag, b: ab, a: opacity * border * 0.28 },
                 None,
             )?;
             let inner = D2D1_ROUNDED_RECT {

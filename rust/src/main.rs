@@ -183,12 +183,15 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
-    style.spacing.item_spacing = Vec2::new(12.0, 10.0);
-    style.spacing.button_padding = Vec2::new(14.0, 8.0);
-    style.spacing.interact_size = Vec2::new(40.0, 36.0);
-    style.spacing.slider_width = 180.0;
-    style.spacing.combo_width = 156.0;
-    style.spacing.indent = 20.0;
+    style.spacing.item_spacing = Vec2::new(13.0, 11.0);
+    style.spacing.button_padding = Vec2::new(15.0, 9.0);
+    style.spacing.interact_size = Vec2::new(42.0, 38.0);
+    style.spacing.slider_width = 196.0;
+    style.spacing.combo_width = 176.0;
+    style.spacing.indent = 22.0;
+    style.spacing.window_margin = egui::Margin::same(18);
+    style.spacing.menu_margin = egui::Margin::same(10);
+    style.visuals.collapsing_header_frame = true;
     ctx.set_style_of(theme, style);
 }
 
@@ -2577,7 +2580,8 @@ impl DynamicIslandApp {
                             0 => Some("OVERVIEW"),
                             1 => None,
                             7 => Some("SYSTEM"),
-                            9 => Some("PERSONALIZATION"),
+                            9 => Some("SUPPORT"),
+                            10 => Some("PERSONALIZATION"),
                             _ => None,
                         };
                         if let Some(label) = section {
@@ -4577,20 +4581,31 @@ impl DynamicIslandApp {
         let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         page_header(ui, "PREFERENCES  /  PERSONALIZATION", "Настройки", "Настрой внешний вид, поведение и обновления приложения.", accent);
         ui.columns(2, |columns| {
-            glass_panel(&mut columns[0], accent, 12, |ui| {
-                ui.set_min_height(66.0);
-                ui.label(egui::RichText::new("ТЕКУЩАЯ ТЕМА").size(8.0).strong().color(muted));
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new(match self.design.theme_mode.as_str() { "light" => "Светлая", "dark" => "Тёмная", _ => "Системная" }).size(15.0).strong().color(primary));
-            });
-            glass_panel(&mut columns[1], accent, 12, |ui| {
-                ui.set_min_height(66.0);
+            glass_panel(&mut columns[0], accent, 14, |ui| {
+                ui.set_min_height(78.0);
                 ui.horizontal(|ui| {
-                    let (swatch, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-                    ui.painter().circle_filled(swatch.center(), 10.0, accent);
+                    let (preview, _) = ui.allocate_exact_size(Vec2::new(42.0, 42.0), Sense::hover());
+                    let preview_fill = if dark { Color32::from_rgb(35, 31, 51) } else { Color32::from_rgb(245, 242, 250) };
+                    ui.painter().rect_filled(preview, CornerRadius::same(12), preview_fill);
+                    ui.painter().rect_filled(egui::Rect::from_min_size(preview.min + Vec2::new(7.0, 8.0), Vec2::new(28.0, 5.0)), 3.0, accent);
+                    ui.painter().rect_filled(egui::Rect::from_min_size(preview.min + Vec2::new(7.0, 19.0), Vec2::new(20.0, 4.0)), 2.0, muted);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("ТЕКУЩАЯ ТЕМА").size(8.0).strong().color(muted));
+                        ui.label(egui::RichText::new(match self.design.theme_mode.as_str() { "light" => "Светлая", "dark" => "Тёмная", _ => "Системная" }).size(16.0).strong().color(primary));
+                        ui.label(egui::RichText::new("OVERLORD UI").size(8.0).strong().color(accent));
+                    });
+                });
+            });
+            glass_panel(&mut columns[1], accent, 14, |ui| {
+                ui.set_min_height(78.0);
+                ui.horizontal(|ui| {
+                    let (swatch, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    ui.painter().circle_filled(swatch.center(), 17.0, accent);
+                    ui.painter().circle_stroke(swatch.center(), 17.0, Stroke::new(2.0, Color32::from_white_alpha(90)));
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("АКЦЕНТ OVERLORD").size(8.0).strong().color(muted));
-                        ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", self.design.accent[0], self.design.accent[1], self.design.accent[2])).size(12.0).strong().color(primary));
+                        ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", self.design.accent[0], self.design.accent[1], self.design.accent[2])).size(13.0).strong().color(primary));
+                        ui.label(egui::RichText::new("VIOLET IDENTITY").size(8.0).strong().color(accent));
                     });
                 });
             });
@@ -4601,17 +4616,21 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("ТЕМА ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             let previous_mode = self.design.theme_mode.clone();
-            egui::ComboBox::from_id_salt("app-theme-mode")
-                .selected_text(match self.design.theme_mode.as_str() {
-                    "light" => "Светлая",
-                    "dark" => "Тёмная",
-                    _ => "Системная",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.design.theme_mode, "system".to_owned(), "Системная");
-                    ui.selectable_value(&mut self.design.theme_mode, "dark".to_owned(), "Тёмная");
-                    ui.selectable_value(&mut self.design.theme_mode, "light".to_owned(), "Светлая");
-                });
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label, glyph) in [("system", "Системная", "◐"), ("dark", "Тёмная", "☾"), ("light", "Светлая", "☼")] {
+                    let selected = self.design.theme_mode == mode;
+                    let idle_fill = if dark { Color32::from_rgb(40, 37, 57) } else { Color32::from_rgb(245, 242, 250) };
+                    let idle_stroke = if dark { Color32::from_rgb(65, 59, 85) } else { Color32::from_rgb(226, 221, 237) };
+                    let button = egui::Button::new(egui::RichText::new(format!("{glyph}  {label}")).strong()
+                        .color(if selected { Color32::WHITE } else { primary }))
+                        .fill(if selected { accent } else { idle_fill })
+                        .stroke(Stroke::new(1.0, if selected { accent } else { idle_stroke }))
+                        .corner_radius(CornerRadius::same(11));
+                    if ui.add_sized([112.0, 42.0], button).clicked() {
+                        self.design.theme_mode = mode.to_owned();
+                    }
+                }
+            });
             if self.design.theme_mode != previous_mode {
                 apply_app_style(ui.ctx(), &self.design);
                 self.settings_status = match self.persist_design_and_profile() {
@@ -4625,7 +4644,7 @@ impl DynamicIslandApp {
         ui.add_space(12.0);
 
         ui.label(egui::RichText::new("Настройка внешнего вида острова перенесена в раздел «Конструктор острова».")
-            .size(12.0).color(Color32::from_rgb(158, 170, 188)));
+            .size(12.0).color(muted));
         ui.add_space(12.0);
         glass_panel(ui, accent, 18, |ui| {
             ui.label(egui::RichText::new("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
@@ -5178,6 +5197,10 @@ impl DynamicIslandApp {
                                     (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 68.0),
                                     ("▶|", Action::NextTrack, 94.0),
                                 ] {
+                                    let active_control = label == if is_playing { "Ⅱ" } else { "▶" };
+                                    Self::native_add_shape(&mut snapshot, x + offset - 2.0, 63.0, 26.0, 22.0, 8.0,
+                                        if active_control { control_active } else { control_fill },
+                                        control_stroke);
                                     Self::native_add_text(&mut snapshot, label, x + offset, 66.0, 22.0, 18.0, 11.0, main, true, false);
                                     Self::native_add_hit(&mut snapshot, x + offset - 3.0, 63.0, 26.0, 22.0, action);
                                 }
@@ -5332,6 +5355,10 @@ impl DynamicIslandApp {
                                     (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
                                     ("▶|", Action::NextTrack, 118.0),
                                 ] {
+                                    let active_control = label == if is_playing { "Ⅱ" } else { "▶" };
+                                    Self::native_add_shape(&mut snapshot, x + offset - 3.0, control_y - 3.0, 42.0, 28.0, 10.0,
+                                        if active_control { control_active } else { control_fill },
+                                        control_stroke);
                                     Self::native_add_text(&mut snapshot, label, x + offset, control_y, 36.0, 24.0, 15.0, main, true, false);
                                     Self::native_add_hit(&mut snapshot, x + offset - 3.0, control_y - 3.0, 42.0, 28.0, action);
                                 }
@@ -5346,6 +5373,8 @@ impl DynamicIslandApp {
                                 Self::native_add_text(&mut snapshot, if running { "В работе" } else { "Не запущен" },
                                     x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
                             }
+                            Self::native_add_shape(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, 10.0, control_active, control_stroke);
+                            Self::native_add_shape(&mut snapshot, x + 86.0, 129.0, 72.0, 30.0, 10.0, control_fill, control_stroke);
                             Self::native_add_text(&mut snapshot, if running { "Ⅱ Пауза" } else { "▶ Старт" },
                                 x + 14.0, 135.0, 64.0, 20.0, 11.0, main, true, false);
                             Self::native_add_hit(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, Action::FocusToggle);
