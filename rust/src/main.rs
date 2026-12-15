@@ -3741,7 +3741,7 @@ impl DynamicIslandApp {
                         }
                         painter.text(center, Align2::CENTER_CENTER, format_duration(remaining),
                             FontId::proportional(34.0), primary);
-                        painter.text(center + Vec2::new(0.0, 29.0), "ОСТАЛОСЬ",
+                        painter.text(center + Vec2::new(0.0, 29.0), Align2::CENTER_CENTER, "ОСТАЛОСЬ",
                             FontId::proportional(8.0), muted);
                         ui.add_space(8.0);
                         ui.label(egui::RichText::new(if self.focus_running {
