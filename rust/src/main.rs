@@ -1999,6 +1999,7 @@ struct DynamicIslandApp {
     automation_store: automation::AutomationStore,
     automation_engine: automation::AutomationEngine,
     automation_status: String,
+    automation_last_runs: HashMap<String, String>,
     automation_last_media_state: Option<(String, bool)>,
     automation_media_state_initialized: bool,
 }
@@ -2159,6 +2160,7 @@ impl DynamicIslandApp {
             automation_store,
             automation_engine: automation::AutomationEngine::default(),
             automation_status,
+            automation_last_runs: HashMap::new(),
             automation_last_media_state: None,
             automation_media_state_initialized: false,
         }
@@ -2201,8 +2203,18 @@ impl DynamicIslandApp {
             origin: automation::EventOrigin::Application,
             kind,
         };
+        let trigger_label = match &event.kind {
+            automation::AppEventKind::NotificationReceived => "Новое уведомление",
+            automation::AppEventKind::FocusCompleted => "Фокус завершён",
+            automation::AppEventKind::MediaPlaybackChanged { is_playing: true } => "Воспроизведение началось",
+            automation::AppEventKind::MediaPlaybackChanged { is_playing: false } => "Воспроизведение приостановлено",
+        };
         let executions = self.automation_engine.evaluate(&self.automation_store, &event);
         for execution in executions {
+            self.automation_last_runs.insert(
+                execution.rule_id.clone(),
+                format!("Последний запуск: {trigger_label} · {}", Local::now().format("%H:%M:%S")),
+            );
             match execution.action {
                 automation::AutomationAction::ShowIsland => {
                     self.island_open.store(true, Ordering::SeqCst);
@@ -2317,6 +2329,10 @@ impl DynamicIslandApp {
                             automation::AutomationAction::HideIsland => "Скрыть остров",
                         };
                         ui.label(egui::RichText::new(format!("{trigger} → {action}")).size(11.0).color(Color32::from_rgb(150, 165, 185)));
+                        let last_run = self.automation_last_runs.get(&rule.id)
+                            .map(String::as_str)
+                            .unwrap_or("Ещё не срабатывало");
+                        ui.label(egui::RichText::new(last_run).size(10.0).color(Color32::from_rgb(126, 190, 156)));
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("Удалить").clicked() {
