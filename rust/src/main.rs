@@ -5770,7 +5770,7 @@ impl DynamicIslandApp {
                         Some(widgets::WidgetContent::Network { status, download, upload }) => {
                             if widget_options.show_title { Self::native_add_text(&mut snapshot, "СЕТЬ", x + 14.0, 55.0, width - 28.0, 18.0, 10.0, muted, true, false); }
                             if widget_options.show_details {
-                                Self::native_add_text(&mut snapshot, fit_native_card_text(status, width - 28.0, 10.0, true), x + 14.0, 80.0, width - 28.0, 22.0, 10.0, main, true, false);
+                                Self::native_add_text(&mut snapshot, status, x + 14.0, 80.0, width - 28.0, 22.0, 10.0, main, true, false);
                                 Self::native_add_text(&mut snapshot, format!("↓ {download}   ↑ {upload}"), x + 14.0, 119.0, width - 28.0, 18.0, 9.0, muted, false, false);
                             }
                         }
