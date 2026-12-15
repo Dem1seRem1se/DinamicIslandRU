@@ -38,6 +38,18 @@ jobs:
       - name: Build optimized Windows executable
         run: cargo build --manifest-path rust/Cargo.toml --release
 
+      - name: Verify executable version metadata
+        shell: pwsh
+        run: |
+          $expected = $env:GITHUB_REF_NAME.TrimStart('v')
+          $exe = Get-Item rust/target/release/dynamic-island-ru.exe
+          $actual = $exe.VersionInfo.ProductVersion
+          Write-Host "Expected release version: $expected"
+          Write-Host "Built executable ProductVersion: $actual"
+          if ($actual -ne $expected) {
+            throw "Wrong executable version metadata: expected $expected, got $actual"
+          }
+
       - name: Prepare portable package
         shell: pwsh
         run: |
