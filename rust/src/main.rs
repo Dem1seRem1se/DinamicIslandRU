@@ -2186,7 +2186,7 @@ impl DynamicIslandApp {
         self.save_automation_rules();
     }
 
-    fn publish_automation_event(&mut self, kind: automation::AppEventKind) {
+    fn publish_automation_event(&mut self, kind: automation::AppEventKind, ctx: &egui::Context) {
         let event = automation::AppEvent {
             id: automation_event_id(),
             occurred_at_ms: automation_timestamp_ms(),
@@ -2207,13 +2207,16 @@ impl DynamicIslandApp {
                     self.island_open.store(false, Ordering::SeqCst);
                     #[cfg(windows)]
                     if let Some(window) = self.native_island.as_ref() { window.hide(); }
+                    self.hide_root_after_island_open = false;
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
                     self.automation_status = format!("Сработало правило: {}", execution.rule_id);
                 }
             }
         }
     }
 
-    fn poll_media_automation_event(&mut self) {
+    fn poll_media_automation_event(&mut self, ctx: &egui::Context) {
         let current = self.media_snapshot.lock().ok().and_then(|snapshot| {
             snapshot.has_session.then(|| (snapshot.source_app.clone(), snapshot.is_playing))
         });
@@ -2233,7 +2236,7 @@ impl DynamicIslandApp {
             _ => None,
         };
         if let Some(kind) = kind {
-            self.publish_automation_event(kind);
+            self.publish_automation_event(kind, ctx);
         }
     }
 
@@ -2571,7 +2574,7 @@ impl DynamicIslandApp {
                             let now = Local::now().timestamp();
                             if self.data.notification_center.ingest(item.clone(), now) {
                                 if self.notification_initial_snapshot_loaded {
-                                    self.publish_automation_event(automation::AppEventKind::NotificationReceived);
+                                    self.publish_automation_event(automation::AppEventKind::NotificationReceived, ctx);
                                 }
                                 // Keep the save pending until a local write succeeds. A transient
                                 // disk error must not turn the next poll into a silent duplicate.
@@ -4134,7 +4137,7 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
-        self.poll_media_automation_event();
+        self.poll_media_automation_event(ctx);
         #[cfg(windows)]
         self.poll_notification_access(ctx);
         #[cfg(windows)]
@@ -4168,7 +4171,7 @@ impl eframe::App for DynamicIslandApp {
             if self.focus_remaining_secs <= 0.0 {
                 self.focus_running = false;
                 self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
-                self.publish_automation_event(automation::AppEventKind::FocusCompleted);
+                self.publish_automation_event(automation::AppEventKind::FocusCompleted, ctx);
             }
             ctx.request_repaint_after(Duration::from_millis(250));
         } else {
