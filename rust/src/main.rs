@@ -5668,7 +5668,7 @@ impl DynamicIslandApp {
             if light_theme { [221, 216, 233, 170] } else { [255, 255, 255, 28] },
             [accent[0], accent[1], accent[2], 0]);
         let mut add = |text: String, y: f32, size: f32, color: [u8; 4], bold: bool| {
-            Self::native_add_text(snapshot, text, 22.0, y, width, 22.0, size, color, bold, false);
+            Self::native_add_text(snapshot, text, 22.0, y, (width - 18.0).max(40.0), 22.0, size, color, bold, false);
         };
         let mut scroll_max = 0usize;
         match selected.as_str() {
