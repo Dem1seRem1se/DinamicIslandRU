@@ -593,6 +593,7 @@ unsafe extern "system" fn window_proc(
                 let local_x = screen_x - rect.left;
                 let local_y = screen_y - rect.top;
                 let width = rect.right - rect.left;
+                let height = rect.bottom - rect.top;
                 let scale = DPI_SCALE.with(Cell::get) * SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
                     .and_then(|state| state.read().ok().map(|value| value.ui_scale))
                     .unwrap_or(1.0).clamp(0.8, 1.2));
