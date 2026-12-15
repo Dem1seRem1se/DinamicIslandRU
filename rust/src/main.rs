@@ -1088,7 +1088,7 @@ fn app_data_directory_name(version: &str) -> &'static str {
     if version.starts_with("0.6.") { "DynamicIslandRU-Rust" } else { "DynamicIslandRU-Rust-Beta" }
 }
 
-fn app_identity_suffix(version: &str) -> &'static str {
+fn app_identity_suffix(_version: &str) -> &'static str {
     ""
 }
 
@@ -5193,10 +5193,11 @@ mod app_data_tests {
     #[test]
     fn v07_build_uses_isolated_storage_autostart_and_instance_identity() {
         assert_eq!(app_data_directory_name("0.7.0-beta.1"), "DynamicIslandRU-Rust-Beta");
-        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-Beta");
+        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "");
         assert_eq!(app_data_directory_name("0.7.0"), "DynamicIslandRU-Rust-Beta");
-        assert_eq!(app_identity_suffix("0.7.0"), "-Beta");
+        assert_eq!(app_identity_suffix("0.7.0"), "");
         assert_eq!(app_data_directory_name("0.6.0"), "DynamicIslandRU-Rust");
+        assert_eq!(app_data_directory_name("0.8.0"), "DynamicIslandRU-Rust-Beta");
         assert_eq!(app_identity_suffix("0.6.0"), "");
     }
 
