@@ -5000,6 +5000,9 @@ impl DynamicIslandApp {
         let muted = if light_theme { [111, 103, 128, 230] } else { [190, 199, 215, 225] };
         let accent = self.design.accent;
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
+        let control_fill = if light_theme { [255, 255, 255, 220] } else { [255, 255, 255, 18] };
+        let control_stroke = if light_theme { [210, 202, 226, 190] } else { [255, 255, 255, 42] };
+        let control_active = [accent[0], accent[1], accent[2], if light_theme { 42 } else { 58 }];
         let warm = [255, 156, 92];
         let now = Local::now();
         let clock = now.format("%H:%M").to_string();
@@ -5087,6 +5090,11 @@ impl DynamicIslandApp {
                 Self::native_add_hit(&mut snapshot, 145.0, 4.0, 40.0, 40.0, Action::SetMode(Mode::Compact));
             }
             Mode::Compact | Mode::CompactExpanded => {
+                // Floating control capsules keep the header tactile without adding visual clutter.
+                for (x, width) in [(286.0, 32.0), (320.0, 26.0), (408.0, 32.0)] {
+                    Self::native_add_shape(&mut snapshot, x, 2.0, width, 30.0, 9.0, control_fill, control_stroke);
+                }
+                Self::native_add_shape(&mut snapshot, 438.0, 2.0, 22.0, 30.0, 9.0, control_active, control_stroke);
                 Self::native_add_text(&mut snapshot, date, 16.0, 8.0, 110.0, 20.0, 11.0, muted, true, false);
                 Self::native_add_text(&mut snapshot, clock, 350.0, 7.0, 58.0, 24.0, 15.0, main, true, true);
                 Self::native_add_text(&mut snapshot, "↩", 290.0, 5.0, 24.0, 28.0, 17.0, main, true, false);
@@ -5228,6 +5236,11 @@ impl DynamicIslandApp {
                 }
             }
             Mode::Full => {
+                // A compact action cluster visually separates navigation from live widgets.
+                for (x, width) in [(578.0, 32.0), (610.0, 28.0)] {
+                    Self::native_add_shape(&mut snapshot, x, 4.0, width, 32.0, 10.0, control_fill, control_stroke);
+                }
+                Self::native_add_shape(&mut snapshot, 636.0, 4.0, 22.0, 32.0, 10.0, control_active, control_stroke);
                 Self::native_add_text(&mut snapshot, date, 18.0, 11.0, 130.0, 22.0, 12.0, muted, true, false);
                 Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 62.0, 27.0, 17.0, main, true, true);
                 Self::native_add_text(&mut snapshot, "↩", 582.0, 7.0, 26.0, 28.0, 18.0, main, true, false);
