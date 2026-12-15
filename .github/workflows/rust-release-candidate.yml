@@ -1,6 +1,14 @@
-name: Rust Windows Release Candidate · Manual Packaging
+name: Rust Windows Release Packages · 0.7.0
 
 on:
+  push:
+    branches:
+      - rust/wgpu-prototype
+    paths:
+      - "rust/Cargo.toml"
+      - "rust/src/**"
+      - "rust/installer/**"
+      - ".github/workflows/rust-release-candidate.yml"
   workflow_dispatch:
 
 permissions:
@@ -39,7 +47,7 @@ jobs:
 
           Запустите DynamicIslandRU.exe.
           Приложение не требует установки. Пользовательские данные хранятся отдельно
-          в %APPDATA%\DynamicIslandRU-Rust-Beta; данные стабильной версии 0.6.0 в %APPDATA%\DynamicIslandRU-Rust не затрагиваются.
+          в %APPDATA%\DynamicIslandRU-Rust-Beta. Этот каталог 0.7.0 отделён от данных 0.6.0 в %APPDATA%\DynamicIslandRU-Rust.
           "@ | Set-Content -Encoding UTF8 dist/portable/README.txt
           Compress-Archive -Path dist/portable/* -DestinationPath dist/DynamicIslandRU-Portable-win-x64.zip -Force
 
@@ -59,7 +67,7 @@ jobs:
             if ($found) { $iscc = $found.Source }
           }
           if (-not $iscc) { throw "Inno Setup compiler (ISCC.exe) was not found." }
-          & $iscc "/DAppVersion=0.7.0-beta.1" rust/installer/DynamicIslandRU.iss
+          & $iscc "/DAppVersion=0.7.0" rust/installer/DynamicIslandRU.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installer = "rust/installer/output/DynamicIslandRU-Setup-win-x64.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer output was not created: $installer" }
@@ -76,7 +84,7 @@ jobs:
       - name: Upload release-candidate packages
         uses: actions/upload-artifact@v6
         with:
-          name: DynamicIslandRU-0.7.0-beta.1-release-candidate-${{ github.sha }}
+          name: DynamicIslandRU-0.7.0-release-packages-${{ github.sha }}
           path: |
             dist/DynamicIslandRU-Portable-win-x64.zip
             dist/DynamicIslandRU-Setup-win-x64.exe
