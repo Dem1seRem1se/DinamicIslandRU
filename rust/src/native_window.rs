@@ -355,6 +355,47 @@ fn run_window(
     Ok(())
 }
 
+fn scaled_snapshot_layout(
+    snapshot: &NativeIslandSnapshot,
+    hwnd: HWND,
+    dpi_and_ui_scale: f32,
+) -> (Option<ArtworkRun>, Vec<DrawRect>, Vec<TextRun>) {
+    let mut client = RECT::default();
+    if unsafe { GetClientRect(hwnd, &mut client) }.is_err() {
+        return (snapshot.artwork.clone(), snapshot.shapes.clone(), snapshot.text_runs.clone());
+    }
+    let (base_width, base_height) = dimensions_for(snapshot.mode);
+    let logical_width = (base_width as f32 * dpi_and_ui_scale).max(1.0);
+    let logical_height = ((base_height + snapshot.toast_height.max(0)) as f32 * dpi_and_ui_scale).max(1.0);
+    let scale_x = ((client.right - client.left) as f32 / logical_width).clamp(0.45, 2.5);
+    let scale_y = ((client.bottom - client.top) as f32 / logical_height).clamp(0.45, 2.5);
+    let content_scale = scale_x.min(scale_y);
+
+    let mut shapes = snapshot.shapes.clone();
+    for shape in &mut shapes {
+        shape.x *= scale_x;
+        shape.width *= scale_x;
+        shape.y *= scale_y;
+        shape.height *= scale_y;
+        shape.radius *= content_scale;
+        shape.stroke_width *= content_scale;
+    }
+    let mut text_runs = snapshot.text_runs.clone();
+    for run in &mut text_runs {
+        run.x *= scale_x;
+        run.width *= scale_x;
+        run.y *= scale_y;
+        run.height *= scale_y;
+        run.font_size *= content_scale;
+    }
+    let mut artwork = snapshot.artwork.clone();
+    if let Some(art) = artwork.as_mut() {
+        art.x *= scale_x;
+        art.y *= scale_y;
+        art.size *= content_scale;
+    }
+    (artwork, shapes, text_runs)
+}
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
