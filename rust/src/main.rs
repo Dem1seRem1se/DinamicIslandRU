@@ -5592,7 +5592,7 @@ impl DynamicIslandApp {
                 let (base_width, base_height) = match mode {
                     Mode::Minimal => (190.0, 48.0),
                     Mode::Compact => (460.0, 96.0),
-                    Mode::CompactExpanded => (460.0, 224.0),
+                    Mode::CompactExpanded => (460.0, 244.0),
                     Mode::Full => (660.0, 296.0),
                 };
                 let now = Instant::now();
