@@ -3384,7 +3384,7 @@ impl DynamicIslandApp {
                             let app_tile = if dark { Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 44) }
                                 else { Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 28) };
                             ui.painter().rect_filled(app_mark, CornerRadius::same(12), app_tile);
-                            let app_glyph = item.app_name.chars().next().unwrap_or('•').to_uppercase().to_string();
+                            let app_glyph = item.app_name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_else(|| "•".to_owned());
                             ui.painter().text(app_mark.center(), Align2::CENTER_CENTER, app_glyph, FontId::proportional(17.0), accent);
                             ui.vertical(|ui| {
                                 ui.horizontal(|ui| {
