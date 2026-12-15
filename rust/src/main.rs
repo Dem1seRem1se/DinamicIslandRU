@@ -2454,7 +2454,12 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new(last_run).size(9.0).color(Color32::from_rgb(64, 174, 133)));
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Удалить").clicked() { remove_id = Some(rule.id.clone()); }
+                        let remove = egui::Button::new(egui::RichText::new("Удалить").size(9.0).strong()
+                            .color(if dark { Color32::from_rgb(224, 153, 165) } else { Color32::from_rgb(177, 69, 91) }))
+                            .fill(if dark { Color32::from_rgb(57, 35, 48) } else { Color32::from_rgb(252, 240, 244) })
+                            .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(91, 52, 69) } else { Color32::from_rgb(239, 211, 220) }))
+                            .corner_radius(CornerRadius::same(8));
+                        if ui.add(remove).clicked() { remove_id = Some(rule.id.clone()); }
                     });
                 });
                 ui.add_space(8.0);
@@ -3361,9 +3366,9 @@ impl DynamicIslandApp {
         });
         ui.horizontal_wrapped(|ui| {
             let filters = [
-                ("Все", 0usize, self.data.notification_center.notifications.len()),
-                ("Непрочитанные", 1usize, self.data.notification_center.unread_count),
-                ("Прочитанные", 2usize, self.data.notification_center.notifications.iter().filter(|item| item.is_read).count()),
+                ("Все", 0u8, self.data.notification_center.notifications.len()),
+                ("Непрочитанные", 1u8, self.data.notification_center.unread_count),
+                ("Прочитанные", 2u8, self.data.notification_center.notifications.iter().filter(|item| item.is_read).count()),
             ];
             for (label, filter, count) in filters {
                 let selected = self.notification_filter == filter;
@@ -3898,7 +3903,7 @@ impl DynamicIslandApp {
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(egui::Margin::symmetric(8, 4));
                         source_badge.show(ui, |ui| {
-                            ui.label(egui::RichText::new(source_display_name).size(9.0).strong().color(accent));
+                            ui.label(egui::RichText::new(source_display_name.as_str()).size(9.0).strong().color(accent));
                         });
                     });
                     ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
@@ -5600,6 +5605,15 @@ impl DynamicIslandApp {
         muted: &[u8; 4],
     ) {
         let selected = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+        let light_theme = snapshot.glass.light_theme;
+        let accent = self.design.accent;
+        let panel_fill = if light_theme { [255, 255, 255, 224] } else { [24, 22, 36, 224] };
+        let panel_border = if light_theme { [220, 213, 232, 210] } else { [75, 67, 99, 210] };
+        Self::native_add_shape(snapshot, 14.0, top - 6.0, width + 16.0, 96.0, 14.0, panel_fill, panel_border);
+        Self::native_add_shape(snapshot, 14.0, top + 8.0, 3.0, 48.0, 1.5,
+            [accent[0], accent[1], accent[2], 210], [accent[0], accent[1], accent[2], 0]);
+        Self::native_add_shape(snapshot, 28.0, top - 5.0, 48.0, 1.5, 0.75,
+            [accent[0], accent[1], accent[2], 145], [accent[0], accent[1], accent[2], 0]);
         let mut add = |text: String, y: f32, size: f32, color: [u8; 4], bold: bool| {
             Self::native_add_text(snapshot, text, 22.0, y, width, 22.0, size, color, bold, false);
         };
