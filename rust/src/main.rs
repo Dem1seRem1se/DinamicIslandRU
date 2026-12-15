@@ -5787,6 +5787,17 @@ mod updater_tests {
 }
 
 #[cfg(test)]
+mod design_theme_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_theme_modes_resolve_consistently_for_app_and_native_island() {
+        assert!(resolved_light_theme("light"));
+        assert!(!resolved_light_theme("dark"));
+    }
+}
+
+#[cfg(test)]
 mod app_data_tests {
     use super::*;
 
