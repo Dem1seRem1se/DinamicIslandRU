@@ -446,4 +446,43 @@ mod tests {
         assert!(AutomationStore::load(&path).is_err());
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
+
+    #[test]
+    fn corrupt_primary_is_preserved_when_user_saves_recovered_rules() {
+        let path = temp_file("preserve-corrupt");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let corrupt_bytes = b"{ broken original file".to_vec();
+        fs::write(&path, &corrupt_bytes).unwrap();
+
+        let replacement = store(vec![rule("focus", AutomationTrigger::FocusCompleted, 0)]);
+        replacement.save_atomic(&path).unwrap();
+
+        assert_eq!(fs::read(sibling_path(&path, "corrupt")).unwrap(), corrupt_bytes);
+        assert_eq!(AutomationStore::load(&path).unwrap(), replacement);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn missing_primary_recovers_from_backup() {
+        let path = temp_file("missing-primary");
+        let backup = sibling_path(&path, "bak");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let expected = store(vec![rule("media", AutomationTrigger::MediaStarted, 15)]);
+        fs::write(&backup, serde_json::to_vec(&expected).unwrap()).unwrap();
+
+        assert_eq!(AutomationStore::load_with_backup(&path).unwrap(), expected);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn event_from_another_rule_carries_bounded_chain_depth() {
+        let rules = store(vec![rule("second", AutomationTrigger::FocusCompleted, 0)]);
+        let mut engine = AutomationEngine::default();
+        let mut input = event("evt-chain-next", 10_000, AppEventKind::FocusCompleted);
+        input.origin = EventOrigin::Automation { rule_id: "first".to_owned(), depth: 1 };
+
+        let result = engine.evaluate(&rules, &input);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].chain_depth, 2);
+    }
 }
