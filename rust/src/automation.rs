@@ -435,6 +435,12 @@ mod tests {
         let path = temp_file("corrupt");
         let original = store(vec![rule("focus", AutomationTrigger::FocusCompleted, 0)]);
         original.save_atomic(&path).unwrap();
+
+        // A backup is created only after a subsequent successful save.
+        let newer = store(vec![rule("media", AutomationTrigger::MediaStarted, 10)]);
+        newer.save_atomic(&path).unwrap();
+        assert_eq!(AutomationStore::load(&sibling_path(&path, "bak")).unwrap(), original);
+
         fs::write(&path, b"{ definitely not json").unwrap();
 
         assert!(AutomationStore::load(&path).is_err());
