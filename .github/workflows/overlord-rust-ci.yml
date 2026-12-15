@@ -1,0 +1,56 @@
+name: OVERLORD Rust CI
+
+on:
+  push:
+    branches:
+      - design/overlord-integration
+  pull_request:
+    branches:
+      - design/overlord-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: overlord-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows · format, test, release
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run tests
+        run: cargo test --all-targets
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dynamic-Island-RU-OVERLORD-Windows-x64
+          path: rust/target/release/dynamic-island-ru.exe
+          if-no-files-found: error
+          retention-days: 14
