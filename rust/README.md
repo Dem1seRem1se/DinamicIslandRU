@@ -1,4 +1,4 @@
-## 0.8.0-dev.1 — автоматизация и диагностика
+## 0.8.0 — автоматизация и обратная связь
 
 Рабочая ветка: `0.8.0-integrations`. Добавлены локальные автоматизации и приватная диагностика: отчёт с allowlist технических метаданных, предпросмотр JSON и локальное сохранение в `reports/`. Предпросмотр сбрасывается при изменении описания; графический backend записывается без названия GPU-адаптера. Личные данные приложения (заметки, задачи, календарь, уведомления), локальные пути, имя пользователя/ПК и токены в отчёт не включаются. Кнопка «Подготовить отправку» сохраняет JSON и открывает заполненный черновик GitHub Issue; пользователь вручную прикрепляет файл и подтверждает отправку. Приложение не использует токен и не отправляет данные в фоне. CI run `49477184231` успешно прошёл для первой реализации; для итогового кода выполняется единый CI run `49477849674` (предыдущий промежуточный run `49477843075` автоматически отменён concurrency policy); ручная проверка Windows не проводилась.
 
@@ -24,12 +24,12 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 # PROJECT OVERLORD — Dynamic Island RU (Rust / Native Direct2D Island)
 
-**0.8.0 development:** work is in 0.8.0-integrations (dev version 0.8.0-dev.1). The first automation iteration adds local event triggers for focus completion, media play/pause transitions and new Windows notifications, plus ShowIsland/HideIsland actions. Rules are stored in a separate versioned automations.json with backup recovery; the automation page shows each rule's last trigger. See TEST_PLAN_0.8.0.md.
+**0.8.0 release:** the automation and Telegram feedback features are included in the v0.8.0 release. The first automation iteration adds local event triggers for focus completion, media play/pause transitions and new Windows notifications, plus ShowIsland/HideIsland actions. Rules are stored in a separate versioned automations.json with backup recovery; the automation page shows each rule's last trigger. See TEST_PLAN_0.8.0.md.
 
 **Base branch:** `rust/wgpu-prototype` (integrated 0.6.0 + 0.7.0 release line)  
 **Current stable branch:** `rust/wgpu-prototype`  
 **Application baseline:** `0.7.0` (published stable release; portable ZIP, Setup and SHA256SUMS attached)  
-**Current development version:** `0.8.0-dev.1` (automation and integration work in `0.8.0-integrations`)  
+**Current release version:** `0.8.0`  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова

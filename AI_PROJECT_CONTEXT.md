@@ -46,10 +46,10 @@
 
 ## 3. Текущее состояние и версия
 
-### Разработка 0.8.0-dev.1
+### Релиз 0.8.0
 
 - Рабочая ветка: 0.8.0-integrations; базовая точка — интегрированная линия 0.7.0.
-- Cargo package и APP_VERSION: 0.8.0-dev.1. Для 0.7 и 0.8 разведены autostart/single-instance identities V07/V08.
+- Cargo package и APP_VERSION: 0.8.0. Для 0.7 и 0.8 разведены autostart/single-instance identities V07/V08.
 - События: завершение фокуса; переход медиасессии в play/pause; новое уведомление после первичного Windows snapshot.
 - Автоматизации: шаблонные правила, enable/disable, cooldown, удаление, последний триггер на каждое правило; действия ShowIsland/HideIsland.
 - Защита: event ID dedup, per-rule cooldown, self-origin guard, максимальная глубина цепочки 4, максимум 16 запусков на событие, до 128 правил.
@@ -66,7 +66,7 @@
 - Пользователь провёл ручную проверку сборки 0.7.0 и сообщил, что ошибок не обнаружил, проверенные функции работают нормально. Проверка работы с двумя мониторами не проводилась, поскольку физически доступен только один дисплей. Не считать многомониторный сценарий подтверждённым.
 - Версии 0.7.0 и 0.8.0 используют отдельный каталог данных `%APPDATA%\\DynamicIslandRU-Rust-Beta\\` (название сохранено ради совместимости с данными тестирования); 0.6.0 использовала `%APPDATA%\\DynamicIslandRU-Rust\\`. Для 0.7 и 0.8 также раздельные autostart/single-instance suffixes V07/V08.
 - Ручная проверка владельцем прошла без обнаруженных ошибок. Multi-monitor остаётся NOT TESTED.
-- **0.8.0-dev.1:** отдельная ветка `0.8.0-integrations`. Добавлен rust/src/automation.rs: типизированные события, правила, безопасное хранилище и движок с дедупликацией/cooldown/loop guard. В main.rs подключены события FocusCompleted, MediaStarted/Paused, NotificationReceived и UI раздела «Автоматизация» с показом последнего триггера. Первые действия — ShowIsland/HideIsland. Тест-план: TEST_PLAN_0.8.0.md. CI run проверять по текущему HEAD ветки.
+- **0.8.0:** отдельная ветка `0.8.0-integrations`. Добавлен rust/src/automation.rs: типизированные события, правила, безопасное хранилище и движок с дедупликацией/cooldown/loop guard. В main.rs подключены события FocusCompleted, MediaStarted/Paused, NotificationReceived и UI раздела «Автоматизация» с показом последнего триггера. Первые действия — ShowIsland/HideIsland. Тест-план: TEST_PLAN_0.8.0.md. CI run проверять по текущему HEAD ветки.
 
 ### Последние коммиты 0.6.0
 

@@ -11,7 +11,7 @@
 ## Разработка 0.8.0 — первая итерация автоматизаций
 
 - **Рабочая ветка:** 0.8.0-integrations, ответвлена от интегрированной линии 0.7.0.
-- **Dev-версия:** 0.8.0-dev.1 (Cargo package и APP_VERSION).
+- **Релизная версия:** 0.8.0 (Cargo package и APP_VERSION).
 - Добавлен модуль rust/src/automation.rs: AppEvent, EventOrigin, AutomationTrigger, AutomationAction, AutomationRule, AutomationStore и AutomationEngine.
 - Подключены события FocusCompleted, MediaStarted/MediaPaused и NotificationReceived (только новые уведомления после первичного snapshot).
 - В интерфейсе добавлен раздел «Автоматизация» с готовыми шаблонами, enable/disable, удалением, настройкой cooldown и отображением последнего триггера.
