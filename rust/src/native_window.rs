@@ -442,11 +442,12 @@ unsafe extern "system" fn window_proc(
                 if (state.visible || animation_active) && !fullscreen {
                     let animation_time = STARTED_AT.with(|started| started.elapsed().as_secs_f32());
                     let scale = DPI_SCALE.with(Cell::get) * state.ui_scale.clamp(0.8, 1.2);
+                    let (artwork, shapes, text_runs) = scaled_snapshot_layout(&state, hwnd, scale);
                     let render_result = RENDERER.with(|slot| {
                         slot.borrow_mut().as_mut().map(|renderer| {
                             renderer.draw_glass(state.glass, animation_time, scale,
                                 state.font_scale.clamp(0.7, 1.5), state.force_monospace,
-                                state.artwork.as_ref(), &state.shapes, &state.text_runs)
+                                artwork.as_ref(), &shapes, &text_runs)
                         })
                     });
                     match render_result {
