@@ -3679,15 +3679,20 @@ impl DynamicIslandApp {
             });
         });
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            glass_panel(ui, accent, 12, |ui| {
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 12, |ui| {
+                ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("ДЛИТЕЛЬНОСТЬ").size(8.0).strong().color(muted));
+                ui.add_space(3.0);
                 ui.label(egui::RichText::new(format!("{} минут", (self.focus_total_secs / 60.0).round() as u32))
                     .size(15.0).strong().color(primary));
             });
-            glass_panel(ui, accent, 12, |ui| {
+            glass_panel(&mut columns[1], accent, 12, |ui| {
+                ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("СОСТОЯНИЕ").size(8.0).strong().color(muted));
-                ui.label(egui::RichText::new(if self.focus_running { "Активна" } else { "На паузе" }).size(15.0).strong().color(accent));
+                ui.add_space(3.0);
+                ui.label(egui::RichText::new(if self.focus_running { "●  Активна" } else if self.focus_remaining_secs < self.focus_total_secs { "Ⅱ  Пауза" } else { "○  Готова" })
+                    .size(15.0).strong().color(accent));
             });
         });
     }
@@ -3846,19 +3851,24 @@ impl DynamicIslandApp {
         let today = Local::now().format("%Y-%m-%d").to_string();
         page_header(ui, "PLANNING  /  SCHEDULE", "Календарь", "События и планы, сохранённые локально на этом устройстве.", accent);
 
-        ui.horizontal(|ui| {
-            glass_panel(ui, accent, 14, |ui| {
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 14, |ui| {
+                ui.set_min_height(92.0);
                 ui.label(egui::RichText::new("ВЫБРАННАЯ ДАТА").size(8.0).strong().color(accent));
                 ui.add_space(5.0);
-                ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(140.0).hint_text("ГГГГ-ММ-ДД"));
-                if ui.button("Сегодня").clicked() { self.calendar_date = today.clone(); }
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(ui.available_width() - 66.0).hint_text("ГГГГ-ММ-ДД"));
+                    if ui.button("Сегодня").clicked() { self.calendar_date = today.clone(); }
+                });
                 if chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_err() {
                     ui.label(egui::RichText::new("Некорректная дата").size(9.0).color(Color32::from_rgb(220, 100, 105)));
                 }
             });
-            glass_panel(ui, accent, 14, |ui| {
+            glass_panel(&mut columns[1], accent, 14, |ui| {
+                ui.set_min_height(92.0);
                 let count = self.data.calendar_events.iter().filter(|event| event.date == self.calendar_date).count();
                 ui.label(egui::RichText::new("СОБЫТИЯ НА ДАТУ").size(8.0).strong().color(muted));
+                ui.add_space(2.0);
                 ui.label(egui::RichText::new(format!("{count:02}")).size(25.0).strong().color(primary));
                 ui.label(egui::RichText::new("запланировано").size(9.0).color(muted));
             });
