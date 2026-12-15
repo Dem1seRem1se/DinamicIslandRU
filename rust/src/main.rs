@@ -3117,13 +3117,17 @@ impl DynamicIslandApp {
         let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
         let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         page_header(ui, "NOTIFICATION CENTER  /  INBOX", "Уведомления", "История событий и управление тем, что отвлекает.", accent);
-        ui.horizontal(|ui| {
-            glass_panel(ui, accent, 12, |ui| {
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 12, |ui| {
+                ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("ВСЕГО").size(8.0).strong().color(muted));
+                ui.add_space(3.0);
                 ui.label(egui::RichText::new(format!("{:02}", self.data.notification_center.notifications.len())).size(23.0).strong().color(primary));
             });
-            glass_panel(ui, accent, 12, |ui| {
+            glass_panel(&mut columns[1], accent, 12, |ui| {
+                ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("НЕ ПРОЧИТАНО").size(8.0).strong().color(muted));
+                ui.add_space(3.0);
                 ui.label(egui::RichText::new(format!("{:02}", self.data.notification_center.unread_count)).size(23.0).strong().color(accent));
             });
         });
@@ -3157,7 +3161,7 @@ impl DynamicIslandApp {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("НЕ БЕСПОКОИТЬ").size(10.0).strong().color(accent));
                     ui.label(egui::RichText::new("Скрывает всплывающие уведомления Dynamic Island RU, но сохраняет их в истории.")
-                        .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                        .size(11.0).color(muted));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     let dnd_label = if do_not_disturb { "Включено" } else { "Выключено" };
@@ -3169,7 +3173,7 @@ impl DynamicIslandApp {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("АВТООЧИСТКА WINDOWS").size(10.0).strong().color(accent));
                     ui.label(egui::RichText::new("Удалять запись из центра уведомлений Windows после сохранения копии. Баннер Windows эта настройка не блокирует.")
-                        .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                        .size(11.0).color(muted));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     let auto_remove_label = if auto_remove_windows { "Включена" } else { "Выключена" };
@@ -3180,7 +3184,7 @@ impl DynamicIslandApp {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("ВРЕМЯ ПОКАЗА КАРТОЧКИ").size(10.0).strong().color(accent));
-                    ui.label(egui::RichText::new("Сколько секунд уведомление остаётся под островом.").size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                    ui.label(egui::RichText::new("Сколько секунд уведомление остаётся под островом.").size(11.0).color(muted));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add(egui::Slider::new(&mut toast_duration_secs, 3..=10).suffix(" сек."));
@@ -3210,7 +3214,7 @@ impl DynamicIslandApp {
         glass_panel(ui, accent, 14, |ui| {
             ui.label(egui::RichText::new("ВСПЛЫВАЮЩИЕ КАРТОЧКИ ПО ПРИЛОЖЕНИЯМ").size(10.0).strong().color(accent));
             ui.label(egui::RichText::new("Отключённые приложения останутся в истории, но не будут показывать карточки под островом.")
-                .size(11.0).color(Color32::from_rgb(158, 170, 188)));
+                .size(11.0).color(muted));
             ui.add_space(6.0);
             if app_names.is_empty() {
                 ui.label(egui::RichText::new("Список появится после получения первых уведомлений.")
@@ -3359,7 +3363,7 @@ impl DynamicIslandApp {
                                         ui.label(egui::RichText::new("НОВОЕ").size(9.0).strong().color(accent));
                                     }
                                 });
-                                ui.label(egui::RichText::new(&item.title).size(13.0).strong().color(Color32::WHITE));
+                                ui.label(egui::RichText::new(&item.title).size(13.0).strong().color(primary));
                                 if !item.body.is_empty() {
                                     ui.label(egui::RichText::new(&item.body).size(11.0).color(muted));
                                 }
@@ -3788,11 +3792,15 @@ impl DynamicIslandApp {
         let progress = if selected.duration_secs > 0 { selected.position_secs as f32 / selected.duration_secs as f32 } else { 0.0 };
         let cover_bg = if dark { Color32::from_rgb(27, 24, 42) } else { Color32::from_rgb(243, 238, 251) };
 
+        let compact_layout = ui.available_width() < 620.0;
         glass_panel(ui, accent, 22, |ui| {
-            ui.horizontal(|ui| {
+            ui.with_layout(
+                if compact_layout { Layout::top_down(egui::Align::Min) } else { Layout::left_to_right(egui::Align::Center) },
+                |ui| {
                 ui.vertical(|ui| {
                     if let Some(texture) = &self.media_artwork_texture {
-                        ui.add(egui::Image::new((texture.id(), Vec2::splat(196.0))).corner_radius(egui::CornerRadius::same(18)));
+                        let cover_size = if compact_layout { 168.0 } else { 196.0 };
+                        ui.add(egui::Image::new((texture.id(), Vec2::splat(cover_size))).corner_radius(egui::CornerRadius::same(18)));
                     } else {
                         egui::Frame::default().fill(cover_bg)
                             .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 100)))
@@ -4548,12 +4556,15 @@ impl DynamicIslandApp {
         let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
         let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         page_header(ui, "PREFERENCES  /  PERSONALIZATION", "Настройки", "Настрой внешний вид, поведение и обновления приложения.", accent);
-        ui.horizontal(|ui| {
-            glass_panel(ui, accent, 12, |ui| {
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 12, |ui| {
+                ui.set_min_height(66.0);
                 ui.label(egui::RichText::new("ТЕКУЩАЯ ТЕМА").size(8.0).strong().color(muted));
+                ui.add_space(4.0);
                 ui.label(egui::RichText::new(match self.design.theme_mode.as_str() { "light" => "Светлая", "dark" => "Тёмная", _ => "Системная" }).size(15.0).strong().color(primary));
             });
-            glass_panel(ui, accent, 12, |ui| {
+            glass_panel(&mut columns[1], accent, 12, |ui| {
+                ui.set_min_height(66.0);
                 ui.horizontal(|ui| {
                     let (swatch, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                     ui.painter().circle_filled(swatch.center(), 10.0, accent);
