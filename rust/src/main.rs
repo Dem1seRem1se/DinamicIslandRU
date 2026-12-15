@@ -3375,17 +3375,37 @@ impl DynamicIslandApp {
 
     fn show_tasks(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ПЛАНИРОВАНИЕ", "Задачи", "Личный список дел · данные сохраняются на этом компьютере", accent);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        let completed = self.data.tasks.iter().filter(|task| task.completed).count();
+        let total = self.data.tasks.len();
+        let active = total.saturating_sub(completed);
+        page_header(ui, "ПЛАНИРОВАНИЕ  /  WORKFLOW", "Задачи", "Собери планы в одном месте и держи фокус на главном.", accent);
+
+        ui.horizontal(|ui| {
+            for (label, value) in [("ВСЕГО", total), ("В РАБОТЕ", active), ("ГОТОВО", completed)] {
+                glass_panel(ui, accent, 12, |ui| {
+                    ui.set_min_width(105.0);
+                    ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
+                    ui.label(egui::RichText::new(format!("{value:02}")).size(24.0).strong().color(primary));
+                });
+            }
+        });
+        ui.add_space(12.0);
 
         let mut add_requested = false;
         glass_panel(ui, accent, 14, |ui| {
+            ui.label(egui::RichText::new("НОВАЯ ЗАДАЧА").size(9.0).strong().color(accent));
+            ui.add_space(7.0);
             ui.horizontal(|ui| {
-                let response = ui.add(
-                    egui::TextEdit::singleline(&mut self.task_input)
-                        .hint_text("Новая задача…")
-                        .desired_width(ui.available_width().max(180.0) - 100.0),
+                let response = ui.add_sized(
+                    [ui.available_width() - 112.0, 40.0],
+                    egui::TextEdit::singleline(&mut self.task_input).hint_text("Например: подготовить обновление…"),
                 );
-                add_requested = ui.button("Добавить").clicked()
+                let button = egui::Button::new(egui::RichText::new("＋  Добавить").strong().color(Color32::WHITE))
+                    .fill(accent).corner_radius(CornerRadius::same(10));
+                add_requested = ui.add_sized([104.0, 40.0], button).clicked()
                     || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
             });
         });
@@ -3403,33 +3423,46 @@ impl DynamicIslandApp {
         }
 
         ui.add_space(12.0);
-        let completed = self.data.tasks.iter().filter(|task| task.completed).count();
-        ui.label(format!("Выполнено: {completed} из {}", self.data.tasks.len()));
-        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("ТЕКУЩИЙ СПИСОК").size(10.0).strong().color(accent));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(format!("{completed}/{total} завершено")).size(10.0).color(muted));
+            });
+        });
+        ui.add_space(7.0);
+        ui.add(egui::ProgressBar::new(if total == 0 { 0.0 } else { completed as f32 / total as f32 })
+            .desired_height(5.0).fill(accent).text(""));
 
         let mut changed = false;
         let mut remove_index = None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if self.data.tasks.is_empty() {
-                ui.add_space(18.0);
-                ui.label("Пока задач нет. Добавьте первую задачу выше.");
+                glass_panel(ui, accent, 24, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(egui::RichText::new("✦").size(30.0).color(accent));
+                        ui.label(egui::RichText::new("Пока здесь чисто").size(16.0).strong().color(primary));
+                        ui.label(egui::RichText::new("Добавь первую задачу — и начнём наводить порядок.").size(11.0).color(muted));
+                    });
+                });
             }
             for (index, task) in self.data.tasks.iter_mut().enumerate() {
-                glass_panel(ui, accent, 10, |ui| {
+                ui.add_space(7.0);
+                glass_panel(ui, accent, 12, |ui| {
                     ui.horizontal(|ui| {
-                        if ui.checkbox(&mut task.completed, "").changed() {
-                            changed = true;
-                        }
-                        let task_text = egui::RichText::new(&task.title).color(if task.completed {
-                            Color32::from_rgb(126, 145, 171)
-                        } else {
-                            Color32::from_rgb(232, 238, 248)
+                        let checkbox = ui.checkbox(&mut task.completed, "");
+                        if checkbox.changed() { changed = true; }
+                        ui.vertical(|ui| {
+                            let text = if task.completed {
+                                egui::RichText::new(&task.title).size(12.0).strikethrough().color(muted)
+                            } else {
+                                egui::RichText::new(&task.title).size(12.0).strong().color(primary)
+                            };
+                            ui.label(text);
+                            ui.label(egui::RichText::new(if task.completed { "ВЫПОЛНЕНО" } else { "В РАБОТЕ" })
+                                .size(8.0).strong().color(if task.completed { Color32::from_rgb(64, 174, 133) } else { accent }));
                         });
-                        ui.label(task_text);
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Удалить").clicked() {
-                                remove_index = Some(index);
-                            }
+                            if ui.small_button("Удалить").clicked() { remove_index = Some(index); }
                         });
                     });
                 });
@@ -3448,88 +3481,120 @@ impl DynamicIslandApp {
         }
         if !self.data_status.is_empty() {
             ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(&self.data_status)
-                    .size(11.0)
-                    .color(Color32::from_rgb(126, 190, 156)),
-            );
+            ui.label(egui::RichText::new(&self.data_status).size(10.0).color(Color32::from_rgb(64, 174, 133)));
         }
     }
 
     fn show_notes(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ЗАПИСИ", "Заметки", "Блокнот приложения · сохранение выполняется по кнопке", accent);
-        glass_panel(ui, accent, 16, |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut self.data.notes)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(20)
-                    .hint_text("Запишите здесь важную информацию…"),
-            );
-            ui.add_space(10.0);
-            if ui.button("Сохранить заметки").clicked() {
-                self.data_status = match save_app_data(&self.data) {
-                    Ok(()) => "Заметки сохранены".to_owned(),
-                    Err(error) => format!("Не удалось сохранить заметки: {error}"),
-                };
-            }
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        let border = if dark { Color32::from_rgb(57, 53, 78) } else { Color32::from_rgb(227, 223, 236) };
+        let chars = self.data.notes.chars().count();
+        page_header(ui, "ЛИЧНАЯ БИБЛИОТЕКА  /  NOTES", "Заметки", "Пространство для мыслей, идей и важных деталей.", accent);
+
+        ui.horizontal(|ui| {
+            glass_panel(ui, accent, 12, |ui| {
+                ui.set_min_width(130.0);
+                ui.label(egui::RichText::new("СИМВОЛЫ").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(format!("{chars}")).size(23.0).strong().color(primary));
+            });
+            glass_panel(ui, accent, 12, |ui| {
+                ui.set_min_width(130.0);
+                ui.label(egui::RichText::new("СТАТУС").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(if chars == 0 { "Пусто" } else { "Черновик" }).size(16.0).strong().color(accent));
+            });
+        });
+        ui.add_space(12.0);
+
+        glass_panel(ui, accent, 0, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                ui.label(egui::RichText::new("НОВАЯ СТРАНИЦА  /  ЛИЧНЫЕ ЗАПИСИ").size(9.0).strong().color(accent));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new("LOCAL STORAGE").size(8.0).strong().color(muted));
+                    ui.add_space(16.0);
+                });
+            });
+            ui.add_space(8.0);
+            egui::Frame::default().fill(if dark { Color32::from_rgb(26, 24, 39) } else { Color32::from_rgb(250, 248, 253) })
+                .stroke(Stroke::new(1.0, border)).corner_radius(CornerRadius::same(12))
+                .inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("✎").size(18.0).color(accent));
+                        ui.label(egui::RichText::new("Мои заметки").size(16.0).strong().color(primary));
+                    });
+                    ui.add_space(8.0);
+                    ui.add(egui::TextEdit::multiline(&mut self.data.notes)
+                        .desired_width(f32::INFINITY).desired_rows(18)
+                        .hint_text("Начни записывать идею…"));
+                });
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.add_space(14.0);
+                ui.label(egui::RichText::new("Изменения хранятся локально на этом компьютере.").size(9.0).color(muted));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_sized([150.0, 36.0], egui::Button::new(egui::RichText::new("Сохранить заметки").strong().color(Color32::WHITE))
+                        .fill(accent).corner_radius(CornerRadius::same(10))).clicked() {
+                        self.data_status = match save_app_data(&self.data) {
+                            Ok(()) => "Заметки сохранены".to_owned(),
+                            Err(error) => format!("Не удалось сохранить заметки: {error}"),
+                        };
+                    }
+                    ui.add_space(14.0);
+                });
+            });
+            ui.add_space(12.0);
         });
         if !self.data_status.is_empty() {
             ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(&self.data_status)
-                    .size(11.0)
-                    .color(Color32::from_rgb(126, 190, 156)),
-            );
+            ui.label(egui::RichText::new(&self.data_status).size(10.0).color(Color32::from_rgb(64, 174, 133)));
         }
     }
 
     fn show_focus(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "КОНЦЕНТРАЦИЯ", "Фокус", "Таймер продолжает отсчёт независимо от открытого раздела", accent);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        let remaining = self.focus_remaining_secs.ceil().max(0.0) as u64;
+        let progress = if self.focus_total_secs > 0.0 {
+            (1.0 - self.focus_remaining_secs / self.focus_total_secs).clamp(0.0, 1.0) as f32
+        } else { 0.0 };
+        page_header(ui, "DEEP WORK  /  CONCENTRATION", "Режим фокуса", "Выдели время на главное. Таймер работает во всех разделах.", accent);
 
-        glass_panel(ui, accent, 18, |ui| {
-            ui.set_min_width(480.0);
+        ui.add_space(4.0);
+        glass_panel(ui, accent, 22, |ui| {
             ui.vertical_centered(|ui| {
-                ui.add_space(12.0);
-                ui.label(
-                    egui::RichText::new(format_duration(self.focus_remaining_secs.ceil() as u64))
-                        .size(64.0)
-                        .strong()
-                        .color(if self.focus_remaining_secs <= 0.0 {
-                            Color32::from_rgb(126, 190, 156)
+                egui::Frame::default()
+                    .fill(if dark { Color32::from_rgb(27, 24, 42) } else { Color32::from_rgb(243, 238, 251) })
+                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90)))
+                    .corner_radius(CornerRadius::same(22))
+                    .inner_margin(egui::Margin::symmetric(34, 24))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(if self.focus_running { "SESSION IN PROGRESS" } else { "FOCUS SESSION" })
+                            .size(9.0).strong().color(accent));
+                        ui.add_space(5.0);
+                        ui.label(egui::RichText::new(format_duration(remaining)).size(62.0).strong().color(primary));
+                        ui.add_space(4.0);
+                        ui.add(egui::ProgressBar::new(progress).desired_width(360.0).desired_height(7.0).fill(accent).text(""));
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(if self.focus_running {
+                            "Сосредоточься на текущей задаче"
+                        } else if remaining == 0 {
+                            "Время сессии истекло"
+                        } else if self.focus_remaining_secs < self.focus_total_secs {
+                            "Сессия приостановлена"
                         } else {
-                            Color32::WHITE
-                        }),
-                );
-                let progress = if self.focus_total_secs > 0.0 {
-                    (1.0 - self.focus_remaining_secs / self.focus_total_secs).clamp(0.0, 1.0) as f32
-                } else {
-                    0.0
-                };
-                ui.add(
-                    egui::ProgressBar::new(progress)
-                        .desired_width(420.0)
-                        .show_percentage()
-                        .text("Прогресс сессии"),
-                );
-                ui.add_space(10.0);
-                ui.label(
-                    egui::RichText::new(if self.focus_running {
-                        "Сессия выполняется"
-                    } else if self.focus_remaining_secs <= 0.0 {
-                        "Время сессии истекло"
-                    } else if self.focus_remaining_secs < self.focus_total_secs {
-                        "Сессия приостановлена"
-                    } else {
-                        "Готов к началу"
-                    })
-                    .color(Color32::from_rgb(145, 162, 186)),
-                );
-                ui.add_space(10.0);
+                            "Готов к началу"
+                        }).size(11.0).color(muted));
+                    });
+                ui.add_space(16.0);
                 ui.add_enabled_ui(!self.focus_running, |ui| {
                     let mut minutes = (self.focus_total_secs / 60.0).round() as u32;
-                    if ui.add(egui::Slider::new(&mut minutes, 1..=180).suffix(" мин").text("Длительность")).changed() {
+                    if ui.add(egui::Slider::new(&mut minutes, 1..=180).suffix(" мин").text("Длительность"))
+                        .changed() {
                         self.focus_total_secs = minutes as f64 * 60.0;
                         self.focus_remaining_secs = self.focus_total_secs;
                         self.data.focus_duration_minutes = minutes;
@@ -3542,44 +3607,45 @@ impl DynamicIslandApp {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if self.focus_running {
-                        if ui.button("Пауза").clicked() {
+                        if ui.add_sized([120.0, 40.0], egui::Button::new("Ⅱ  Пауза").corner_radius(CornerRadius::same(11))).clicked() {
                             self.focus_running = false;
                             self.focus_status = "Сессия приостановлена".to_owned();
                         }
                     } else {
                         let label = if self.focus_remaining_secs < self.focus_total_secs && self.focus_remaining_secs > 0.0 {
-                            "Продолжить"
-                        } else {
-                            "Начать фокус"
-                        };
-                        if ui.button(label).clicked() {
-                            if self.focus_remaining_secs <= 0.0 {
-                                self.focus_remaining_secs = self.focus_total_secs;
-                            }
+                            "▶  Продолжить"
+                        } else { "▶  Начать фокус" };
+                        if ui.add_sized([150.0, 40.0], egui::Button::new(egui::RichText::new(label).strong().color(Color32::WHITE))
+                            .fill(accent).corner_radius(CornerRadius::same(11))).clicked() {
+                            if self.focus_remaining_secs <= 0.0 { self.focus_remaining_secs = self.focus_total_secs; }
                             self.focus_running = true;
                             self.focus_last_tick = Instant::now();
                             self.focus_status = "Сосредоточьтесь на текущей задаче".to_owned();
                         }
                     }
-                    if ui.button("Сбросить").clicked() {
+                    if ui.add_sized([112.0, 40.0], egui::Button::new("↺  Сбросить").corner_radius(CornerRadius::same(11))).clicked() {
                         self.focus_running = false;
                         self.focus_remaining_secs = self.focus_total_secs;
                         self.focus_last_tick = Instant::now();
                         self.focus_status = "Таймер сброшен".to_owned();
                     }
                 });
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(&self.focus_status)
-                        .size(11.0)
-                        .color(Color32::from_rgb(126, 190, 156)),
-                );
-                ui.add_space(12.0);
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new(&self.focus_status).size(10.0).color(muted));
             });
         });
-
-        ui.add_space(14.0);
-        ui.label("Подсказка: таймер продолжает отсчёт при переходе в другие разделы. При закрытии приложения текущая сессия завершается.");
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            glass_panel(ui, accent, 12, |ui| {
+                ui.label(egui::RichText::new("ДЛИТЕЛЬНОСТЬ").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(format!("{} минут", (self.focus_total_secs / 60.0).round() as u32))
+                    .size(15.0).strong().color(primary));
+            });
+            glass_panel(ui, accent, 12, |ui| {
+                ui.label(egui::RichText::new("СОСТОЯНИЕ").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(if self.focus_running { "Активна" } else { "На паузе" }).size(15.0).strong().color(accent));
+            });
+        });
     }
 
     fn sync_media_artwork(&mut self, ctx: &egui::Context) {
