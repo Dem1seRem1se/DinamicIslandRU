@@ -2501,9 +2501,11 @@ impl DynamicIslandApp {
                     if ui.button("Подготовить отправку").clicked() {
                         match report.save_local(&app_data_dir().join("reports")) {
                             Ok(path) => {
-                                self.diagnostic_issue_url = Some(diagnostics::github_issue_draft_url(report));
+                                let issue_url = diagnostics::github_issue_draft_url(report);
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(issue_url.clone()));
+                                self.diagnostic_issue_url = Some(issue_url);
                                 self.diagnostic_report_path = Some(path.clone());
-                                self.diagnostic_status = format!("JSON сохранён: {}. Откройте форму GitHub и прикрепите этот файл.", path.display());
+                                self.diagnostic_status = format!("JSON сохранён: {}. Открываю GitHub — прикрепите этот файл к обращению.", path.display());
                             }
                             Err(error) => {
                                 self.diagnostic_issue_url = None;
