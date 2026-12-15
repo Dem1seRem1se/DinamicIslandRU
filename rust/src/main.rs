@@ -4344,14 +4344,18 @@ impl DynamicIslandApp {
             let visible = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
                 &self.design.full_hidden_island_widgets);
             let preview_width = ui.available_width().min(720.0);
-            // A lighter backdrop behind the mock-up makes the opacity setting visible.
+            let preview_backdrop = if dark { Color32::from_rgb(55, 51, 78) } else { Color32::from_rgb(226, 221, 239) };
+            let preview_surface = if dark { Color32::from_rgb(13, 18, 28) } else { Color32::from_rgb(250, 248, 253) };
+            let preview_text = if dark { Color32::WHITE } else { Color32::from_rgb(39, 34, 52) };
+            let preview_muted = if dark { Color32::from_white_alpha(150) } else { muted };
+            // The preview follows the active app theme while keeping enough contrast to judge opacity.
             egui::Frame::default()
-                .fill(Color32::from_rgb(86, 110, 152))
+                .fill(preview_backdrop)
                 .corner_radius(CornerRadius::same(22))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
             egui::Frame::default()
-                .fill(Color32::from_rgba_unmultiplied(13, 18, 28, (self.design.opacity.clamp(0.0, 1.0) * 255.0) as u8))
+                .fill(Color32::from_rgba_unmultiplied(preview_surface.r(), preview_surface.g(), preview_surface.b(), (self.design.opacity.clamp(0.0, 1.0) * 255.0) as u8))
                 .stroke(Stroke::new(1.0 + self.design.border_strength.clamp(0.0, 1.0) * 1.5,
                     Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 80 + (self.design.border_strength * 120.0) as u8)))
                 .corner_radius(CornerRadius::same((self.design.radius.clamp(0.12, 0.36) * 100.0) as u8))
@@ -4359,16 +4363,16 @@ impl DynamicIslandApp {
                 .show(ui, |ui| {
                     ui.set_min_width((preview_width - 32.0).max(280.0));
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(russian_short_date()).size(10.0).color(Color32::from_white_alpha(150)));
+                        ui.label(egui::RichText::new(russian_short_date()).size(10.0).color(preview_muted));
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(egui::RichText::new(Local::now().format("%H:%M").to_string())
-                                .size(15.0).strong().monospace().color(Color32::WHITE));
+                                .size(15.0).strong().monospace().color(preview_text));
                         });
                     });
                     ui.add_space(10.0);
                     if visible.is_empty() {
                         ui.label(egui::RichText::new("Все карточки скрыты — добавьте виджет ниже")
-                            .size(12.0).color(Color32::from_white_alpha(170)));
+                            .size(12.0).color(preview_muted));
                     } else {
                         egui::ScrollArea::horizontal()
                             .id_salt("island-builder-full-preview-cards")
@@ -4384,9 +4388,9 @@ impl DynamicIslandApp {
                                         let color = definition.map(|item| Color32::from_rgb(item.accent[0], item.accent[1], item.accent[2])).unwrap_or(accent);
                                         let subtitle = definition.map(|item| item.preview_value).unwrap_or("Встроенный виджет");
                                         glass_card(ui, color, 18, 10, width, 76.0, self.design.opacity, |ui| {
-                                            glass_text(ui, widgets::widget_definition(name).map(|item| item.title.to_uppercase()).unwrap_or_else(|| "ВИДЖЕТ".to_owned()), 9.0, Color32::from_white_alpha(155), true);
+                                            glass_text(ui, widgets::widget_definition(name).map(|item| item.title.to_uppercase()).unwrap_or_else(|| "ВИДЖЕТ".to_owned()), 9.0, preview_muted, true);
                                             ui.add_space(5.0);
-                                            glass_text(ui, subtitle, 12.0, Color32::WHITE, true);
+                                            glass_text(ui, subtitle, 12.0, preview_text, true);
                                         });
                                     }
                                 });
@@ -4394,7 +4398,7 @@ impl DynamicIslandApp {
                     }
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new("Заметки  ·  События  ·  Быстрые вкладки")
-                        .size(10.0).color(Color32::from_white_alpha(130)));
+                        .size(10.0).color(preview_muted));
                 });
                 });
         });
