@@ -1,0 +1,29 @@
+OVERLORD — FIGMA IMPORT GUIDE
+
+Existing Figma file:
+https://www.figma.com/design/DDeUmOTiYOXDvOVDKsfIOa
+
+Existing pages:
+- 01 — Dashboard & Visual System (page 0:1)
+- 02 — Core Application Screens (page 4:2)
+- 03 — Components (page 6:194)
+
+Import workflow:
+1. Open the existing Figma file in the browser or desktop app.
+2. Select the destination page.
+3. Drag the required SVG from Windows Explorer directly onto the canvas.
+4. Keep each SVG as a grouped reference sheet; do not ungroup unless individual vector editing is needed.
+5. Rename the imported layer to match its source filename.
+6. Arrange dark/light variants side by side and keep the original filenames.
+7. Do not use "Open with Figma" on an SVG; that may start a separate import/new-file flow.
+
+Suggested placement:
+- Page 01: 01_Главный_экран_концепт.svg, 19_App_Shell_Dark.svg, 20_App_Shell_Light.svg, 25/26 Responsive.
+- Page 02: screens 02–16, 23/24 Focus & Media, plus 13/14 Productivity Kit sheets from 03_Иконки_и_графика.
+- Page 03: component libraries, interaction states, icon sheets, Dynamic Island states, motion spec, notification states, media controls, widgets and design foundations.
+
+Important:
+- Import only active design references from folders 01–03.
+- Folder 05_Архив_версий contains historical snapshots; do not import the entire archive as current design.
+- SVGs are visual references. Final application UI must be implemented in Rust/wgpu.
+- If Figma MCP editing is unavailable, manual drag-and-drop remains the supported workflow.

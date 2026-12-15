@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11121A"/><stop offset="1" stop-color="#191827"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#7C3AED"/></linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#242335"/><stop offset="1" stop-color="#1D1C2B"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+  <rect width="1440" height="960" fill="#0B0B12"/>
+  <rect x="28" y="28" width="1384" height="904" rx="28" fill="url(#bg)" stroke="#343146" stroke-width="1.5"/>
+  <rect x="48" y="48" width="1344" height="864" rx="20" fill="#11111B"/>
+  <!-- sidebar -->
+  <rect x="48" y="48" width="248" height="864" rx="20" fill="#151522"/>
+  <path d="M296 48V912" stroke="#302D42"/>
+  <rect x="72" y="72" width="42" height="42" rx="13" fill="url(#accent)"/>
+  <path d="M84 94h18M93 85v18" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="128" y="91" fill="#F5F3FF" font-family="Inter,Segoe UI,Arial" font-size="17" font-weight="700">DYNAMIC ISLAND</text>
+  <text x="128" y="108" fill="#9A96AE" font-family="Inter,Segoe UI,Arial" font-size="10" letter-spacing="2">RU · OVERLORD</text>
+  <text x="76" y="160" fill="#77738D" font-family="Inter,Segoe UI,Arial" font-size="10" font-weight="700" letter-spacing="1.8">WORKSPACE</text>
+  <rect x="64" y="177" width="216" height="46" rx="12" fill="#30264B" stroke="#6D4BB3"/>
+  <rect x="64" y="177" width="3" height="46" rx="1.5" fill="#A78BFA"/>
+  <text x="96" y="205" fill="#F5F0FF" font-family="Segoe UI,Arial" font-size="14" font-weight="600">◈  Главная</text>
+  <g fill="#AAA6BC" font-family="Segoe UI,Arial" font-size="14">
+    <text x="96" y="258">▤  Задачи</text><text x="96" y="304">▧  Заметки</text><text x="96" y="350">◷  Фокус</text>
+    <text x="96" y="396">♫  Музыка</text><text x="96" y="442">▦  Календарь</text><text x="96" y="488">⌁  Система</text>
+  </g>
+  <text x="76" y="550" fill="#77738D" font-family="Inter,Segoe UI,Arial" font-size="10" font-weight="700" letter-spacing="1.8">CONTROL</text>
+  <g fill="#AAA6BC" font-family="Segoe UI,Arial" font-size="14">
+    <text x="96" y="590">⌘  Автоматизация</text><text x="96" y="636">✉  Обратная связь</text><text x="96" y="682">⚙  Настройки</text>
+  </g>
+  <rect x="68" y="832" width="208" height="56" rx="13" fill="#201F30" stroke="#353149"/>
+  <circle cx="91" cy="860" r="13" fill="#3C315B"/><text x="86" y="865" fill="#D9CCFF" font-family="Segoe UI,Arial" font-size="12">D</text>
+  <text x="113" y="856" fill="#EDEAF7" font-family="Segoe UI,Arial" font-size="12" font-weight="600">OVERLORD</text>
+  <text x="113" y="873" fill="#8F8AA4" font-family="Segoe UI,Arial" font-size="10">v0.8.1 · Design Preview</text>
+  <!-- topbar -->
+  <text x="332" y="94" fill="#F5F3FF" font-family="Inter,Segoe UI,Arial" font-size="25" font-weight="700">Панель управления</text>
+  <text x="332" y="121" fill="#918DA5" font-family="Inter,Segoe UI,Arial" font-size="13">Добро пожаловать. Всё под контролем.</text>
+  <rect x="1192" y="72" width="170" height="40" rx="12" fill="#211F30" stroke="#39354E"/>
+  <circle cx="1213" cy="92" r="5" fill="#55D6A4"/>
+  <text x="1227" y="97" fill="#C9C5D8" font-family="Segoe UI,Arial" font-size="12">Система активна</text>
+  <!-- hero -->
+  <rect x="332" y="154" width="1030" height="214" rx="20" fill="url(#card)" stroke="#39354E"/>
+  <circle cx="1195" cy="244" r="100" fill="#7845D6" opacity=".16" filter="url(#glow)"/>
+  <rect x="360" y="180" width="118" height="25" rx="8" fill="#382A55"/>
+  <text x="374" y="197" fill="#CBB8FF" font-family="Segoe UI,Arial" font-size="10" font-weight="700" letter-spacing="1.2">SYSTEM OVERVIEW</text>
+  <text x="360" y="245" fill="#F6F3FF" font-family="Inter,Segoe UI,Arial" font-size="30" font-weight="700">Твой центр управления</text>
+  <text x="360" y="274" fill="#A6A1B8" font-family="Segoe UI,Arial" font-size="14">Быстрый доступ к задачам, медиа и состоянию системы.</text>
+  <rect x="360" y="302" width="142" height="42" rx="11" fill="url(#accent)"/>
+  <text x="383" y="328" fill="#FFFFFF" font-family="Segoe UI,Arial" font-size="13" font-weight="700">Открыть остров  ↗</text>
+  <rect x="1190" y="202" width="112" height="62" rx="16" fill="#171624" stroke="#4A3C68"/>
+  <text x="1210" y="229" fill="#BDA8F6" font-family="Segoe UI,Arial" font-size="22" font-weight="700">14:32</text>
+  <text x="1210" y="247" fill="#88839D" font-family="Segoe UI,Arial" font-size="10">СРЕДА · 15 ДЕК</text>
+  <!-- stats -->
+  <g>
+    <rect x="332" y="390" width="246" height="132" rx="17" fill="#201F30" stroke="#39354E"/>
+    <rect x="596" y="390" width="246" height="132" rx="17" fill="#201F30" stroke="#39354E"/>
+    <rect x="860" y="390" width="246" height="132" rx="17" fill="#201F30" stroke="#39354E"/>
+    <rect x="1124" y="390" width="238" height="132" rx="17" fill="#201F30" stroke="#39354E"/>
+    <g fill="#9691A9" font-family="Segoe UI,Arial" font-size="12"><text x="354" y="420">АКТИВНЫЕ ЗАДАЧИ</text><text x="618" y="420">ЗАМЕТКИ</text><text x="882" y="420">ФОКУС-СЕССИЯ</text><text x="1146" y="420">МЕДИА</text></g>
+    <g fill="#F5F2FF" font-family="Inter,Segoe UI,Arial" font-size="30" font-weight="700"><text x="354" y="466">08</text><text x="618" y="466">12</text><text x="882" y="466">25:00</text><text x="1146" y="466">Пауза</text></g>
+    <g fill="#8E89A2" font-family="Segoe UI,Arial" font-size="11"><text x="354" y="493">3 на сегодня</text><text x="618" y="493">Личная библиотека</text><text x="882" y="493">Готов к запуску</text><text x="1146" y="493">Нет активного трека</text></g>
+  </g>
+  <!-- lower panels -->
+  <rect x="332" y="544" width="620" height="330" rx="18" fill="#1B1A29" stroke="#39354E"/>
+  <text x="358" y="582" fill="#F3F0FC" font-family="Inter,Segoe UI,Arial" font-size="17" font-weight="700">Ближайшие задачи</text>
+  <text x="358" y="604" fill="#8E89A2" font-family="Segoe UI,Arial" font-size="11">Твой текущий список дел</text>
+  <g font-family="Segoe UI,Arial">
+    <circle cx="372" cy="651" r="8" fill="none" stroke="#8F72D7" stroke-width="1.5"/><text x="394" y="655" fill="#E9E5F4" font-size="13">Проверить обновления приложения</text><text x="880" y="655" fill="#A78BFA" font-size="11" text-anchor="end">СЕГОДНЯ</text>
+    <path d="M358 674H926" stroke="#302D40"/>
+    <circle cx="372" cy="704" r="8" fill="none" stroke="#8F72D7" stroke-width="1.5"/><text x="394" y="708" fill="#E9E5F4" font-size="13">Настроить внешний вид острова</text><text x="880" y="708" fill="#9B96AA" font-size="11" text-anchor="end">ЗАВТРА</text>
+    <path d="M358 727H926" stroke="#302D40"/>
+    <circle cx="372" cy="757" r="8" fill="none" stroke="#8F72D7" stroke-width="1.5"/><text x="394" y="761" fill="#E9E5F4" font-size="13">Подготовить резервную копию</text><text x="880" y="761" fill="#9B96AA" font-size="11" text-anchor="end">20 ДЕК</text>
+  </g>
+  <rect x="978" y="544" width="384" height="330" rx="18" fill="#1B1A29" stroke="#39354E"/>
+  <text x="1004" y="582" fill="#F3F0FC" font-family="Inter,Segoe UI,Arial" font-size="17" font-weight="700">Состояние системы</text>
+  <text x="1004" y="604" fill="#8E89A2" font-family="Segoe UI,Arial" font-size="11">Мониторинг ресурсов</text>
+  <g font-family="Segoe UI,Arial" font-size="12">
+    <text x="1004" y="650" fill="#B7B2C7">Процессор</text><text x="1334" y="650" fill="#F1EDFA" text-anchor="end">24%</text>
+    <rect x="1004" y="662" width="330" height="7" rx="3.5" fill="#343145"/><rect x="1004" y="662" width="79" height="7" rx="3.5" fill="#9A78EB"/>
+    <text x="1004" y="710" fill="#B7B2C7">Память</text><text x="1334" y="710" fill="#F1EDFA" text-anchor="end">62%</text>
+    <rect x="1004" y="722" width="330" height="7" rx="3.5" fill="#343145"/><rect x="1004" y="722" width="205" height="7" rx="3.5" fill="#9A78EB"/>
+    <text x="1004" y="770" fill="#B7B2C7">Графика</text><text x="1334" y="770" fill="#F1EDFA" text-anchor="end">18%</text>
+    <rect x="1004" y="782" width="330" height="7" rx="3.5" fill="#343145"/><rect x="1004" y="782" width="59" height="7" rx="3.5" fill="#9A78EB"/>
+  </g>
+  <text x="332" y="897" fill="#656176" font-family="Segoe UI,Arial" font-size="10">TAKE CONTROL.  ·  DYNAMIC ISLAND RU 0.8.1 CONCEPT</text>
+</svg>

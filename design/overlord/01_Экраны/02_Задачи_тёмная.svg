@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#11121A"/><stop offset="1" stop-color="#191827"/></linearGradient>
+ <linearGradient id="purple" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A78BFA"/><stop offset="1" stop-color="#7048E8"/></linearGradient>
+ <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#A78BFA" stop-opacity=".2"/><stop offset="1" stop-color="#7048E8" stop-opacity="0"/></linearGradient>
+ <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="18"/></filter>
+</defs>
+<rect width="1440" height="1000" fill="url(#bg)"/>
+<circle cx="1120" cy="80" r="220" fill="#7955E8" opacity=".09" filter="url(#shadow)"/>
+<!-- sidebar -->
+<rect x="0" y="0" width="250" height="1000" fill="#11121A" stroke="#29283A"/>
+<rect x="24" y="25" width="42" height="42" rx="13" fill="url(#purple)"/>
+<path d="M35 46h20M45 36v20" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+<text x="78" y="43" fill="#F5F3FF" font-family="Inter,Arial" font-size="17" font-weight="700">DYNAMIC ISLAND</text>
+<text x="78" y="61" fill="#8E8AA3" font-family="Inter,Arial" font-size="9" letter-spacing="2">PROJECT OVERLORD</text>
+<text x="26" y="117" fill="#68657A" font-family="Inter,Arial" font-size="10" font-weight="700" letter-spacing="1.8">WORKSPACE</text>
+<!-- nav -->
+<g font-family="Inter,Arial" font-size="14" fill="#A5A1B5">
+ <rect x="14" y="136" width="222" height="44" rx="11" fill="#242136"/>
+ <rect x="14" y="136" width="3" height="44" rx="2" fill="#A78BFA"/>
+ <rect x="30" y="150" width="15" height="15" rx="4" fill="none" stroke="#C4B5FD" stroke-width="1.6"/>
+ <path d="M33 154h9M33 158h6" stroke="#C4B5FD" stroke-width="1.3"/>
+ <text x="57" y="163" fill="#E9E3FF" font-weight="600">Задачи</text>
+ <g transform="translate(30 205)" stroke="#858198" fill="none" stroke-width="1.5"><rect width="15" height="15" rx="4"/><path d="M4 5h7M4 9h7"/></g><text x="57" y="218">Главная</text>
+ <g transform="translate(30 260)" stroke="#858198" fill="none" stroke-width="1.5"><path d="M2 2h12v14H2zM5 0v4M11 0v4M2 7h12"/></g><text x="57" y="273">Заметки</text>
+ <g transform="translate(30 315)" stroke="#858198" fill="none" stroke-width="1.5"><circle cx="8" cy="8" r="7"/><path d="M8 4v5l3 2"/></g><text x="57" y="328">Фокус</text>
+ <g transform="translate(30 370)" stroke="#858198" fill="none" stroke-width="1.5"><path d="M2 5h12v9H2zM5 2h6v3"/></g><text x="57" y="383">Музыка</text>
+ <g transform="translate(30 425)" stroke="#858198" fill="none" stroke-width="1.5"><rect width="15" height="15" rx="3"/><path d="M0 5h15M5 0v15"/></g><text x="57" y="438">Календарь</text>
+ <g transform="translate(30 480)" stroke="#858198" fill="none" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 1v7l4 2"/></g><text x="57" y="493">Система</text>
+</g>
+<line x1="24" y1="548" x2="226" y2="548" stroke="#2B293B"/>
+<text x="26" y="579" fill="#68657A" font-family="Inter,Arial" font-size="10" font-weight="700" letter-spacing="1.8">TOOLS</text>
+<g font-family="Inter,Arial" font-size="14" fill="#A5A1B5">
+ <circle cx="38" cy="613" r="7" stroke="#858198" fill="none"/><path d="M38 609v8M34 613h8" stroke="#858198"/><text x="57" y="618">Автоматизация</text>
+ <path d="M31 660h14v11H31zM34 656h8" stroke="#858198" fill="none"/><text x="57" y="670">Обратная связь</text>
+ <path d="M31 710h14M33 705h10v13H33z" stroke="#858198" fill="none"/><text x="57" y="723">Настройки</text>
+</g>
+<rect x="18" y="902" width="214" height="72" rx="14" fill="#1B1A28" stroke="#302D43"/>
+<circle cx="42" cy="927" r="12" fill="#31264E"/><path d="M37 927h10M42 922v10" stroke="#C4B5FD" stroke-width="1.5"/>
+<text x="63" y="925" fill="#E9E3FF" font-family="Inter,Arial" font-size="12" font-weight="600">OVERLORD 0.8.1</text>
+<text x="63" y="944" fill="#77738B" font-family="Inter,Arial" font-size="10">TAKE CONTROL.</text>
+<circle cx="209" cy="928" r="4" fill="#54D6A0"/>
+<!-- header -->
+<text x="292" y="55" fill="#77738B" font-family="Inter,Arial" font-size="11" letter-spacing="1.8">WORKSPACE / TASKS</text>
+<text x="292" y="100" fill="#F5F3FF" font-family="Inter,Arial" font-size="30" font-weight="700">Задачи</text>
+<text x="292" y="127" fill="#9692A8" font-family="Inter,Arial" font-size="13">Планируй дела, отслеживай прогресс и держи фокус на главном.</text>
+<rect x="1172" y="43" width="222" height="42" rx="12" fill="#211F30" stroke="#353147"/>
+<circle cx="1195" cy="64" r="7" stroke="#9692A8" fill="none" stroke-width="1.5"/><path d="M1200 69l5 5" stroke="#9692A8" stroke-width="1.5"/>
+<text x="1212" y="69" fill="#8F8BA1" font-family="Inter,Arial" font-size="12">Поиск задач...</text>
+<circle cx="1361" cy="64" r="19" fill="#29253B" stroke="#413A59"/><text x="1361" y="69" text-anchor="middle" fill="#D9D0FF" font-family="Inter,Arial" font-size="13" font-weight="700">D</text>
+<!-- summary cards -->
+<g>
+ <rect x="292" y="160" width="250" height="126" rx="16" fill="#1C1B29" stroke="#302E40"/>
+ <text x="314" y="190" fill="#9692A8" font-family="Inter,Arial" font-size="12">Всего задач</text><text x="314" y="239" fill="#F5F3FF" font-family="Inter,Arial" font-size="34" font-weight="700">24</text><text x="370" y="238" fill="#77738B" font-family="Inter,Arial" font-size="12">за эту неделю</text>
+ <rect x="512" y="202" width="1" height="54" fill="#383448"/>
+ <rect x="560" y="160" width="250" height="126" rx="16" fill="#1C1B29" stroke="#302E40"/>
+ <text x="582" y="190" fill="#9692A8" font-family="Inter,Arial" font-size="12">Выполнено</text><text x="582" y="239" fill="#67D9A5" font-family="Inter,Arial" font-size="34" font-weight="700">16</text><text x="637" y="238" fill="#77738B" font-family="Inter,Arial" font-size="12">из 24 задач</text>
+ <rect x="828" y="160" width="250" height="126" rx="16" fill="#1C1B29" stroke="#302E40"/>
+ <text x="850" y="190" fill="#9692A8" font-family="Inter,Arial" font-size="12">В процессе</text><text x="850" y="239" fill="#B69CFF" font-family="Inter,Arial" font-size="34" font-weight="700">05</text><text x="906" y="238" fill="#77738B" font-family="Inter,Arial" font-size="12">активных задач</text>
+ <rect x="1096" y="160" width="298" height="126" rx="16" fill="#211D32" stroke="#554477"/>
+ <text x="1118" y="190" fill="#B7A7E9" font-family="Inter,Arial" font-size="12">Недельный прогресс</text><text x="1118" y="239" fill="#F5F3FF" font-family="Inter,Arial" font-size="30" font-weight="700">67%</text>
+ <rect x="1210" y="220" width="158" height="7" rx="4" fill="#39334D"/><rect x="1210" y="220" width="106" height="7" rx="4" fill="url(#purple)"/>
+ <text x="1210" y="246" fill="#89849D" font-family="Inter,Arial" font-size="10">+12% к прошлой неделе</text>
+</g>
+<!-- toolbar -->
+<text x="292" y="340" fill="#F5F3FF" font-family="Inter,Arial" font-size="18" font-weight="700">Мои задачи</text>
+<rect x="1136" y="312" width="258" height="42" rx="11" fill="url(#purple)"/>
+<text x="1160" y="338" fill="#fff" font-family="Inter,Arial" font-size="13" font-weight="700">＋  Новая задача</text>
+<rect x="292" y="367" width="1102" height="1" fill="#302E40"/>
+<rect x="292" y="386" width="108" height="34" rx="9" fill="#302747" stroke="#59477F"/><text x="346" y="408" fill="#DCD2FF" text-anchor="middle" font-family="Inter,Arial" font-size="12" font-weight="600">Все задачи 24</text>
+<text x="433" y="408" fill="#89859A" font-family="Inter,Arial" font-size="12">Сегодня 4</text><text x="524" y="408" fill="#89859A" font-family="Inter,Arial" font-size="12">Предстоящие 8</text><text x="648" y="408" fill="#89859A" font-family="Inter,Arial" font-size="12">Завершённые 12</text>
+<rect x="1220" y="386" width="174" height="34" rx="9" fill="#1D1C2A" stroke="#363346"/><text x="1237" y="408" fill="#AAA6B8" font-family="Inter,Arial" font-size="11">Сортировка: дата</text><path d="M1376 400l5 5 5-5" fill="none" stroke="#AAA6B8"/>
+<!-- task list -->
+<rect x="292" y="440" width="720" height="490" rx="16" fill="#1B1A28" stroke="#302E40"/>
+<text x="316" y="474" fill="#A8A3B8" font-family="Inter,Arial" font-size="11" font-weight="700" letter-spacing="1.2">СЕГОДНЯ · 15 ДЕКАБРЯ</text>
+<g font-family="Inter,Arial">
+ <rect x="316" y="496" width="672" height="1" fill="#302E40"/>
+ <circle cx="333" cy="528" r="9" stroke="#A78BFA" stroke-width="1.5" fill="none"/><text x="356" y="525" fill="#F0EDFA" font-size="14" font-weight="600">Проверить сборку приложения</text><text x="356" y="546" fill="#77738B" font-size="11">PROJECT OVERLORD · Релиз 0.8.1</text><rect x="834" y="514" width="83" height="24" rx="7" fill="#332A4A"/><text x="875" y="530" text-anchor="middle" fill="#C5B3FF" font-size="10">В работе</text><text x="956" y="530" text-anchor="end" fill="#9A95AA" font-size="11">12:30</text>
+ <line x1="316" y1="565" x2="988" y2="565" stroke="#2B293A"/>
+ <circle cx="333" cy="597" r="9" stroke="#A78BFA" stroke-width="1.5" fill="none"/><text x="356" y="594" fill="#F0EDFA" font-size="14" font-weight="600">Собрать экран задач в Figma</text><text x="356" y="615" fill="#77738B" font-size="11">ДИЗАЙН · Основные экраны</text><rect x="834" y="583" width="83" height="24" rx="7" fill="#332A4A"/><text x="875" y="599" text-anchor="middle" fill="#C5B3FF" font-size="10">В работе</text><text x="956" y="599" text-anchor="end" fill="#9A95AA" font-size="11">15:00</text>
+ <line x1="316" y1="634" x2="988" y2="634" stroke="#2B293A"/>
+ <circle cx="333" cy="666" r="9" stroke="#67D9A5" stroke-width="1.5" fill="none"/><path d="M328 666l3 3 6-7" fill="none" stroke="#67D9A5" stroke-width="1.5"/><text x="356" y="663" fill="#858195" font-size="14" text-decoration="line-through">Утвердить визуальное направление</text><text x="356" y="684" fill="#68657A" font-size="11">ДИЗАЙН · Концепция</text><rect x="834" y="652" width="83" height="24" rx="7" fill="#203B35"/><text x="875" y="668" text-anchor="middle" fill="#67D9A5" font-size="10">Готово</text><text x="956" y="668" text-anchor="end" fill="#77738B" font-size="11">10:15</text>
+ <line x1="316" y1="703" x2="988" y2="703" stroke="#2B293A"/>
+ <circle cx="333" cy="735" r="9" stroke="#A78BFA" stroke-width="1.5" fill="none"/><text x="356" y="732" fill="#F0EDFA" font-size="14" font-weight="600">Проверить адаптацию интерфейса</text><text x="356" y="753" fill="#77738B" font-size="11">UI · Разные размеры окна</text><rect x="834" y="721" width="83" height="24" rx="7" fill="#292838"/><text x="875" y="737" text-anchor="middle" fill="#AAA6B8" font-size="10">Ожидает</text><text x="956" y="737" text-anchor="end" fill="#9A95AA" font-size="11">17:00</text>
+ <line x1="316" y1="772" x2="988" y2="772" stroke="#2B293A"/>
+ <circle cx="333" cy="804" r="9" stroke="#A78BFA" stroke-width="1.5" fill="none"/><text x="356" y="801" fill="#F0EDFA" font-size="14" font-weight="600">Подготовить список замечаний</text><text x="356" y="822" fill="#77738B" font-size="11">ТЕСТИРОВАНИЕ · Контроль качества</text><rect x="834" y="790" width="83" height="24" rx="7" fill="#292838"/><text x="875" y="806" text-anchor="middle" fill="#AAA6B8" font-size="10">Ожидает</text><text x="956" y="806" text-anchor="end" fill="#9A95AA" font-size="11">18:30</text>
+</g>
+<text x="316" y="887" fill="#77738B" font-family="Inter,Arial" font-size="11">Показано 5 из 24 задач</text>
+<!-- right column -->
+<rect x="1032" y="440" width="362" height="286" rx="16" fill="#1B1A28" stroke="#302E40"/>
+<text x="1056" y="476" fill="#F5F3FF" font-family="Inter,Arial" font-size="16" font-weight="700">Ближайшие сроки</text>
+<text x="1056" y="500" fill="#77738B" font-family="Inter,Arial" font-size="11">Не упусти важное</text>
+<line x1="1056" y1="519" x2="1370" y2="519" stroke="#302E40"/>
+<rect x="1056" y="538" width="38" height="42" rx="9" fill="#302747"/><text x="1075" y="554" text-anchor="middle" fill="#C7B7FF" font-family="Inter,Arial" font-size="10">ДЕК</text><text x="1075" y="570" text-anchor="middle" fill="#F5F3FF" font-family="Inter,Arial" font-size="15" font-weight="700">16</text>
+<text x="1110" y="553" fill="#F0EDFA" font-family="Inter,Arial" font-size="12" font-weight="600">Обновить документацию</text><text x="1110" y="572" fill="#77738B" font-family="Inter,Arial" font-size="10">Завтра · 14:00</text>
+<line x1="1056" y1="594" x2="1370" y2="594" stroke="#302E40"/>
+<rect x="1056" y="612" width="38" height="42" rx="9" fill="#292838"/><text x="1075" y="628" text-anchor="middle" fill="#AAA6B8" font-family="Inter,Arial" font-size="10">ДЕК</text><text x="1075" y="644" text-anchor="middle" fill="#F5F3FF" font-family="Inter,Arial" font-size="15" font-weight="700">18</text>
+<text x="1110" y="627" fill="#F0EDFA" font-family="Inter,Arial" font-size="12" font-weight="600">Проверка релизного пакета</text><text x="1110" y="646" fill="#77738B" font-family="Inter,Arial" font-size="10">Четверг · 16:30</text>
+<rect x="1032" y="746" width="362" height="184" rx="16" fill="#211D32" stroke="#4A3B68"/>
+<text x="1056" y="781" fill="#DCD2FF" font-family="Inter,Arial" font-size="15" font-weight="700">Фокус на сегодня</text>
+<text x="1056" y="806" fill="#9690AA" font-family="Inter,Arial" font-size="11">Одна главная цель — меньше отвлечений.</text>
+<rect x="1056" y="827" width="314" height="8" rx="4" fill="#39334D"/><rect x="1056" y="827" width="188" height="8" rx="4" fill="url(#purple)"/>
+<text x="1056" y="861" fill="#F5F3FF" font-family="Inter,Arial" font-size="24" font-weight="700">3 из 5</text><text x="1124" y="860" fill="#9690AA" font-family="Inter,Arial" font-size="11">приоритетных задач</text>
+<text x="292" y="972" fill="#5F5B70" font-family="Inter,Arial" font-size="10" letter-spacing="1.2">TAKE CONTROL.  ·  DYNAMIC ISLAND RU 0.8.1</text>
+</svg>

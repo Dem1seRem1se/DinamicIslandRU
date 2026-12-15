@@ -1,0 +1,48 @@
+﻿OVERLORD — ACTIVE DESIGN ASSET CATALOG
+Repository: design/overlord/
+SVG_TOTAL=41
+
+XML OK | 01_Экраны\01_Главный_экран_концепт.svg | 9004 bytes
+XML OK | 01_Экраны\02_Задачи_тёмная.svg | 14386 bytes
+XML OK | 01_Экраны\03_Заметки_тёмная.svg | 10788 bytes
+XML OK | 01_Экраны\04_Заметки_светлая.svg | 9928 bytes
+XML OK | 01_Экраны\05_Фокус_тёмная.svg | 8558 bytes
+XML OK | 01_Экраны\06_Фокус_светлая.svg | 8558 bytes
+XML OK | 01_Экраны\07_Музыка_тёмная.svg | 14083 bytes
+XML OK | 01_Экраны\08_Музыка_светлая.svg | 14083 bytes
+XML OK | 01_Экраны\09_Календарь_тёмная.svg | 7165 bytes
+XML OK | 01_Экраны\10_Календарь_светлая.svg | 7011 bytes
+XML OK | 01_Экраны\11_Система_тёмная.svg | 8148 bytes
+XML OK | 01_Экраны\12_Система_светлая.svg | 7947 bytes
+XML OK | 01_Экраны\13_Настройки_тёмная.svg | 4466 bytes
+XML OK | 01_Экраны\14_Настройки_светлая.svg | 4463 bytes
+XML OK | 01_Экраны\15_Конструктор_острова_тёмная.svg | 5845 bytes
+XML OK | 01_Экраны\16_Конструктор_острова_светлая.svg | 5830 bytes
+XML OK | 01_Экраны\19_App_Shell_Dark.svg | 6709 bytes
+XML OK | 01_Экраны\20_App_Shell_Light.svg | 6709 bytes
+XML OK | 01_Экраны\23_Focus_Media_Dark.svg | 4610 bytes
+XML OK | 01_Экраны\24_Focus_Media_Light.svg | 4610 bytes
+XML OK | 01_Экраны\25_Responsive_MultiMonitor_Dark.svg | 4227 bytes
+XML OK | 01_Экраны\26_Responsive_MultiMonitor_Light.svg | 4227 bytes
+XML OK | 02_Компоненты\01_Библиотека_компонентов_тёмная.svg | 7957 bytes
+XML OK | 02_Компоненты\02_Библиотека_компонентов_светлая.svg | 7999 bytes
+XML OK | 02_Компоненты\03_Состояния_Dynamic_Island.svg | 3841 bytes
+XML OK | 02_Компоненты\21_Interaction_States_Dark.svg | 5078 bytes
+XML OK | 02_Компоненты\22_Interaction_States_Light.svg | 5078 bytes
+XML OK | 03_Иконки_и_графика\01_Иконки_тёмная_сетка.svg | 20562 bytes
+XML OK | 03_Иконки_и_графика\02_Иконки_светлая_сетка.svg | 20563 bytes
+XML OK | 03_Иконки_и_графика\03_Icon_Sprite.svg | 3917 bytes
+XML OK | 03_Иконки_и_графика\04_Dynamic_Island_тёмная.svg | 2674 bytes
+XML OK | 03_Иконки_и_графика\05_Dynamic_Island_светлая.svg | 2675 bytes
+XML OK | 03_Иконки_и_графика\06_Спецификация_анимаций.svg | 1947 bytes
+XML OK | 03_Иконки_и_графика\07_Media_Control_Kit_тёмная.svg | 3550 bytes
+XML OK | 03_Иконки_и_графика\08_Media_Control_Kit_светлая.svg | 3551 bytes
+XML OK | 03_Иконки_и_графика\09_System_Widgets_Kit.svg | 4047 bytes
+XML OK | 03_Иконки_и_графика\10_Design_Foundations.svg | 4046 bytes
+XML OK | 03_Иконки_и_графика\11_Notification_States.svg | 3455 bytes
+XML OK | 03_Иконки_и_графика\12_Notification_States_Light.svg | 3456 bytes
+XML OK | 03_Иконки_и_графика\13_Productivity_Kit_Dark.svg | 5726 bytes
+XML OK | 03_Иконки_и_графика\14_Productivity_Kit_Light.svg | 5349 bytes
+
+XML_ERRORS=0
+TOKENS_JSON=OK

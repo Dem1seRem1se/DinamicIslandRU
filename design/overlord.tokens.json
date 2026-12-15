@@ -1,0 +1,250 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "name": "OVERLORD",
+  "version": "0.8.1-design",
+  "source": "OVERLORD_Figma_Assets / App Shell Dark + Light SVG",
+  "color": {
+    "dark": {
+      "background": {
+        "value": "#10101A",
+        "type": "color"
+      },
+      "backgroundGradientEnd": {
+        "value": "#191827",
+        "type": "color"
+      },
+      "sidebar": {
+        "value": "#151421",
+        "type": "color"
+      },
+      "surface": {
+        "value": "#211F30",
+        "type": "color"
+      },
+      "surfaceSubtle": {
+        "value": "#29263A",
+        "type": "color"
+      },
+      "border": {
+        "value": "#353149",
+        "type": "color"
+      },
+      "divider": {
+        "value": "#3A364D",
+        "type": "color"
+      },
+      "text": {
+        "value": "#F4F1FF",
+        "type": "color"
+      },
+      "textMuted": {
+        "value": "#9995AD",
+        "type": "color"
+      },
+      "accent": {
+        "value": "#8B5CF6",
+        "type": "color"
+      },
+      "accentStrong": {
+        "value": "#A78BFA",
+        "type": "color"
+      },
+      "accentGradientEnd": {
+        "value": "#B18CFF",
+        "type": "color"
+      },
+      "selection": {
+        "value": "#382B55",
+        "type": "color"
+      },
+      "success": {
+        "value": "#4ADE80",
+        "type": "color"
+      },
+      "islandBackground": {
+        "value": "#050508",
+        "type": "color"
+      }
+    },
+    "light": {
+      "background": {
+        "value": "#F4F3F8",
+        "type": "color"
+      },
+      "backgroundGradientEnd": {
+        "value": "#ECEAF3",
+        "type": "color"
+      },
+      "sidebar": {
+        "value": "#F0EEF5",
+        "type": "color"
+      },
+      "surface": {
+        "value": "#FFFFFF",
+        "type": "color"
+      },
+      "surfaceSubtle": {
+        "value": "#F5F2FA",
+        "type": "color"
+      },
+      "border": {
+        "value": "#E3DFEC",
+        "type": "color"
+      },
+      "divider": {
+        "value": "#E5E1EC",
+        "type": "color"
+      },
+      "text": {
+        "value": "#252033",
+        "type": "color"
+      },
+      "textMuted": {
+        "value": "#777186",
+        "type": "color"
+      },
+      "accent": {
+        "value": "#8B5CF6",
+        "type": "color"
+      },
+      "accentStrong": {
+        "value": "#8B5CF6",
+        "type": "color"
+      },
+      "accentGradientEnd": {
+        "value": "#9A78E5",
+        "type": "color"
+      },
+      "selection": {
+        "value": "#EAE2FA",
+        "type": "color"
+      },
+      "success": {
+        "value": "#16834A",
+        "type": "color"
+      },
+      "islandBackground": {
+        "value": "#15131D",
+        "type": "color"
+      }
+    }
+  },
+  "spacing": {
+    "1": {
+      "value": "4px",
+      "type": "dimension"
+    },
+    "2": {
+      "value": "8px",
+      "type": "dimension"
+    },
+    "3": {
+      "value": "12px",
+      "type": "dimension"
+    },
+    "4": {
+      "value": "16px",
+      "type": "dimension"
+    },
+    "6": {
+      "value": "24px",
+      "type": "dimension"
+    },
+    "8": {
+      "value": "32px",
+      "type": "dimension"
+    },
+    "12": {
+      "value": "48px",
+      "type": "dimension"
+    }
+  },
+  "radius": {
+    "sm": {
+      "value": "8px",
+      "type": "dimension"
+    },
+    "md": {
+      "value": "14px",
+      "type": "dimension"
+    },
+    "lg": {
+      "value": "22px",
+      "type": "dimension"
+    },
+    "pill": {
+      "value": "999px",
+      "type": "dimension"
+    }
+  },
+  "typography": {
+    "caption": {
+      "value": "11px",
+      "type": "fontSize"
+    },
+    "small": {
+      "value": "13px",
+      "type": "fontSize"
+    },
+    "body": {
+      "value": "15px",
+      "type": "fontSize"
+    },
+    "subtitle": {
+      "value": "18px",
+      "type": "fontSize"
+    },
+    "title": {
+      "value": "22px",
+      "type": "fontSize"
+    },
+    "heading": {
+      "value": "28px",
+      "type": "fontSize"
+    },
+    "display": {
+      "value": "36px",
+      "type": "fontSize"
+    },
+    "fontFamily": {
+      "value": "Inter, Segoe UI, sans-serif",
+      "type": "fontFamily"
+    }
+  },
+  "motion": {
+    "islandExpand": {
+      "value": "250ms",
+      "type": "duration"
+    },
+    "notificationEnter": {
+      "value": "180ms",
+      "type": "duration"
+    },
+    "stateColor": {
+      "value": "160ms",
+      "type": "duration"
+    },
+    "easing": {
+      "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "type": "cubicBezier"
+    }
+  },
+  "layout": {
+    "pageInset": {
+      "value": "24px",
+      "type": "dimension"
+    },
+    "componentGap": {
+      "value": "16px",
+      "type": "dimension"
+    },
+    "compactBreakpoint": {
+      "value": "1080px",
+      "type": "dimension"
+    },
+    "wideBreakpoint": {
+      "value": "1440px",
+      "type": "dimension"
+    }
+  }
+}
