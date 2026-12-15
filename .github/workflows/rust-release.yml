@@ -32,6 +32,9 @@ jobs:
         with:
           workspaces: rust
 
+      - name: Clean cached Rust build outputs
+        run: cargo clean --manifest-path rust/Cargo.toml
+
       - name: Build optimized Windows executable
         run: cargo build --manifest-path rust/Cargo.toml --release
 
