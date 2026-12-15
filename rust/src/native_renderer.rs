@@ -463,15 +463,18 @@ impl NativeGlassRenderer {
 
 
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
-        self.width = width.max(1);
-        self.height = height.max(1);
+        let width = width.max(1);
+        let height = height.max(1);
+        if self.width == width && self.height == height {
+            return Ok(());
+        }
         // Recreate the composition target bitmap after the swap chain is resized.
         unsafe {
             self.context.SetTarget(None);
             self.swap_chain.ResizeBuffers(
                 0,
-                self.width,
-                self.height,
+                width,
+                height,
                 DXGI_FORMAT_B8G8R8A8_UNORM,
                 Default::default(),
             )?;
@@ -489,6 +492,8 @@ impl NativeGlassRenderer {
             let target_bitmap = self.context.CreateBitmapFromDxgiSurface(&back_buffer, Some(&bitmap_properties))?;
             self.context.SetTarget(&target_bitmap);
         }
+        self.width = width;
+        self.height = height;
         Ok(())
     }
 }

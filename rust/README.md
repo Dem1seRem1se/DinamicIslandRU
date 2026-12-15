@@ -1,15 +1,29 @@
+<!-- PROJECT IDENTITY: PROJECT OVERLORD / Dynamic Island RU -->
+> **PROJECT OVERLORD** — кодовое имя проекта.  
+> **Продукт:** Dynamic Island RU (официальное название приложения сохраняется).  
+> **Владелец и автор проекта:** Dem1seRem1se.  
+> **Технический руководитель и основной ИИ-разработчик:** Саныч (ChatGPT, GPT-6).  
+> **Приглашённый ИИ-консультант:** Клодыч Лимитыч (Claude) — дважды помогал разбирать сложные ошибки.  
+> **Роль Саныча:** проектирование, анализ архитектуры, подготовка и проверка изменений, сопровождение документации и CI в рамках доступных инструментов.  
+> **Примечание об авторстве:** проектом и его решениями владеет Dem1seRem1se; Саныч указан как основной ИИ-участник разработки, а не как человек или юридический соавтор. Клодыч Лимитыч указан как приглашённый консультант с ограниченным подтверждённым вкладом.
+
+
+
+## Native island window sizing
+
+The native island resize check compares both width and height independently. This avoids stale window width when switching between layouts that share a height but use different widths. A regression test covers width-only changes, height-only changes and the 1 px tolerance.
 
 
 ## Island modes and built-in tabs
 
 The floating island has a minimal strip, a compact dashboard and a full dashboard. The full panel is 660×296; the expanded compact mode is 460×224. The 460×96 compact panel uses adaptive card widths to prevent horizontal overflow. All dashboard modes share configurable tabs: Overview, Notes, Date, Events, Focus, Music and Tasks. Use + to add an available tab, select a tab to show its summary, and × to remove the selected tab. The chosen tab set is saved in the existing settings.json; older settings files load with defaults. Notes are preview-only in the island and remain editable in the main Notes page. Tasks and calendar entries are managed in their respective main pages.
 
-# Dynamic Island RU — Rust / Native Direct2D Island
+# PROJECT OVERLORD — Dynamic Island RU (Rust / Native Direct2D Island)
 
-**Base branch:** `rust/wgpu-prototype`  
-**Current development branch:** `rust/wgpu-prototype`  
-**Application baseline:** `0.6.0`  
-**Next target:** `0.7.0` (design profiles, themes and import/export in a separate development branch)  
+**Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
+**Current development branch:** `0.7.0-customization`  
+**Application baseline:** `0.6.0` (user-tested baseline; release preparation completed)  
+**Next target:** `0.7.0` (design profiles, JSON import/export, preview and validation; isolated branch; no release tag or GitHub Release)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -66,15 +80,15 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 ## Статус реализации
 
-Ветка `rust/wgpu-prototype` — единственная поддерживаемая версия Dynamic Island RU. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
+Ветка `rust/wgpu-prototype` содержит стабильную 0.6.0; активная разработка 0.7.0 ведётся отдельно в `0.7.0-customization`. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
 
-## Windows notification center — 0.6.0 (release)
+## Windows notification center — 0.6.0 (stable baseline)
 
-The Windows notification listener requires explicit user permission and polls toast notifications asynchronously. Imported notifications are persisted in the app-local history under `%APPDATA%\\DynamicIslandRU-Rust`; the first snapshot is treated as existing history, not new activity. Toast cards are queued separately (maximum 20), can be suppressed globally with the app-local Do Not Disturb mode or per application, and are not shown after an item is read or dismissed. The local history supports search and read-status filters. Bulk history actions are intentionally distinct: **Hide read** marks read entries as dismissed but keeps their records; **Delete read** removes only read local records; **Clear hidden** removes dismissed local records. The seven-day retention policy applies only to local history. Optional Windows notification-center cleanup is disabled by default and removes a Windows record only after the local copy has been saved; it does not block the original Windows banner. App-local Do Not Disturb does not change Windows Focus Assist.
+The Windows notification listener requires explicit user permission and polls toast notifications asynchronously. Imported notifications are persisted in the app-local history under `%APPDATA%\\DynamicIslandRU-Rust`; the first snapshot is treated as existing history, not new activity. Toast cards are queued separately (maximum 20), can be suppressed globally with the app-local Do Not Disturb mode or per application, and are not shown after an item is read or dismissed. The local history supports search and read-status filters. Bulk history actions are intentionally distinct: **Hide read** marks read entries as dismissed but keeps their records; **Delete read** removes only read local records; **Clear hidden** removes dismissed local records. The seven-day retention policy applies only to local history. Failed local writes are retried independently of the WinRT polling loop; Windows copies remain untouched until the local save succeeds. Optional Windows notification-center cleanup is disabled by default and removes a Windows record only after the local copy has been saved; it does not block the original Windows banner. App-local Do Not Disturb does not change Windows Focus Assist.
 
 ## Data safety
 
-The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Import from the Python app will be an explicit, one-way migration step.
+The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its stable 0.6.0 application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. The 0.7.0 beta uses the isolated `%APPDATA%\\DynamicIslandRU-Rust-Beta\\` directory so testing cannot overwrite stable user data. Import from the Python app will be an explicit, one-way migration step.
 
 ## Built-in widget system — 0.4.0
 
@@ -266,3 +280,73 @@ Optional Windows cleanup removes imported notification entries from the Windows 
 ## Notification center — 0.6.0 work in progress
 
 The local notification history supports per-application popup preferences, Do Not Disturb, read/dismiss actions, and bulk removal of read entries. Bulk cleanup preserves unread notifications and removes matching queued or active island cards. Local history cleanup does not remove original Windows notifications; the separate opt-in Windows cleanup setting is only applied after the local copy has been saved. Windows notification access requires explicit user permission. This feature set is still under development and has not been released.
+
+## 0.7.0 development isolation
+
+All 0.7.0 work is performed on `0.7.0-customization`, created from the 0.6.0 baseline. Do not merge or cherry-pick into `rust/wgpu-prototype` until the user finishes testing 0.6.0 and explicitly approves integration. Design profiles are stored separately in `design-profiles.json`. The constructor supports create, rename, apply, delete, temporary preview/cancel (including island-tab synchronization and preview status), confirmed reset of the selected profile without affecting other profiles, JSON export to clipboard and JSON import from pasted text. Switching appearance never changes tasks, notes, calendar events or notification history. Legacy `settings.json` is used to seed the default profile on first launch.
+
+
+## Design profile persistence hardening — 0.7.0
+
+The profile store (design-profiles.json) is authoritative; settings.json is maintained as a compatibility mirror. Profile persistence completes before the mirror is updated, so a mirror-write failure does not lose the saved profile and startup can rebuild the mirror. Profile JSON is written to a sibling temporary file and flushed with sync_all before replacement. The previous valid primary is retained as a backup, with a rollback attempt if final replacement fails. Future schema versions are protected in both the primary and backup files. Added tests cover backup rotation and future-schema protection. CI verification is pending.
+
+
+Recovery regression coverage also simulates a corrupt primary, a valid backup, and a leftover temporary file from an interrupted write. It verifies recovery from the last committed profile store, ignores the incomplete temp file, and preserves the recovered backup after the next successful save.
+
+
+## Windows notifications and application icon
+
+Fresh Windows notifications imported after the initial listener snapshot are queued and cause a hidden island to open while the main app window is hidden, preserving the app/island exclusive mode. The native window continues to suppress itself over fullscreen applications. Windows notification access must be granted to the app. The new brand artwork source is `assets/Dynamic_Island_RU_Icon.svg`; the embedded `.ico` resource at `assets/Dynamic_Island_RU.ico` has been replaced with the new brand icon; verify it in the next Windows build.
+
+
+## Responsive media switching (0.7.0)
+
+The Windows GSMTC media worker now handles queued user commands before doing potentially slow metadata/artwork work. Its wait is interruptible by the command channel, so playback controls wake the worker immediately instead of waiting for the next polling timeout. Session selection uses the Windows source App ID rather than a transient list index. Metadata is invalidated after source/track changes, and artwork is fetched only for the selected or active player to avoid unrelated sessions delaying the visible player. CI and real Windows player latency still require verification.
+
+
+## Актуализация состояния 0.7.0 — 2026-12-14
+
+- Рабочая ветка: `0.7.0-customization`; подтверждённый HEAD на момент актуализации: `7b4a539e238d86e800e8dce3bdf9ed947c047594` (`Improve media command responsiveness and player switching`).
+- GitHub Actions run `49082047997` для этого коммита завершился со статусом **success**; job `Check and build Windows x64` завершён успешно. Это подтверждает CI-сборку и автоматические проверки, но не заменяет ручную проверку на реальной Windows.
+- В ветке собраны функции профилей оформления (создание, переименование, переключение, предпросмотр/отмена, сброс, JSON import/export, резервное восстановление), автоматическое открытие острова для новых уведомлений Windows и ускоренное переключение медиасеансов.
+- Ручная проверка уведомлений, профилей и переключения медиаплееров остаётся в общем пользовательском тестировании. Не переносить изменения в `rust/wgpu-prototype` и не выпускать 0.7.0 без отдельного согласования.
+- Следующий инженерный проход: проверить устойчивость сценариев профилей и уведомлений, затем закрыть обнаруженные регрессии; не менять датчик температуры GPU и не затрагивать пользовательские данные.
+
+
+## 0.7.0 — bounded notification toast queue
+
+- Вынесено правило помещения новых уведомлений в popup-очередь в тестируемую функцию: первичная синхронизация не всплывает, очередь ограничена 20 карточками, а актуальное состояние истории (DND, прочитано/скрыто, mute приложения) проверяется непосредственно перед постановкой.
+- Добавлены unit-тесты первичного снимка, текущих правил видимости, лимита очереди и FIFO-порядка. Изменение не затрагивает формат истории и пользовательские данные.
+- Проверка CI для этого коммита ожидается; ручная проверка Windows остаётся частью общего тестирования.
+
+
+## Актуализация 0.7.0 — 2026-12-14 (очередь уведомлений и версия beta)
+
+- Подтверждённый HEAD до этого изменения: `2fd64f8ffa6b2549a0278c41688bdcaf9944c2cb`; GitHub Actions run `49351629838` завершился **success**: check, unit/integration tests, Windows Release Build и upload executable.
+- Исправлена проверка устаревших snapshot-уведомлений: перед показом карточек очередь и активная карточка сверяются с актуальной историей. Прочитанные, скрытые, удалённые, muted и отсутствующие в истории уведомления больше не должны всплывать из старого snapshot.
+- Добавлены unit-тесты очистки очереди/активной карточки и сохранения порядка допустимых уведомлений.
+- Dev-сборка теперь маркируется как `0.7.0-beta.1` (Cargo package `0.7.0`), чтобы тестер не видел устаревшую версию 0.5.0. Это не GitHub Release и не релизный тег.
+- CI для текущего изменения ожидается. Не переносить изменения в `rust/wgpu-prototype`; 0.6.0 остаётся отдельной стабильной веткой.
+
+
+## Уточнение тестов 0.7.0 — 2026-12-14
+
+- Разделены тестовые данные для прочитанного, скрытого и muted-уведомлений, чтобы каждый сценарий независимо проверялся в тесте очистки snapshot-очереди.
+- Документационные комментарии функций очереди приведены к соответствующим функциям.
+- Единый пользовательский чек-лист находится в `TEST_PLAN_0.7.0.md`.
+
+
+## Изоляция тестовой беты 0.7.0 — 2026-12-14
+
+- Выявлен риск совместного использования каталога данных между 0.6.0 и beta-сборкой. Для `0.7.0-beta.1` выделен отдельный каталог `%APPDATA%\\DynamicIslandRU-Rust-Beta`; стабильная версия продолжает использовать `%APPDATA%\\DynamicIslandRU-Rust`.
+- Отдельно разделены ключ автозапуска Windows и mutex single-instance, поэтому тестовая beta не должна отключать автозапуск стабильной версии или блокировать её запуск.
+- Добавлен unit-тест выбора изолированной идентичности beta/stable. CI ожидается; тестовый чек-лист обновлён.
+
+
+## Уточнение путей тестовой среды 0.7.0 — 2026-12-14
+
+- В чек-листе исправлено форматирование путей и разделение пунктов; beta хранит данные в `%APPDATA%\DynamicIslandRU-Rust-Beta`, стабильная версия — в `%APPDATA%\DynamicIslandRU-Rust`.
+
+
+### Native island centering
+When the native layout width changes, the window now adjusts its left coordinate to preserve the previous horizontal center rather than anchoring the left edge. This complements independent width/height resize detection. Implementation commit: `838c2da`; CI pending.

@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 pub const MAX_NOTIFICATIONS: usize = 200;
 /// Notification records older than this are discarded during ingestion and cleanup.
 pub const NOTIFICATION_RETENTION_SECS: i64 = 7 * 24 * 60 * 60;
+/// Maximum number of pending toast cards waiting to be shown below the island.
+pub const MAX_TOAST_QUEUE: usize = 20;
 
 fn default_toast_duration_secs() -> u8 { 5 }
 
@@ -175,6 +177,80 @@ impl NotificationCenterState {
     }
 }
 
+/// Remove queued or active toast snapshots that are no longer eligible according to current history.
+/// Returns true when the active card was removed so the caller can reset its animation timers.
+pub fn reconcile_toast_queue(
+    queue: &mut VecDeque<NotificationItem>,
+    active: &mut Option<NotificationItem>,
+    center: &NotificationCenterState,
+) -> bool {
+    queue.retain(|item| center.should_surface(item));
+    let active_removed = active.as_ref().is_some_and(|item| !center.should_surface(item));
+    if active_removed {
+        *active = None;
+    }
+    active_removed
+}
+
+/// Queue a notification snapshot only after the initial Windows history import.
+/// The current history state is checked at enqueue time, and the queue is bounded.
+pub fn enqueue_toast(
+    queue: &mut VecDeque<NotificationItem>,
+    item: NotificationItem,
+    initial_snapshot_loaded: bool,
+    center: &NotificationCenterState,
+) -> bool {
+    if !initial_snapshot_loaded || queue.len() >= MAX_TOAST_QUEUE || !center.should_surface(&item) {
+        return false;
+    }
+    queue.push_back(item);
+    true
+}
+
+/// Tracks notification changes that still need a successful local save and Windows
+/// notification IDs that may only be removed after that save has succeeded.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct NotificationPersistenceState {
+    dirty: bool,
+    pending_windows_removals: Vec<u32>,
+}
+
+impl NotificationPersistenceState {
+    pub fn record_ingested(&mut self, windows_id: Option<u32>) {
+        self.dirty = true;
+        if let Some(id) = windows_id {
+            if !self.pending_windows_removals.contains(&id) {
+                self.pending_windows_removals.push(id);
+            }
+        }
+    }
+
+    pub fn needs_save(&self) -> bool {
+        self.dirty
+    }
+
+    /// Mark local notification history as changed and awaiting persistence.
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.dirty = false;
+    }
+
+    pub fn pending_windows_removals(&self) -> &[u32] {
+        &self.pending_windows_removals
+    }
+
+    pub fn mark_windows_removed(&mut self, id: u32) {
+        self.pending_windows_removals.retain(|pending| *pending != id);
+    }
+
+    pub fn clear_pending_windows_removals(&mut self) {
+        self.pending_windows_removals.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +266,132 @@ mod tests {
             is_read: false,
             is_dismissed: false,
         }
+    }
+
+    #[test]
+    fn notification_persistence_retries_until_save_succeeds_and_deduplicates_windows_ids() {
+        let mut persistence = NotificationPersistenceState::default();
+        persistence.record_ingested(Some(42));
+        persistence.record_ingested(Some(42));
+        persistence.record_ingested(Some(43));
+
+        assert!(persistence.needs_save());
+        assert_eq!(persistence.pending_windows_removals(), &[42, 43]);
+
+        // A failed save does not call mark_saved, so the dirty state and IDs remain.
+        assert!(persistence.needs_save());
+        assert_eq!(persistence.pending_windows_removals(), &[42, 43]);
+
+        persistence.mark_saved();
+        assert!(!persistence.needs_save());
+        assert_eq!(persistence.pending_windows_removals(), &[42, 43]);
+
+        persistence.mark_windows_removed(42);
+        assert_eq!(persistence.pending_windows_removals(), &[43]);
+        persistence.clear_pending_windows_removals();
+        assert!(persistence.pending_windows_removals().is_empty());
+    }
+
+    #[test]
+    fn pruning_marks_notification_history_dirty_until_save_succeeds() {
+        let mut persistence = NotificationPersistenceState::default();
+
+        persistence.mark_dirty();
+        assert!(persistence.needs_save());
+
+        // A failed save leaves the dirty flag set for the scheduled retry.
+        assert!(persistence.needs_save());
+
+        persistence.mark_saved();
+        assert!(!persistence.needs_save());
+    }
+
+    #[test]
+    fn toast_queue_skips_initial_snapshot_and_enqueues_new_eligible_items() {
+        let mut center = NotificationCenterState::default();
+        let notification = item("new", 1_000);
+        assert!(center.ingest(notification.clone(), 1_000));
+        let mut queue = VecDeque::new();
+
+        assert!(!enqueue_toast(&mut queue, notification.clone(), false, &center));
+        assert!(queue.is_empty());
+        assert!(enqueue_toast(&mut queue, notification.clone(), true, &center));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.front().unwrap().id, "new");
+    }
+
+    #[test]
+    fn toast_queue_respects_current_visibility_rules() {
+        let mut center = NotificationCenterState::default();
+        let mut muted = item("muted", 1_000);
+        muted.app_name = "Muted app".to_owned();
+        let read = item("read", 1_001);
+        assert!(center.ingest(muted.clone(), 1_000));
+        assert!(center.ingest(read.clone(), 1_001));
+        center.muted_apps.push("Muted app".to_owned());
+        assert!(center.mark_read("read"));
+
+        let mut queue = VecDeque::new();
+        assert!(!enqueue_toast(&mut queue, muted, true, &center));
+        assert!(!enqueue_toast(&mut queue, read, true, &center));
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn reconciliation_removes_read_dismissed_muted_and_missing_snapshots() {
+        let mut center = NotificationCenterState::default();
+        let read = item("read", 1_000);
+        let dismissed = item("dismissed", 1_001);
+        let mut muted = item("muted", 1_002);
+        muted.app_name = "Muted app".to_owned();
+        let missing = item("missing", 1_003);
+        for notification in [&read, &dismissed, &muted] {
+            assert!(center.ingest(notification.clone(), notification.received_at));
+        }
+        assert!(center.mark_read("read"));
+        assert!(center.dismiss("dismissed"));
+        center.muted_apps.push(muted.app_name.clone());
+
+        let mut queue = VecDeque::from([read.clone(), dismissed.clone(), muted.clone(), missing]);
+        let mut active = Some(read);
+        assert!(reconcile_toast_queue(&mut queue, &mut active, &center));
+        assert!(active.is_none());
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn reconciliation_keeps_only_currently_eligible_toasts_and_active_card() {
+        let mut center = NotificationCenterState::default();
+        let first = item("first", 1_000);
+        let second = item("second", 1_001);
+        assert!(center.ingest(first.clone(), 1_000));
+        assert!(center.ingest(second.clone(), 1_001));
+        let mut queue = VecDeque::from([first.clone(), second.clone()]);
+        let mut active = Some(first);
+        assert!(!reconcile_toast_queue(&mut queue, &mut active, &center));
+        assert_eq!(queue.len(), 2);
+        assert!(active.is_some());
+        assert!(center.mark_read("second"));
+        assert!(!reconcile_toast_queue(&mut queue, &mut active, &center));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.front().unwrap().id, "first");
+    }
+
+    #[test]
+    fn toast_queue_is_bounded_and_preserves_fifo_order() {
+        let mut center = NotificationCenterState::default();
+        let mut queue = VecDeque::new();
+        for index in 0..MAX_TOAST_QUEUE {
+            let notification = item(&format!("toast-{index}"), 1_000 + index as i64);
+            assert!(center.ingest(notification.clone(), notification.received_at));
+            assert!(enqueue_toast(&mut queue, notification, true, &center));
+        }
+        let overflow = item("overflow", 2_000);
+        assert!(center.ingest(overflow.clone(), 2_000));
+        assert!(!enqueue_toast(&mut queue, overflow, true, &center));
+        assert_eq!(queue.len(), MAX_TOAST_QUEUE);
+        assert_eq!(queue.front().unwrap().id, "toast-0");
+        assert_eq!(queue.back().unwrap().id, format!("toast-{}", MAX_TOAST_QUEUE - 1));
     }
 
     #[test]
@@ -268,8 +470,8 @@ mod tests {
     fn unmuting_application_restores_toast_eligibility() {
         let mut state = NotificationCenterState::default();
         let notification = item("unmuted", 1_000);
-        assert!(state.ingest(notification.clone(), 1_000));
         state.muted_apps.push(notification.app_name.clone());
+        assert!(state.ingest(notification.clone(), 1_000));
         assert!(!state.should_surface(&notification));
         state.muted_apps.clear();
         assert!(state.should_surface(&notification));

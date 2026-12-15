@@ -354,9 +354,12 @@ unsafe extern "system" fn window_proc(
                     let desired_height = ((base_height + state.toast_height.max(0)) as f32 * scale).round() as i32;
                     let mut rect = RECT::default();
                     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()
-                        && ((rect.bottom - rect.top) - desired_height).abs() > 1
+                        && window_size_differs(rect.right - rect.left, rect.bottom - rect.top, desired_width, desired_height)
                     {
-                        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), rect.left, rect.top,
+                        // Keep the island's horizontal center stable when its layout width changes.
+                        let current_width = rect.right - rect.left;
+                        let desired_left = centered_window_left(rect.left, current_width, desired_width);
+                        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), desired_left, rect.top,
                             desired_width, desired_height, SWP_NOACTIVATE | SWP_NOZORDER) };
                     }
                 }
@@ -413,13 +416,25 @@ unsafe extern "system" fn window_proc(
         WM_SIZE => {
             let width = (lparam.0 as u32 & 0xffff).max(1);
             let height = ((lparam.0 as u32 >> 16) & 0xffff).max(1);
-            RENDERER.with(|slot| {
-                if let Some(renderer) = slot.borrow_mut().as_mut() {
-                    if let Err(error) = renderer.resize(width, height) {
-                        send_event(NativeIslandEvent::RendererFailed(error.to_string()));
+            let resize_error = RENDERER.with(|slot| {
+                let mut renderer_slot = slot.borrow_mut();
+                let renderer = renderer_slot.as_mut()?;
+                match renderer.resize(width, height) {
+                    Ok(()) => None,
+                    Err(error) => {
+                        *renderer_slot = None;
+                        Some(error.to_string())
                     }
                 }
             });
+            if let Some(error) = resize_error {
+                send_event(NativeIslandEvent::RendererFailed(error));
+                match recreate_renderer_throttled(hwnd) {
+                    Ok(true) => send_event(NativeIslandEvent::RendererRecovered),
+                    Ok(false) => {}
+                    Err(recreate_error) => send_event(NativeIslandEvent::RendererFailed(recreate_error)),
+                }
+            }
             LRESULT(0)
         }
         WM_DPICHANGED => {
@@ -694,6 +709,10 @@ fn foreground_is_fullscreen(island_hwnd: HWND) -> bool {
     }
 }
 
+fn window_size_differs(current_width: i32, current_height: i32, desired_width: i32, desired_height: i32) -> bool {
+    (current_width - desired_width).abs() > 1 || (current_height - desired_height).abs() > 1
+}
+
 fn centered_window_left(current_left: i32, current_width: i32, new_width: i32) -> i32 {
     current_left + (current_width.max(1) - new_width.max(1)) / 2
 }
@@ -719,7 +738,7 @@ fn clamp_window_to_monitor(hwnd: HWND) {
 
 #[cfg(test)]
 mod positioning_tests {
-    use super::{centered_window_left, eased_progress};
+    use super::{centered_window_left, eased_progress, window_size_differs};
 
     #[test]
     fn animation_easing_is_monotonic_and_reaches_both_endpoints() {
@@ -727,6 +746,14 @@ mod positioning_tests {
         assert!((eased_progress(1.0) - 1.0).abs() < f32::EPSILON);
         let values = [0.0, 0.25, 0.5, 0.75, 1.0].map(eased_progress);
         assert!(values.windows(2).all(|pair| pair[0] <= pair[1]));
+    }
+
+    #[test]
+    fn resize_detection_checks_width_and_height_independently() {
+        assert!(window_size_differs(460, 224, 660, 224));
+        assert!(window_size_differs(660, 224, 660, 296));
+        assert!(!window_size_differs(660, 296, 660, 296));
+        assert!(!window_size_differs(660, 296, 661, 296));
     }
 
     #[test]

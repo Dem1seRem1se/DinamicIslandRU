@@ -30,7 +30,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.6.0";
+const APP_VERSION: &str = "0.7.0-beta.1";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -200,9 +200,9 @@ struct MediaSnapshot {
     status: String,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum MediaCommand {
-    SelectSession(usize),
+    SelectSession(String),
     TogglePlayPause,
     Previous,
     Next,
@@ -569,8 +569,10 @@ fn prune_media_timeline_cache(
 
 fn normalize_media_timeline(start_ticks: i64, end_ticks: i64, position_ticks: i64) -> (u64, u64) {
     const TICKS_PER_SECOND: i64 = 10_000_000;
-    let duration_ticks = (end_ticks - start_ticks).max(0);
-    let position_ticks = (position_ticks - start_ticks).clamp(0, duration_ticks);
+    // Windows media timelines are external input; saturating arithmetic avoids
+    // overflow if a provider returns malformed or extreme TimeSpan values.
+    let duration_ticks = end_ticks.saturating_sub(start_ticks).max(0);
+    let position_ticks = position_ticks.saturating_sub(start_ticks).clamp(0, duration_ticks);
     (
         (position_ticks / TICKS_PER_SECOND) as u64,
         (duration_ticks / TICKS_PER_SECOND) as u64,
@@ -632,6 +634,7 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
             // Keep playback command failures visible across polling snapshots instead of
             // letting the next successful metadata poll immediately overwrite the message.
             let mut command_error: Option<(String, Instant)> = None;
+            let mut pending_commands: Vec<MediaCommand> = Vec::new();
 
             loop {
                 let mut next_poll_interval = Duration::from_millis(2500);
@@ -654,11 +657,64 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                 }
 
                 if let Some(current_manager) = manager.as_ref() {
+                    // Drain commands before slow metadata/artwork requests for all sessions.
+                    while let Some(command) = pending_commands.pop().or_else(|| receiver.try_recv().ok()) {
+                        let command = match command {
+                            MediaCommand::SelectSession(app_id) => {
+                                selected_session_app = Some(app_id.clone());
+                                metadata_cache.remove(&app_id);
+                                continue;
+                            }
+                            other => other,
+                        };
+                        let target_session = if let Some(target_app) = selected_session_app.as_deref() {
+                            current_manager.GetSessions().ok().and_then(|view| {
+                                let count = view.Size().ok()?;
+                                (0..count).find_map(|index| {
+                                    let session = view.GetAt(index).ok()?;
+                                    let app_id = session.SourceAppUserModelId().ok()?.to_string_lossy();
+                                    (app_id == target_app).then_some(session)
+                                })
+                            })
+                        } else {
+                            current_manager.GetCurrentSession().ok()
+                        };
+                        let Some(session) = target_session else { continue; };
+                        let is_track_skip = matches!(&command, MediaCommand::Next | MediaCommand::Previous);
+                        let command_result = match command {
+                            MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
+                            MediaCommand::Previous => session.TrySkipPreviousAsync(),
+                            MediaCommand::Next => session.TrySkipNextAsync(),
+                            MediaCommand::SelectSession(_) => continue,
+                        };
+                        match command_result {
+                            Ok(operation) => match operation.await {
+                                Ok(true) => { command_error = None; }
+                                Ok(false) => {
+                                    command_error = Some((
+                                        "Плеер не поддерживает или отклонил эту команду".to_owned(),
+                                        Instant::now(),
+                                    ));
+                                }
+                                Err(error) => {
+                                    command_error = Some((format!("Ошибка команды плееру: {error}"), Instant::now()));
+                                }
+                            },
+                            Err(error) => {
+                                command_error = Some((format!("Не удалось отправить команду: {error}"), Instant::now()));
+                            }
+                        }
+                        if is_track_skip {
+                            if let Some(app_id) = selected_session_app.as_ref() {
+                                metadata_cache.remove(app_id);
+                            }
+                        }
+                    }
+
                     let current_app_id = current_manager.GetCurrentSession().ok()
                         .and_then(|session| session.SourceAppUserModelId().ok())
                         .map(|value| value.to_string_lossy());
 
-                    let mut session_handles = Vec::new();
                     let mut session_infos = Vec::new();
                     if let Ok(session_view) = current_manager.GetSessions() {
                         let count = session_view.Size().unwrap_or(0);
@@ -704,9 +760,12 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                         let ttl = if artwork.is_some() { Duration::from_secs(30 * 60) } else { Duration::from_secs(15) };
                                         (cached_at.elapsed() < ttl).then(|| artwork.clone())
                                     });
+                                    let is_selected_for_artwork = selected_session_app.as_deref()
+                                        .map(|app_id| app_id == info.source_app)
+                                        .unwrap_or_else(|| current_app_id.as_deref() == Some(info.source_app.as_str()));
                                     let artwork = if let Some(cached_artwork) = cached_artwork {
                                         cached_artwork
-                                    } else {
+                                    } else if is_selected_for_artwork {
                                         let artwork = if let Ok(thumbnail) = properties.Thumbnail() {
                                             if let Ok(open_operation) = thumbnail.OpenReadAsync() {
                                                 if let Ok(stream) = open_operation.await {
@@ -734,6 +793,8 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                             }
                                         }
                                         artwork
+                                    } else {
+                                        None
                                     };
                                     info.artwork = artwork.clone();
                                     // Keep the last valid track if Windows returns empty metadata.
@@ -782,7 +843,6 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                                 if info.duration_secs > 0 { info.duration_secs } else { u64::MAX }
                             );
                             timeline_samples.insert(sample_key, sample);
-                            session_handles.push(session);
                             session_infos.push(info);
                         }
                     }
@@ -801,47 +861,6 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     );
                     if selected_session_index.is_none() {
                         selected_session_app = None;
-                    }
-
-                    while let Ok(command) = receiver.try_recv() {
-                        match command {
-                            MediaCommand::SelectSession(index) => {
-                                if index < session_handles.len() {
-                                    selected_session_index = Some(index);
-                                    selected_session_app = session_infos.get(index)
-                                        .map(|session| session.source_app.clone());
-                                }
-                                continue;
-                            }
-                            _ => {}
-                        }
-                        let Some(index) = selected_session_index.filter(|index| *index < session_handles.len()) else {
-                            continue;
-                        };
-                        let session = &session_handles[index];
-                        let command_result = match command {
-                            MediaCommand::TogglePlayPause => session.TryTogglePlayPauseAsync(),
-                            MediaCommand::Previous => session.TrySkipPreviousAsync(),
-                            MediaCommand::Next => session.TrySkipNextAsync(),
-                            MediaCommand::SelectSession(_) => continue,
-                        };
-                        match command_result {
-                            Ok(operation) => match operation.await {
-                                Ok(true) => { command_error = None; }
-                                Ok(false) => {
-                                    command_error = Some((
-                                        "Плеер не поддерживает или отклонил эту команду".to_owned(),
-                                        Instant::now(),
-                                    ));
-                                }
-                                Err(error) => {
-                                    command_error = Some((format!("Ошибка команды плееру: {error}"), Instant::now()));
-                                }
-                            },
-                            Err(error) => {
-                                command_error = Some((format!("Не удалось отправить команду: {error}"), Instant::now()));
-                            }
-                        }
                     }
 
                     if let Some(index) = selected_session_index.filter(|index| *index < session_infos.len()) {
@@ -875,7 +894,13 @@ fn start_media_service() -> (Arc<Mutex<MediaSnapshot>>, std::sync::mpsc::Sender<
                     }
                 }
 
-                tokio::time::sleep(next_poll_interval).await;
+                // The dedicated worker sleeps on the command channel, so media controls
+                // interrupt the wait immediately instead of waiting for the next poll.
+                match receiver.recv_timeout(next_poll_interval) {
+                    Ok(command) => pending_commands.push(command),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
             }
         });
 
@@ -1058,10 +1083,22 @@ fn format_duration(seconds: u64) -> String {
     format!("{minutes:02}:{remaining_seconds:02}")
 }
 
-fn app_data_path() -> PathBuf {
+fn app_data_directory_name(version: &str) -> &'static str {
+    if version.contains("-beta") { "DynamicIslandRU-Rust-Beta" } else { "DynamicIslandRU-Rust" }
+}
+
+fn app_identity_suffix(version: &str) -> &'static str {
+    if version.contains("-beta") { "-Beta" } else { "" }
+}
+
+fn app_data_dir() -> PathBuf {
     let root = std::env::var_os("APPDATA").map(PathBuf::from)
         .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
-    root.join("DynamicIslandRU-Rust").join("data.json")
+    root.join(app_data_directory_name(APP_VERSION))
+}
+
+fn app_data_path() -> PathBuf {
+    app_data_dir().join("data.json")
 }
 
 fn read_app_data_file(path: &std::path::Path) -> Option<AppData> {
@@ -1144,9 +1181,7 @@ fn save_app_data(data: &AppData) -> Result<(), String> {
 }
 
 fn settings_path() -> PathBuf {
-    let root = std::env::var_os("APPDATA").map(PathBuf::from)
-        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir));
-    root.join("DynamicIslandRU-Rust").join("settings.json")
+    app_data_dir().join("settings.json")
 }
 fn normalize_widget_config(design: &mut DesignSettings) {
     widgets::normalize_config(&mut design.widget_schema_version, &mut design.island_widgets,
@@ -1245,6 +1280,289 @@ fn save_design(settings: &DesignSettings) -> Result<(), String> {
     save_design_to(&settings_path(), settings)
 }
 
+
+const DESIGN_PROFILE_SCHEMA_VERSION: u32 = 1;
+const MAX_DESIGN_PROFILES: usize = 20;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct DesignProfile {
+    id: String,
+    name: String,
+    design: DesignSettings,
+}
+impl Default for DesignProfile {
+    fn default() -> Self {
+        Self { id: "default".to_owned(), name: "Основной".to_owned(), design: DesignSettings::default() }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct DesignProfileStore {
+    schema_version: u32,
+    active_profile_id: String,
+    profiles: Vec<DesignProfile>,
+}
+impl Default for DesignProfileStore {
+    fn default() -> Self {
+        Self { schema_version: DESIGN_PROFILE_SCHEMA_VERSION, active_profile_id: "default".to_owned(), profiles: vec![DesignProfile::default()] }
+    }
+}
+
+fn normalize_design_settings(design: &mut DesignSettings) {
+    if !design.opacity.is_finite() { design.opacity = 0.94; }
+    design.opacity = design.opacity.clamp(0.0, 1.0);
+    if !design.glow.is_finite() { design.glow = 0.55; }
+    design.glow = design.glow.clamp(0.0, 1.0);
+    if !design.radius.is_finite() { design.radius = 0.34; }
+    design.radius = design.radius.clamp(0.12, 0.36);
+    if !design.font_size.is_finite() { design.font_size = 15.0; }
+    design.font_size = design.font_size.clamp(11.0, 24.0);
+    if !design.card_spacing.is_finite() { design.card_spacing = default_card_spacing(); }
+    design.card_spacing = design.card_spacing.clamp(4.0, 24.0);
+    if !design.island_scale.is_finite() { design.island_scale = 1.0; }
+    design.island_scale = design.island_scale.clamp(0.8, 1.2);
+    if !design.border_strength.is_finite() { design.border_strength = default_border_strength(); }
+    design.border_strength = design.border_strength.clamp(0.0, 1.0);
+    if !design.animation_intensity.is_finite() { design.animation_intensity = default_animation_intensity(); }
+    design.animation_intensity = design.animation_intensity.clamp(0.0, 1.0);
+    if design.font_family != "Стандартный" && design.font_family != "Моноширинный" {
+        design.font_family = "Стандартный".to_owned();
+    }
+    design.weather_city = design.weather_city.trim().chars().take(100).collect();
+    if design.weather_city.is_empty() {
+        design.weather_city = default_weather_city();
+    }
+    normalize_widget_config(design);
+    // Only the six tabs supported by the native island renderer may enter an imported profile.
+    const ALLOWED_TABS: [&str; 6] = ["Обзор", "Заметки", "События", "Фокус", "Музыка", "Задачи"];
+    design.island_tabs.retain(|tab| ALLOWED_TABS.contains(&tab.as_str()));
+    design.island_tabs.truncate(ALLOWED_TABS.len());
+    if design.island_tabs.is_empty() {
+        design.island_tabs = DesignSettings::default().island_tabs;
+    }
+}
+
+impl DesignProfileStore {
+    fn normalize(&mut self) {
+        self.schema_version = DESIGN_PROFILE_SCHEMA_VERSION;
+        let mut ids = std::collections::HashSet::new();
+        self.profiles.retain_mut(|profile| {
+            profile.id = profile.id.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(48).collect();
+            profile.name = profile.name.trim().chars().take(40).collect();
+            if profile.id.is_empty() || profile.name.is_empty() || !ids.insert(profile.id.clone()) { return false; }
+            normalize_design_settings(&mut profile.design);
+            true
+        });
+        self.profiles.truncate(MAX_DESIGN_PROFILES);
+        if self.profiles.is_empty() { self.profiles.push(DesignProfile::default()); }
+        if !self.profiles.iter().any(|profile| profile.id == self.active_profile_id) {
+            self.active_profile_id = self.profiles[0].id.clone();
+        }
+    }
+
+    fn import_design_json(json: &str) -> Result<DesignSettings, String> {
+        if json.len() > 262144 { return Err("Файл оформления превышает 256 КБ".to_owned()); }
+        let mut design: DesignSettings = serde_json::from_str(json)
+            .map_err(|error| format!("Некорректный JSON оформления: {error}"))?;
+        normalize_design_settings(&mut design);
+        Ok(design)
+    }
+
+    fn export_design_json(design: &DesignSettings) -> Result<String, String> {
+        let mut normalized = design.clone();
+        normalize_design_settings(&mut normalized);
+        serde_json::to_string_pretty(&normalized).map_err(|error| format!("Не удалось экспортировать оформление: {error}"))
+    }
+
+    fn add_profile(&mut self, name: &str, design: &DesignSettings) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 { return Err("Название профиля должно содержать от 1 до 40 символов".to_owned()); }
+        if self.profiles.len() >= MAX_DESIGN_PROFILES { return Err(format!("Можно создать не более {MAX_DESIGN_PROFILES} профилей")); }
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let mut id = format!("profile-{nonce:x}");
+        let mut suffix = 1_u32;
+        while self.profiles.iter().any(|profile| profile.id == id) {
+            id = format!("profile-{nonce:x}-{suffix}");
+            suffix = suffix.saturating_add(1);
+        }
+        let mut design = design.clone();
+        normalize_design_settings(&mut design);
+        self.profiles.push(DesignProfile { id: id.clone(), name: name.to_owned(), design });
+        self.active_profile_id = id.clone();
+        Ok(id)
+    }
+
+    fn activate(&mut self, id: &str) -> Option<DesignSettings> {
+        let profile = self.profiles.iter().find(|profile| profile.id == id)?;
+        self.active_profile_id = id.to_owned();
+        Some(profile.design.clone())
+    }
+
+    fn rename_profile(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err("Название профиля должно содержать от 1 до 40 символов".to_owned());
+        }
+        let profile = self.profiles.iter_mut().find(|profile| profile.id == id)
+            .ok_or_else(|| "Профиль не найден".to_owned())?;
+        profile.name = name.to_owned();
+        Ok(())
+    }
+
+    fn update_active_design(&mut self, design: &DesignSettings) {
+        if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == self.active_profile_id) {
+            profile.design = design.clone();
+            normalize_design_settings(&mut profile.design);
+        }
+    }
+
+    fn reset_profile(&mut self, id: &str) -> Option<DesignSettings> {
+        let profile = self.profiles.iter_mut().find(|profile| profile.id == id)?;
+        profile.design = DesignSettings::default();
+        self.active_profile_id = id.to_owned();
+        Some(profile.design.clone())
+    }
+
+    fn remove_profile(&mut self, id: &str) -> bool {
+        if self.profiles.len() <= 1 { return false; }
+        let previous = self.profiles.len();
+        self.profiles.retain(|profile| profile.id != id);
+        if self.profiles.len() == previous { return false; }
+        if !self.profiles.iter().any(|profile| profile.id == self.active_profile_id) {
+            self.active_profile_id = self.profiles[0].id.clone();
+        }
+        true
+    }
+}
+
+fn design_profiles_path() -> PathBuf {
+    settings_path().with_file_name("design-profiles.json")
+}
+fn load_design_profiles() -> DesignProfileStore {
+    load_design_profiles_from(&design_profiles_path())
+}
+
+/// Load profiles without discarding the legacy settings file when the profile
+/// store is missing or cannot be recovered. This also handles interrupted first
+/// migrations and corrupt profile files with no usable backup.
+fn load_design_profiles_with_legacy_settings(
+    path: &std::path::Path,
+    legacy_design: &DesignSettings,
+) -> (DesignProfileStore, DesignSettings) {
+    let backup = path.with_extension("json.bak");
+    let has_compatible_store =
+        read_compatible_design_profiles(path).is_some()
+            || read_compatible_design_profiles(&backup).is_some();
+
+    let mut store = load_design_profiles_from(path);
+    if !has_compatible_store {
+        if let Some(default_profile) = store.profiles.iter_mut().find(|profile| profile.id == "default") {
+            default_profile.design = legacy_design.clone();
+            normalize_design_settings(&mut default_profile.design);
+        }
+        // A future-schema file deliberately blocks this write. The in-memory
+        // legacy design is still retained for this session rather than replaced
+        // with defaults; the newer file remains untouched.
+        let _ = save_design_profiles_to(path, &store);
+        return (store, legacy_design.clone());
+    }
+
+    let design = store.profiles
+        .iter()
+        .find(|profile| profile.id == store.active_profile_id)
+        .map(|profile| profile.design.clone())
+        .unwrap_or_else(|| legacy_design.clone());
+    (store, design)
+}
+fn save_design_profiles(store: &DesignProfileStore) -> Result<(), String> {
+    save_design_profiles_to(&design_profiles_path(), store)
+}
+
+fn read_compatible_design_profiles(path: &std::path::Path) -> Option<DesignProfileStore> {
+    let bytes = std::fs::read(path).ok()?;
+    let store = serde_json::from_slice::<DesignProfileStore>(&bytes).ok()?;
+    if store.schema_version > DESIGN_PROFILE_SCHEMA_VERSION {
+        return None;
+    }
+    Some(store)
+}
+
+fn load_design_profiles_from(path: &std::path::Path) -> DesignProfileStore {
+    let backup = path.with_extension("json.bak");
+    let recovered = read_compatible_design_profiles(path)
+        .or_else(|| read_compatible_design_profiles(&backup));
+    let mut store = recovered.unwrap_or_default();
+    store.normalize();
+    store
+}
+fn profile_file_has_future_schema(path: &std::path::Path) -> bool {
+    std::fs::read(path).ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| value.get("schema_version").and_then(serde_json::Value::as_u64))
+        .is_some_and(|version| version > DESIGN_PROFILE_SCHEMA_VERSION as u64)
+}
+
+fn save_design_profiles_to(path: &std::path::Path, store: &DesignProfileStore) -> Result<(), String> {
+    let backup = path.with_extension("json.bak");
+    if profile_file_has_future_schema(path) || profile_file_has_future_schema(&backup) {
+        return Err("Файл профилей или его резервная копия созданы более новой версией приложения; сохранение заблокировано для защиты данных".to_owned());
+    }
+    std::fs::create_dir_all(path.parent().ok_or("Нет каталога профилей")?)
+        .map_err(|error| format!("Не удалось создать каталог профилей: {error}"))?;
+    let mut normalized = store.clone();
+    normalized.normalize();
+    let bytes = serde_json::to_vec_pretty(&normalized)
+        .map_err(|error| format!("Не удалось сериализовать профили: {error}"))?;
+
+    let temp = path.with_extension("json.tmp");
+    let mut temp_file = std::fs::OpenOptions::new().create(true).truncate(true).write(true).open(&temp)
+        .map_err(|error| format!("Не удалось открыть временный файл профилей: {error}"))?;
+    if let Err(error) = std::io::Write::write_all(&mut temp_file, &bytes).and_then(|_| temp_file.sync_all()) {
+        drop(temp_file);
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Не удалось завершить запись временного файла профилей: {error}"));
+    }
+    drop(temp_file);
+
+    let mut moved_primary_to_backup = false;
+    if path.exists() {
+        if read_compatible_design_profiles(path).is_some() {
+            if backup.exists() {
+                std::fs::remove_file(&backup).map_err(|error| {
+                    let _ = std::fs::remove_file(&temp);
+                    format!("Не удалось подготовить резервную копию профилей: {error}")
+                })?;
+            }
+            if let Err(error) = std::fs::rename(path, &backup) {
+                let _ = std::fs::remove_file(&temp);
+                return Err(format!("Не удалось создать резервную копию профилей: {error}"));
+            }
+            moved_primary_to_backup = true;
+        } else {
+            if backup.exists() && read_compatible_design_profiles(&backup).is_none() {
+                std::fs::remove_file(&backup).map_err(|error| {
+                    let _ = std::fs::remove_file(&temp);
+                    format!("Не удалось удалить повреждённую резервную копию профилей: {error}")
+                })?;
+            }
+            std::fs::remove_file(path).map_err(|error| {
+                let _ = std::fs::remove_file(&temp);
+                format!("Не удалось заменить повреждённые профили: {error}")
+            })?;
+        }
+    }
+    if let Err(error) = std::fs::rename(&temp, path) {
+        if moved_primary_to_backup && !path.exists() {
+            let _ = std::fs::rename(&backup, path);
+        }
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("Не удалось завершить сохранение профилей: {error}"));
+    }
+    Ok(())
+}
+
 fn island_position_path() -> PathBuf {
     settings_path().with_file_name("island-position.json")
 }
@@ -1269,9 +1587,9 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run").map_err(|e| e.to_string())?;
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        key.set_value("DynamicIslandRU-Rust", &format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
+        key.set_value(&format!("DynamicIslandRU-Rust{}", app_identity_suffix(APP_VERSION)), &format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
     } else {
-        match key.delete_value("DynamicIslandRU-Rust") { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
+        match key.delete_value(&format!("DynamicIslandRU-Rust{}", app_identity_suffix(APP_VERSION))) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
     }
 }
 #[cfg(not(windows))]
@@ -1280,7 +1598,7 @@ fn set_autostart(_: bool) -> Result<(), String> { Err("Доступно толь
 fn get_autostart() -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
-        .and_then(|k| k.get_value::<String, _>("DynamicIslandRU-Rust")).is_ok()
+        .and_then(|k| k.get_value::<String, _>(&format!("DynamicIslandRU-Rust{}", app_identity_suffix(APP_VERSION)))).is_ok()
 }
 #[cfg(not(windows))]
 fn get_autostart() -> bool { false }
@@ -1499,10 +1817,8 @@ unsafe extern "system" {
 
 #[cfg(windows)]
 fn acquire_single_instance() -> Option<SingleInstanceGuard> {
-    let name: Vec<u16> = "Local\\DynamicIslandRU-Rust-SingleInstance"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let mutex_name = format!("Local\\DynamicIslandRU-Rust-SingleInstance{}", app_identity_suffix(APP_VERSION));
+    let name: Vec<u16> = mutex_name.encode_utf16().chain(std::iter::once(0)).collect();
     let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr()) };
     if handle.is_null() {
         return None;
@@ -1596,6 +1912,8 @@ struct DynamicIslandApp {
     #[cfg(windows)]
     notification_last_poll: Instant,
     notification_initial_snapshot_loaded: bool,
+    notification_persistence: notifications::NotificationPersistenceState,
+    notification_last_persistence_retry: Option<Instant>,
     notification_toast_queue: VecDeque<notifications::NotificationItem>,
     notification_active_toast: Option<notifications::NotificationItem>,
     notification_toast_started_at: Option<Instant>,
@@ -1606,6 +1924,12 @@ struct DynamicIslandApp {
     island_tab_state: Arc<Mutex<String>>,
     island_tabs: Arc<Mutex<Vec<String>>>,
     design: DesignSettings,
+    design_profiles: DesignProfileStore,
+    profile_selected_id: String,
+    profile_name_input: String,
+    profile_import_json: String,
+    profile_preview_original: Option<DesignSettings>,
+    profile_reset_confirm: bool,
     data: AppData,
     task_input: String,
     calendar_date: String,
@@ -1649,8 +1973,27 @@ struct DynamicIslandApp {
 }
 
 impl DynamicIslandApp {
+    fn persist_design_and_profile(&mut self) -> Result<(), String> {
+        self.design_profiles.update_active_design(&self.design);
+        // design-profiles.json is authoritative; settings.json is a compatibility mirror.
+        save_design_profiles(&self.design_profiles)?;
+        save_design(&self.design).map_err(|error| {
+            format!("Профиль сохранён, но совместимая копия settings.json не обновлена: {error}")
+        })
+    }
+
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let design = load_design();
+        let legacy_design = load_design();
+        let profiles_path = design_profiles_path();
+        let (mut design_profiles, mut design) =
+            load_design_profiles_with_legacy_settings(&profiles_path, &legacy_design);
+        if profiles_path.exists()
+            && (read_compatible_design_profiles(&profiles_path).is_some()
+                || read_compatible_design_profiles(&profiles_path.with_extension("json.bak")).is_some())
+        {
+            let _ = save_design(&design);
+        }
+        let profile_selected_id = design_profiles.active_profile_id.clone();
         apply_app_style(&cc.egui_ctx, &design);
 
         let update_status = Arc::new(Mutex::new("Проверяю GitHub при запуске…".to_owned()));
@@ -1718,6 +2061,8 @@ impl DynamicIslandApp {
             #[cfg(windows)]
             notification_last_poll: Instant::now(),
             notification_initial_snapshot_loaded: false,
+            notification_persistence: notifications::NotificationPersistenceState::default(),
+            notification_last_persistence_retry: None,
             notification_toast_queue: VecDeque::new(),
             notification_active_toast: None,
             notification_toast_started_at: None,
@@ -1728,6 +2073,12 @@ impl DynamicIslandApp {
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
             design,
+            design_profiles,
+            profile_selected_id,
+            profile_name_input: String::new(),
+            profile_import_json: String::new(),
+            profile_preview_original: None,
+            profile_reset_confirm: false,
             data,
             task_input: String::new(),
             calendar_date: Local::now().format("%Y-%m-%d").to_string(),
@@ -1969,9 +2320,15 @@ impl DynamicIslandApp {
                 self.notification_toast_started_at = None;
                 self.notification_toast_until = None;
             }
+            // Pruning changes persisted history too; retain dirty state on write failure
+            // so the independent persistence retry can finish the cleanup.
+            self.notification_persistence.mark_dirty();
             self.data_status = match save_app_data(&self.data) {
-                Ok(()) => "Срок хранения старых уведомлений истёк; история обновлена".to_owned(),
-                Err(error) => format!("Не удалось сохранить очистку старых уведомлений: {error}"),
+                Ok(()) => {
+                    self.notification_persistence.mark_saved();
+                    "Срок хранения старых уведомлений истёк; история обновлена".to_owned()
+                }
+                Err(error) => format!("Не удалось сохранить очистку старых уведомлений; повторим попытку: {error}"),
             };
         }
 
@@ -1993,8 +2350,6 @@ impl DynamicIslandApp {
             self.notification_poll_operation = None;
             match result {
                 Ok(items) => {
-                    let mut changed = false;
-                    let mut imported_windows_ids = Vec::new();
                     let count = items.Size().unwrap_or(0);
                     for index in 0..count {
                         let Ok(notification) = items.GetAt(index) else { continue; };
@@ -2002,52 +2357,87 @@ impl DynamicIslandApp {
                             let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
                             if self.data.notification_center.ingest(item.clone(), now) {
-                                changed = true;
-                                let should_queue_toast = self.data.notification_center.should_surface(&item);
+                                // Keep the save pending until a local write succeeds. A transient
+                                // disk error must not turn the next poll into a silent duplicate.
+                                self.notification_persistence.record_ingested(
+                                    if self.notification_initial_snapshot_loaded { windows_id } else { None },
+                                );
                                 // The first listener snapshot is existing Windows history, not new activity.
-                                if self.notification_initial_snapshot_loaded && should_queue_toast {
-                                    if self.notification_toast_queue.len() < 20 {
-                                        self.notification_toast_queue.push_back(item);
-                                    }
-                                }
-                                if self.notification_initial_snapshot_loaded {
-                                    if let Some(id) = windows_id {
-                                        imported_windows_ids.push(id);
-                                    }
+                                if notifications::enqueue_toast(
+                                    &mut self.notification_toast_queue,
+                                    item.clone(),
+                                    self.notification_initial_snapshot_loaded,
+                                    &self.data.notification_center,
+                                ) {
+                                    // A fresh notification must be surfaced even when the
+                                    // island was hidden; keep the app and island mutually exclusive.
+                                    // The native window remains responsible for fullscreen suppression.
+                                    self.island_open.store(true, Ordering::SeqCst);
+                                    self.hide_root_after_island_open = true;
+                                    ctx.request_repaint();
                                 }
                             }
                         }
                     }
                     self.notification_initial_snapshot_loaded = true;
-                    if changed {
-                        match save_app_data(&self.data) {
-                            Ok(()) => {
-                                self.data_status = "Получены и сохранены уведомления Windows".to_owned();
-                                // Never remove the Windows copy until the local history is safely persisted.
-                                if self.data.notification_center.auto_remove_windows && !imported_windows_ids.is_empty() {
-                                    match UserNotificationListener::Current() {
-                                        Ok(listener) => {
-                                            for id in imported_windows_ids {
-                                                if let Err(error) = listener.RemoveNotification(id) {
-                                                    self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
-                                                }
-                                            }
-                                        }
+                }
+                Err(error) => {
+                    self.notification_access_status =
+                        format!("Не удалось прочитать уведомления Windows: {error}");
+                }
+            }
+        }
+        
+        // Retry persistence independently of the WinRT listener. A failed disk write
+        // must be retried even if notification access is later unavailable.
+        let persistence_retry_due = self.notification_last_persistence_retry
+            .map(|last| last.elapsed() >= Duration::from_secs(3))
+            .unwrap_or(true);
+        if persistence_retry_due
+            && (self.notification_persistence.needs_save()
+                || !self.notification_persistence.pending_windows_removals().is_empty())
+        {
+            self.notification_last_persistence_retry = Some(Instant::now());
+            if self.notification_persistence.needs_save() {
+                match save_app_data(&self.data) {
+                    Ok(()) => {
+                        self.notification_persistence.mark_saved();
+                        self.data_status = "Получены и сохранены уведомления Windows".to_owned();
+                    }
+                    Err(error) => {
+                        self.data_status = format!("Не удалось сохранить уведомления; повторим попытку: {error}");
+                    }
+                }
+            }
+
+            if !self.notification_persistence.needs_save() {
+                if self.data.notification_center.auto_remove_windows {
+                    let pending_ids = self.notification_persistence.pending_windows_removals().to_vec();
+                    if !pending_ids.is_empty() {
+                        match UserNotificationListener::Current() {
+                            Ok(listener) => {
+                                for id in pending_ids {
+                                    let local_copy_exists = self.data.notification_center.notifications
+                                        .iter().any(|item| item.windows_id == Some(id));
+                                    if !local_copy_exists {
+                                        self.notification_persistence.mark_windows_removed(id);
+                                        continue;
+                                    }
+                                    match listener.RemoveNotification(id) {
+                                        Ok(()) => self.notification_persistence.mark_windows_removed(id),
                                         Err(error) => {
-                                            self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
+                                            self.data_status = format!("История сохранена; Windows не удалось удалить уведомление {id}: {error}");
                                         }
                                     }
                                 }
                             }
                             Err(error) => {
-                                self.data_status = format!("Не удалось сохранить уведомления: {error}");
+                                self.data_status = format!("История сохранена; не удалось подключиться для очистки Windows: {error}");
                             }
                         }
                     }
-                }
-                Err(error) => {
-                    self.notification_access_status =
-                        format!("Не удалось прочитать уведомления Windows: {error}");
+                } else {
+                    self.notification_persistence.clear_pending_windows_removals();
                 }
             }
         }
@@ -2085,6 +2475,16 @@ impl DynamicIslandApp {
 
     #[cfg(windows)]
     fn advance_notification_toast(&mut self, ctx: &egui::Context) {
+        // Queue entries are snapshots: re-check them against the live history so
+        // a read/dismiss/delete action can never surface an obsolete card later.
+        if notifications::reconcile_toast_queue(
+            &mut self.notification_toast_queue,
+            &mut self.notification_active_toast,
+            &self.data.notification_center,
+        ) {
+            self.notification_toast_started_at = None;
+            self.notification_toast_until = None;
+        }
         if self.data.notification_center.do_not_disturb {
             self.notification_toast_queue.clear();
             self.notification_active_toast = None;
@@ -2758,7 +3158,9 @@ impl DynamicIslandApp {
                         });
                     if selected_index != self.selected_media_index {
                         self.selected_media_index = selected_index; self.media_selection_pending = true;
-                        let _ = self.media_commands.send(MediaCommand::SelectSession(selected_index));
+                        let selected_app = media.sessions.get(selected_index)
+                            .map(|session| session.source_app.clone()).unwrap_or_default();
+                        let _ = self.media_commands.send(MediaCommand::SelectSession(selected_app));
                     }
                 });
             });
@@ -2980,6 +3382,165 @@ impl DynamicIslandApp {
         page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Конструктор острова",
             "Соберите собственный вид: порядок карточек, виджеты и оформление", accent);
 
+        // Профили оформления хранятся отдельно от задач, заметок, календаря и уведомлений.
+        glass_panel(ui, accent, 18, |ui| {
+            ui.label(egui::RichText::new("ПРОФИЛИ ОФОРМЛЕНИЯ").size(10.0).strong().color(accent));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                egui::ComboBox::from_id_salt("design-profile-selector")
+                    .selected_text(self.design_profiles.profiles.iter()
+                        .find(|profile| profile.id == self.profile_selected_id)
+                        .map(|profile| profile.name.as_str()).unwrap_or("Профиль"))
+                    .show_ui(ui, |ui| {
+                        for profile in &self.design_profiles.profiles {
+                            ui.selectable_value(&mut self.profile_selected_id, profile.id.clone(), &profile.name);
+                        }
+                    });
+                if ui.button("Применить").clicked() {
+                    if let Some(design) = self.design_profiles.activate(&self.profile_selected_id) {
+                        self.design = design;
+                        self.profile_preview_original = None;
+                        apply_app_style(ui.ctx(), &self.design);
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                        self.settings_status = match self.persist_design_and_profile() {
+                            Ok(()) => "Профиль оформления применён".to_owned(),
+                            Err(error) => format!("Профиль применён, ошибка сохранения: {error}"),
+                        };
+                    }
+                }
+                if ui.button("Предпросмотр").clicked() {
+                    if let Some(profile) = self.design_profiles.profiles.iter().find(|profile| profile.id == self.profile_selected_id) {
+                        if self.profile_preview_original.is_none() { self.profile_preview_original = Some(self.design.clone()); }
+                        self.design = profile.design.clone();
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                        apply_app_style(ui.ctx(), &self.design);
+                        self.settings_status = format!("Предпросмотр профиля «{}» — изменения пока не сохранены", profile.name);
+                    }
+                }
+                if self.profile_preview_original.is_some() && ui.button("Отменить предпросмотр").clicked() {
+                    if let Some(previous) = self.profile_preview_original.take() {
+                        self.design = previous;
+                        self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                        apply_app_style(ui.ctx(), &self.design);
+                        self.settings_status = "Предпросмотр отменён".to_owned();
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Название");
+                ui.add(egui::TextEdit::singleline(&mut self.profile_name_input).desired_width(180.0).hint_text("Например, Ночной"));
+                if ui.button("Создать из текущего").clicked() {
+                    match self.design_profiles.add_profile(&self.profile_name_input, &self.design) {
+                        Ok(id) => {
+                            self.profile_selected_id = id;
+                            self.profile_name_input.clear();
+                            self.profile_preview_original = None;
+                            self.settings_status = match save_design_profiles(&self.design_profiles) {
+                                Ok(()) => "Новый профиль создан".to_owned(),
+                                Err(error) => format!("Профиль создан, но не сохранён: {error}"),
+                            };
+                        }
+                        Err(error) => self.settings_status = error,
+                    }
+                }
+                if ui.button("Переименовать выбранный").clicked() {
+                    match self.design_profiles.rename_profile(&self.profile_selected_id, &self.profile_name_input) {
+                        Ok(()) => {
+                            self.profile_name_input.clear();
+                            self.settings_status = match save_design_profiles(&self.design_profiles) {
+                                Ok(()) => "Название профиля обновлено".to_owned(),
+                                Err(error) => format!("Название изменено, но не сохранено: {error}"),
+                            };
+                        }
+                        Err(error) => self.settings_status = error,
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if !self.profile_reset_confirm && ui.button("Сбросить выбранный профиль").clicked() {
+                    self.profile_reset_confirm = true;
+                }
+                if self.profile_reset_confirm {
+                    ui.label("Вернуть выбранному профилю стандартное оформление?");
+                    if ui.button("Подтвердить сброс").clicked() {
+                        if let Some(design) = self.design_profiles.reset_profile(&self.profile_selected_id) {
+                            self.design = design;
+                            apply_app_style(ui.ctx(), &self.design);
+                            self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                            self.profile_preview_original = None;
+                            self.settings_status = match self.persist_design_and_profile() {
+                                Ok(()) => "Оформление выбранного профиля сброшено".to_owned(),
+                                Err(error) => format!("Сброс выполнен, ошибка сохранения: {error}"),
+                            };
+                        }
+                        self.profile_reset_confirm = false;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        self.profile_reset_confirm = false;
+                    }
+                }
+                if ui.button("Удалить выбранный").clicked() {
+                    if self.design_profiles.remove_profile(&self.profile_selected_id) {
+                        self.profile_selected_id = self.design_profiles.active_profile_id.clone();
+                        if let Some(design) = self.design_profiles.activate(&self.profile_selected_id) {
+                            self.design = design;
+                            apply_app_style(ui.ctx(), &self.design);
+                            self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                        }
+                        self.profile_preview_original = None;
+                        self.settings_status = match self.persist_design_and_profile() {
+                            Ok(()) => "Профиль удалён".to_owned(),
+                            Err(error) => format!("Профиль удалён, но сохранён не полностью: {error}"),
+                        };
+                    } else {
+                        self.settings_status = "Нельзя удалить последний профиль".to_owned();
+                    }
+                }
+                if ui.button("Экспорт выбранного в буфер").clicked() {
+                    if let Some(profile) = self.design_profiles.profiles.iter().find(|profile| profile.id == self.profile_selected_id) {
+                        match DesignProfileStore::export_design_json(&profile.design) {
+                            Ok(json) => {
+                                ui.ctx().copy_text(json);
+                                self.settings_status = "JSON оформления скопирован в буфер обмена".to_owned();
+                            }
+                            Err(error) => self.settings_status = error,
+                        }
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("ИМПОРТ JSON").size(10.0).strong().color(accent));
+            ui.add(egui::TextEdit::multiline(&mut self.profile_import_json)
+                .desired_rows(4).desired_width(f32::INFINITY)
+                .hint_text("Вставьте сюда JSON, экспортированный из Dynamic Island RU"));
+            if ui.button("Импортировать как новый профиль").clicked() {
+                match DesignProfileStore::import_design_json(&self.profile_import_json) {
+                    Ok(imported) => {
+                        let suggested_name = if self.profile_name_input.trim().is_empty() { "Импортированный" } else { self.profile_name_input.trim() };
+                        match self.design_profiles.add_profile(suggested_name, &imported) {
+                            Ok(id) => {
+                                self.profile_selected_id = id;
+                                self.design = imported;
+                                apply_app_style(ui.ctx(), &self.design);
+                                self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
+                                self.profile_preview_original = None;
+                                self.profile_import_json.clear();
+                                self.profile_name_input.clear();
+                                self.settings_status = match self.persist_design_and_profile() {
+                                    Ok(()) => "Оформление импортировано и применено".to_owned(),
+                                    Err(error) => format!("Оформление применено, ошибка сохранения: {error}"),
+                                };
+                            }
+                            Err(error) => self.settings_status = error,
+                        }
+                    }
+                    Err(error) => self.settings_status = error,
+                }
+            }
+            ui.label(egui::RichText::new(format!("Профилей: {} / {}", self.design_profiles.profiles.len(), MAX_DESIGN_PROFILES))
+                .size(10.0).color(Color32::from_rgb(150, 164, 184)));
+        });
+
         // Live visual mock-up of the island, using the current saved card order and visibility.
         glass_panel(ui, accent, 20, |ui| {
             ui.horizontal(|ui| {
@@ -3148,7 +3709,7 @@ impl DynamicIslandApp {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new("Сохранить конфигурацию").fill(accent)).clicked() {
                         self.island_tabs = Arc::new(Mutex::new(self.design.island_tabs.clone()));
-                        self.settings_status = match save_design(&self.design) {
+                        self.settings_status = match self.persist_design_and_profile() {
                             Ok(()) => "Конфигурация острова сохранена".to_owned(),
                             Err(error) => format!("Ошибка сохранения: {error}"),
                         };
@@ -3203,7 +3764,7 @@ impl DynamicIslandApp {
             ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
             if ui.add(egui::Button::new("Применить и сохранить всё оформление").fill(accent)).clicked() {
                 apply_app_style(ui.ctx(), &self.design);
-                self.settings_status = match save_design(&self.design) {
+                self.settings_status = match self.persist_design_and_profile() {
                     Ok(()) => "Оформление острова сохранено".to_owned(),
                     Err(error) => format!("Ошибка сохранения: {error}"),
                 };
@@ -3214,13 +3775,13 @@ impl DynamicIslandApp {
         });
 
         let current_design = serde_json::to_vec(&self.design).ok();
-        if current_design != original_design {
+        if current_design != original_design && self.profile_preview_original.is_none() {
             #[cfg(windows)]
             {
                 self.compact_widget_page = 0;
                 self.full_widget_page = 0;
             }
-            self.settings_status = match save_design(&self.design) {
+            self.settings_status = match self.persist_design_and_profile() {
                 Ok(()) => "Изменения конструктора автоматически сохранены".to_owned(),
                 Err(error) => format!("Не удалось сохранить настройки: {error}"),
             };
@@ -3262,7 +3823,7 @@ impl DynamicIslandApp {
                     let city = self.weather_city_input.trim().to_owned();
                     self.design.weather_city = city.clone();
                     let send_result = self.weather_commands.send(city);
-                    self.settings_status = match (send_result, save_design(&self.design)) {
+                    self.settings_status = match (send_result, self.persist_design_and_profile()) {
                         (Ok(()), Ok(())) => "Город сохранён. Погода обновляется в фоне.".to_owned(),
                         (Err(error), _) => format!("Не удалось передать запрос погоде: {error}"),
                         (_, Err(error)) => format!("Город применён, но настройки не сохранены: {error}"),
@@ -3333,8 +3894,11 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("О ПРОГРАММЕ").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             ui.label(egui::RichText::new("Dynamic Island RU").size(16.0).strong().color(Color32::WHITE));
+            ui.label(egui::RichText::new("PROJECT OVERLORD").size(11.0).strong().color(accent));
             ui.label(format!("Версия: {}", APP_VERSION));
-            ui.label("Автор проекта: Dem1seRem1se");
+            ui.label("Владелец и автор проекта: Dem1seRem1se");
+            ui.label("Основной ИИ-разработчик: Саныч (ChatGPT, GPT-6)");
+            ui.label("Приглашённый консультант: Клодыч Лимитыч (Claude)");
             ui.hyperlink_to("Исходный код на GitHub", "https://github.com/Dem1seRem1se/DinamicIslandRU");
             ui.label("Лицензия: MIT");
         });
@@ -4217,7 +4781,7 @@ impl DynamicIslandApp {
                             }
                         }
                         if changed {
-                            if let Err(error) = save_design(&self.design) { self.settings_status = error; }
+                            if let Err(error) = self.persist_design_and_profile() { self.settings_status = error; }
                         }
                     }
                     Action::RemoveTab(tab) => {
@@ -4232,7 +4796,7 @@ impl DynamicIslandApp {
                             }
                         }
                         if changed {
-                            if let Err(error) = save_design(&self.design) { self.settings_status = error; }
+                            if let Err(error) = self.persist_design_and_profile() { self.settings_status = error; }
                         }
                     }
                 }
@@ -4404,6 +4968,14 @@ mod app_data_tests {
             is_playing,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn beta_build_uses_isolated_storage_autostart_and_instance_identity() {
+        assert_eq!(app_data_directory_name("0.7.0-beta.1"), "DynamicIslandRU-Rust-Beta");
+        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-Beta");
+        assert_eq!(app_data_directory_name("0.6.0"), "DynamicIslandRU-Rust");
+        assert_eq!(app_identity_suffix("0.6.0"), "");
     }
 
     #[test]
@@ -4910,6 +5482,221 @@ mod app_data_tests {
         assert_eq!(design.accent, [166, 181, 202]);
     }
 
+
+    #[test]
+    fn corrupt_profile_store_without_backup_migrates_legacy_settings() {
+        let path = temporary_settings_path().with_file_name("profiles-corrupt-no-backup.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{truncated profile json").unwrap();
+
+        let mut legacy = DesignSettings::default();
+        legacy.accent = [17, 83, 149];
+        legacy.opacity = 0.73;
+
+        let (store, active_design) = load_design_profiles_with_legacy_settings(&path, &legacy);
+
+        assert_eq!(active_design.accent, [17, 83, 149]);
+        assert_eq!(active_design.opacity, 0.73);
+        assert_eq!(store.profiles[0].design.accent, [17, 83, 149]);
+        let repaired = read_compatible_design_profiles(&path)
+            .expect("legacy settings should be migrated into a valid profile store");
+        assert_eq!(repaired.profiles[0].design.accent, [17, 83, 149]);
+
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profiles_round_trip_and_keep_independent_designs() {
+        let path = temporary_settings_path().with_file_name("profiles-test.json");
+        let mut store = DesignProfileStore::default();
+        let mut emerald = DesignSettings::default();
+        apply_island_preset(&mut emerald, IslandPreset::Emerald);
+        let id = store.add_profile("Изумруд", &emerald).expect("profile should be created");
+        save_design_profiles_to(&path, &store).expect("profiles should save");
+        let mut loaded = load_design_profiles_from(&path);
+        let restored = loaded.activate(&id).expect("profile should exist");
+        assert_eq!(restored.accent, emerald.accent);
+        assert_eq!(loaded.profiles.len(), 2);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profile_import_validates_and_clamps_untrusted_values() {
+        let mut design = DesignSettings::default();
+        design.opacity = 5.0;
+        design.font_size = 100.0;
+        let json = serde_json::to_string(&design).unwrap();
+        let imported = DesignProfileStore::import_design_json(&json).expect("valid design should import");
+        assert_eq!(imported.opacity, 1.0);
+        assert_eq!(imported.font_size, 24.0);
+        assert!(DesignProfileStore::import_design_json("{broken").is_err());
+    }
+
+    #[test]
+    fn design_profile_import_discards_unknown_tabs_and_restores_empty_city() {
+        let mut design = DesignSettings::default();
+        design.island_tabs = vec!["Обзор".to_owned(), "Вкладка-инъекция".to_owned(), "Музыка".to_owned()];
+        design.weather_city = "   ".to_owned();
+        let json = serde_json::to_string(&design).unwrap();
+        let imported = DesignProfileStore::import_design_json(&json).expect("profile should import");
+        assert_eq!(imported.island_tabs, vec!["Обзор".to_owned(), "Музыка".to_owned()]);
+        assert_eq!(imported.weather_city, default_weather_city());
+    }
+
+    #[test]
+    fn design_profile_rename_validates_name() {
+        let mut store = DesignProfileStore::default();
+        assert!(store.rename_profile("default", "  ").is_err());
+        assert!(store.rename_profile("default", "Ночной режим").is_ok());
+        assert_eq!(store.profiles[0].name, "Ночной режим");
+    }
+
+    #[test]
+    fn design_profile_json_export_import_round_trip() {
+        let mut design = DesignSettings::default();
+        apply_island_preset(&mut design, IslandPreset::Violet);
+        let json = DesignProfileStore::export_design_json(&design).expect("export should work");
+        let imported = DesignProfileStore::import_design_json(&json).expect("import should work");
+        assert_eq!(imported.accent, design.accent);
+        assert_eq!(imported.font_family, design.font_family);
+    }
+
+    #[test]
+    fn future_profile_schema_is_not_overwritten_by_older_app() {
+        let path = temporary_settings_path().with_file_name("profiles-future-schema.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let future = br#"{ "schema_version": 999, "active_profile_id": "future", "profiles": [] }"#;
+        std::fs::write(&path, future).unwrap();
+        let loaded = load_design_profiles_from(&path);
+        assert_eq!(loaded.schema_version, DESIGN_PROFILE_SCHEMA_VERSION);
+        assert!(save_design_profiles_to(&path, &loaded).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), future.to_vec());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profiles_load_from_backup_when_primary_is_corrupt() {
+        let path = temporary_settings_path().with_file_name("profiles-recovery.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let backup = path.with_extension("json.bak");
+        let mut expected = DesignProfileStore::default();
+        expected.profiles[0].name = "Резервная тема".to_owned();
+        std::fs::write(&path, "{broken").unwrap();
+        std::fs::write(&backup, serde_json::to_vec(&expected).unwrap()).unwrap();
+        let loaded = load_design_profiles_from(&path);
+        assert_eq!(loaded.profiles[0].name, "Резервная тема");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profiles_recovery_keeps_backup_and_ignores_stale_temp_file() {
+        let path = temporary_settings_path().with_file_name("profiles-crash-recovery.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let backup = path.with_extension("json.bak");
+        let temp = path.with_extension("json.tmp");
+
+        let mut recovered = DesignProfileStore::default();
+        recovered.profiles[0].name = "Последняя сохранённая тема".to_owned();
+        std::fs::write(&path, b"{truncated").unwrap();
+        std::fs::write(&backup, serde_json::to_vec(&recovered).unwrap()).unwrap();
+
+        let mut stale = DesignProfileStore::default();
+        stale.profiles[0].name = "Незавершённая тема".to_owned();
+        std::fs::write(&temp, serde_json::to_vec(&stale).unwrap()).unwrap();
+
+        let loaded = load_design_profiles_from(&path);
+        assert_eq!(loaded.profiles[0].name, "Последняя сохранённая тема");
+
+        let mut next = loaded.clone();
+        next.profiles[0].name = "Новая сохранённая тема".to_owned();
+        save_design_profiles_to(&path, &next).expect("recovery save should succeed");
+
+        let primary = read_compatible_design_profiles(&path).unwrap();
+        let preserved_backup = read_compatible_design_profiles(&backup).unwrap();
+        assert_eq!(primary.profiles[0].name, "Новая сохранённая тема");
+        assert_eq!(preserved_backup.profiles[0].name, "Последняя сохранённая тема");
+        assert!(!temp.exists(), "stale temporary file should be replaced or removed");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn design_profiles_save_keeps_previous_valid_store_as_backup() {
+        let path = temporary_settings_path().with_file_name("profiles-rotation.json");
+        let mut first = DesignProfileStore::default();
+        first.profiles[0].name = "Первая тема".to_owned();
+        save_design_profiles_to(&path, &first).expect("initial profile store should save");
+        let mut second = first.clone();
+        second.profiles[0].name = "Вторая тема".to_owned();
+        save_design_profiles_to(&path, &second).expect("updated profile store should save");
+        let primary = read_compatible_design_profiles(&path).expect("primary should be valid");
+        let backup = read_compatible_design_profiles(&path.with_extension("json.bak"))
+            .expect("previous store should be kept as backup");
+        assert_eq!(primary.profiles[0].name, "Вторая тема");
+        assert_eq!(backup.profiles[0].name, "Первая тема");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn future_profile_schema_in_backup_blocks_profile_overwrite() {
+        let path = temporary_settings_path().with_file_name("profiles-future-backup.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let backup = path.with_extension("json.bak");
+        let future = br#"{ "schema_version": 999, "active_profile_id": "future", "profiles": [] }"#;
+        std::fs::write(&backup, future).unwrap();
+        assert!(save_design_profiles_to(&path, &DesignProfileStore::default()).is_err());
+        assert_eq!(std::fs::read(&backup).unwrap(), future.to_vec());
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn resetting_one_profile_keeps_other_profiles_unchanged() {
+        let mut store = DesignProfileStore::default();
+        let mut other = DesignSettings::default();
+        apply_island_preset(&mut other, IslandPreset::Emerald);
+        let other_id = store.add_profile("Изумруд", &other).unwrap();
+        let mut changed = other.clone();
+        changed.opacity = 0.35;
+        store.update_active_design(&changed);
+        let reset = store.reset_profile("default").expect("default profile should reset");
+        assert_eq!(reset.opacity, DesignSettings::default().opacity);
+        assert_eq!(store.active_profile_id, "default");
+        assert_eq!(store.profiles.iter().find(|p| p.id == other_id).unwrap().design.opacity, 0.35);
+    }
+
+    #[test]
+    fn design_profile_edits_update_only_the_active_profile() {
+        let mut store = DesignProfileStore::default();
+        let mut second = DesignSettings::default();
+        apply_island_preset(&mut second, IslandPreset::Emerald);
+        let second_id = store.add_profile("Изумруд", &second).unwrap();
+        let mut edited = second.clone();
+        edited.opacity = 0.42;
+        store.update_active_design(&edited);
+        assert_eq!(store.profiles[0].design.opacity, DesignSettings::default().opacity);
+        assert_eq!(store.profiles.iter().find(|p| p.id == second_id).unwrap().design.opacity, 0.42);
+    }
+
+    #[test]
+    fn design_profile_store_enforces_profile_limit() {
+        let mut store = DesignProfileStore::default();
+        for index in 1..MAX_DESIGN_PROFILES {
+            store.add_profile(&format!("Профиль {index}"), &DesignSettings::default()).unwrap();
+        }
+        assert_eq!(store.profiles.len(), MAX_DESIGN_PROFILES);
+        assert!(store.add_profile("Лишний", &DesignSettings::default()).is_err());
+    }
+
+    #[test]
+    fn design_profile_store_repairs_invalid_selection_and_preserves_one_profile() {
+        let mut store = DesignProfileStore::default();
+        store.active_profile_id = "missing".to_owned();
+        store.normalize();
+        assert_eq!(store.active_profile_id, "default");
+        assert!(!store.remove_profile("default"));
+        assert!(store.activate("default").is_some());
+    }
+
     #[test]
     fn upcoming_event_filter_compares_both_date_and_time() {
         let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()
@@ -5000,6 +5787,19 @@ mod app_data_tests {
         assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 90_000_000), (6, 6));
         assert_eq!(normalize_media_timeline(10_000_000, 71_000_000, 0), (0, 6));
         assert_eq!(normalize_media_timeline(20_000_000, 10_000_000, 15_000_000), (0, 0));
+    }
+
+    #[test]
+    fn media_timeline_handles_extreme_provider_timestamps_without_overflow() {
+        let expected = (i64::MAX / 10_000_000) as u64;
+        assert_eq!(
+            normalize_media_timeline(i64::MIN, i64::MAX, i64::MAX),
+            (expected, expected),
+        );
+        assert_eq!(
+            normalize_media_timeline(i64::MAX, i64::MIN, i64::MIN),
+            (0, 0),
+        );
     }
 
     #[test]
