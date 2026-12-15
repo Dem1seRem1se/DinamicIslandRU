@@ -100,8 +100,6 @@ fn create_system_tray(_ctx: &egui::Context) -> (Option<()>, std::sync::mpsc::Rec
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct DesignSettings {
-    #[serde(default = "default_theme_mode")]
-    theme_mode: String,
     accent: [u8; 3],
     opacity: f32,
     glow: f32,
@@ -134,38 +132,38 @@ struct DesignSettings {
 }
 
 fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
-    let light = resolved_light_theme(&design.theme_mode);
-    let theme = if light { egui::Theme::Light } else { egui::Theme::Dark };
-    ctx.set_theme(theme);
-    let mut style = (*ctx.style_of(theme)).clone();
+    // Apple-inspired macOS dark appearance: quiet surfaces, soft separators and restrained system-blue accents.
+    ctx.set_theme(egui::Theme::Dark);
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     let family = if design.font_family == "Моноширинный" {
         egui::FontFamily::Monospace
     } else {
         egui::FontFamily::Proportional
     };
     style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
-    style.visuals.dark_mode = !light;
+    style.visuals.dark_mode = true;
+    style.visuals.override_text_color = Some(Color32::from_rgb(238, 242, 249));
+    // Reuse the island's Liquid Glass language throughout the main workspace.
     let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
-    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if light { 34 } else { 82 });
-    style.visuals.override_text_color = Some(if light { Color32::from_rgb(35, 39, 49) } else { Color32::from_rgb(238, 242, 249) });
-    style.visuals.panel_fill = if light { Color32::from_rgb(242, 244, 249) } else { Color32::from_rgb(22, 26, 35) };
-    style.visuals.window_fill = if light { Color32::from_rgb(250, 251, 254) } else { Color32::from_rgb(25, 30, 41) };
-    style.visuals.extreme_bg_color = if light { Color32::from_rgb(255, 255, 255) } else { Color32::from_rgb(15, 19, 27) };
-    style.visuals.faint_bg_color = if light { Color32::from_rgb(231, 234, 242) } else { Color32::from_rgb(42, 49, 63) };
-    style.visuals.text_edit_bg_color = Some(if light { Color32::from_rgb(255, 255, 255) } else { Color32::from_rgba_unmultiplied(15, 20, 29, 220) });
-    style.visuals.widgets.noninteractive.bg_fill = if light { Color32::from_rgb(245, 246, 250) } else { Color32::from_white_alpha(12) };
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(75, 82, 98) } else { Color32::from_rgb(205, 216, 232) });
-    style.visuals.widgets.inactive.bg_fill = if light { Color32::from_rgb(235, 237, 244) } else { Color32::from_white_alpha(16) };
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(210, 214, 225) } else { Color32::from_white_alpha(38) });
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(48, 54, 68) } else { Color32::from_rgb(222, 230, 242) });
-    style.visuals.widgets.hovered.bg_fill = if light { Color32::from_rgb(225, 228, 239) } else { Color32::from_white_alpha(38) };
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(190, 195, 210) } else { Color32::from_white_alpha(82) });
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, if light { Color32::from_rgb(25, 29, 40) } else { Color32::WHITE });
+    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 82);
+    style.visuals.panel_fill = Color32::from_rgb(22, 26, 35);
+    style.visuals.window_fill = Color32::from_rgb(25, 30, 41);
+    style.visuals.extreme_bg_color = Color32::from_rgb(15, 19, 27);
+    style.visuals.faint_bg_color = Color32::from_rgb(42, 49, 63);
+    style.visuals.text_edit_bg_color = Some(Color32::from_rgba_unmultiplied(15, 20, 29, 220));
+    style.visuals.widgets.noninteractive.bg_fill = Color32::from_white_alpha(12);
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(205, 216, 232));
+    style.visuals.widgets.inactive.bg_fill = Color32::from_white_alpha(16);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(38));
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(222, 230, 242));
+    style.visuals.widgets.hovered.bg_fill = Color32::from_white_alpha(38);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(82));
+    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, Color32::WHITE);
     style.visuals.widgets.active.bg_fill = accent_fill;
     style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 170));
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, if light { Color32::from_rgb(42, 32, 70) } else { Color32::WHITE });
+    style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
     style.visuals.selection.bg_fill = accent_fill;
-    style.visuals.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(if light { 35 } else { 105 }) };
+    style.visuals.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(105) };
     style.visuals.window_corner_radius = CornerRadius::same(16);
     style.visuals.menu_corner_radius = CornerRadius::same(10);
     style.visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
@@ -175,7 +173,7 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.spacing.item_spacing = Vec2::new(10.0, 9.0);
     style.spacing.button_padding = Vec2::new(12.0, 7.0);
     style.spacing.indent = 20.0;
-    ctx.set_style_of(theme, style);
+    ctx.set_style_of(egui::Theme::Dark, style);
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -312,13 +310,10 @@ fn glass_card(
 
 /// Shared page heading used by the workspace sections.
 fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, accent: Color32) {
-    let dark = ui.visuals().dark_mode;
-    let primary = if dark { Color32::from_rgb(244, 247, 252) } else { Color32::from_rgb(31, 35, 46) };
-    let muted = if dark { Color32::from_rgb(158, 170, 188) } else { Color32::from_rgb(105, 112, 128) };
     ui.vertical(|ui| {
         ui.label(egui::RichText::new(eyebrow.to_uppercase()).size(10.0).strong().color(accent));
-        ui.label(egui::RichText::new(title).size(27.0).strong().color(primary));
-        ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
+        ui.label(egui::RichText::new(title).size(27.0).strong().color(Color32::WHITE));
+        ui.label(egui::RichText::new(subtitle).size(12.0).color(Color32::from_rgb(158, 170, 188)));
     });
     ui.add_space(16.0);
 }
@@ -326,13 +321,9 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, ac
 /// Main-window panel: use a stable graphite glass surface rather than the island's
 /// fully translucent overlay (the main window has no backdrop blur behind its widgets).
 fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl FnOnce(&mut egui::Ui)) {
-    let dark = ui.visuals().dark_mode;
-    let panel_fill = if dark { Color32::from_rgb(39, 46, 58) } else { Color32::from_rgb(255, 255, 255) };
-    let panel_stroke = if dark { Color32::from_white_alpha(42) } else { Color32::from_rgb(220, 224, 234) };
-    let top_edge = if dark { Color32::from_white_alpha(72) } else { Color32::from_white_alpha(210) };
     let frame = egui::Frame::default()
-        .fill(panel_fill)
-        .stroke(Stroke::new(1.0, panel_stroke))
+        .fill(Color32::from_rgb(39, 46, 58))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(42)))
         .corner_radius(CornerRadius::same(18))
         .inner_margin(egui::Margin::same(pad));
     let response = frame.show(ui, add_contents).response;
@@ -340,7 +331,7 @@ fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl F
     let inset = 16.0_f32.min(rect.width() * 0.2);
     ui.painter().line_segment(
         [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
-        Stroke::new(1.0, top_edge),
+        Stroke::new(1.0, Color32::from_white_alpha(72)),
     );
     ui.painter().rect_stroke(
         rect.shrink(2.0),
@@ -362,13 +353,7 @@ fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent
     } else if response.hovered() {
         painter.rect_filled(rect, 12.0, Color32::from_white_alpha(16));
     }
-    let foreground = if selected {
-        Color32::WHITE
-    } else if ui.visuals().dark_mode {
-        Color32::from_rgb(190, 198, 210)
-    } else {
-        Color32::from_rgb(78, 84, 100)
-    };
+    let foreground = if selected { Color32::WHITE } else { Color32::from_rgb(190, 198, 210) };
     let icon_center = Pos2::new(rect.left() + 26.0, rect.center().y);
     if symbol == "island" {
         painter.rect_stroke(
@@ -948,24 +933,6 @@ fn default_island_scale() -> f32 { 1.0 }
 fn default_border_strength() -> f32 { 0.55 }
 fn default_animation_intensity() -> f32 { 0.65 }
 fn default_weather_city() -> String { String::new() }
-fn default_theme_mode() -> String { "system".to_owned() }
-
-#[cfg(windows)]
-fn system_prefers_light_theme() -> bool {
-    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-    RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
-        .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
-        .map(|value| value != 0)
-        .unwrap_or(false)
-}
-
-#[cfg(not(windows))]
-fn system_prefers_light_theme() -> bool { false }
-
-fn resolved_light_theme(mode: &str) -> bool {
-    match mode { "light" => true, "dark" => false, _ => system_prefers_light_theme() }
-}
 
 #[derive(Clone, Copy)]
 enum IslandPreset { SystemBlue, Emerald, Violet, Graphite }
@@ -987,8 +954,7 @@ fn apply_island_preset(design: &mut DesignSettings, preset: IslandPreset) {
 impl Default for DesignSettings {
     fn default() -> Self {
         Self {
-            theme_mode: default_theme_mode(),
-            accent: [166, 132, 255],
+            accent: [77, 156, 255],
             opacity: 0.94,
             glow: 0.55,
             radius: 0.34,
@@ -4154,33 +4120,6 @@ impl DynamicIslandApp {
         let update_repaint_ctx = ui.ctx().clone();
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Настройки", "Внешний вид, поведение приложения и обновления", accent);
-
-        glass_panel(ui, accent, 18, |ui| {
-            ui.label(egui::RichText::new("ТЕМА ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
-            ui.add_space(8.0);
-            let previous_mode = self.design.theme_mode.clone();
-            egui::ComboBox::from_id_salt("app-theme-mode")
-                .selected_text(match self.design.theme_mode.as_str() {
-                    "light" => "Светлая",
-                    "dark" => "Тёмная",
-                    _ => "Системная",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.design.theme_mode, "system".to_owned(), "Системная");
-                    ui.selectable_value(&mut self.design.theme_mode, "dark".to_owned(), "Тёмная");
-                    ui.selectable_value(&mut self.design.theme_mode, "light".to_owned(), "Светлая");
-                });
-            if self.design.theme_mode != previous_mode {
-                apply_app_style(ui.ctx(), &self.design);
-                self.settings_status = match self.persist_design_and_profile() {
-                    Ok(()) => "Тема приложения сохранена".to_owned(),
-                    Err(error) => format!("Не удалось сохранить тему: {error}"),
-                };
-            }
-            ui.label(egui::RichText::new("Системная тема учитывает параметр оформления приложений Windows.").size(11.0)
-                .color(if ui.visuals().dark_mode { Color32::from_rgb(158, 170, 188) } else { Color32::from_rgb(105, 112, 128) }));
-        });
-        ui.add_space(12.0);
 
         ui.label(egui::RichText::new("Настройка внешнего вида острова перенесена в раздел «Конструктор острова».")
             .size(12.0).color(Color32::from_rgb(158, 170, 188)));
