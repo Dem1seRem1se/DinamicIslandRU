@@ -3380,6 +3380,12 @@ impl DynamicIslandApp {
                 for item in items {
                     glass_panel(ui, accent, 12, |ui| {
                         ui.horizontal(|ui| {
+                            let (app_mark, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                            let app_tile = if dark { Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 44) }
+                                else { Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 28) };
+                            ui.painter().rect_filled(app_mark, CornerRadius::same(12), app_tile);
+                            let app_glyph = item.app_name.chars().next().unwrap_or('•').to_uppercase().to_string();
+                            ui.painter().text(app_mark.center(), Align2::CENTER_CENTER, app_glyph, FontId::proportional(17.0), accent);
                             ui.vertical(|ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(egui::RichText::new(&item.app_name).size(10.0).strong().color(accent));
@@ -5197,7 +5203,7 @@ impl DynamicIslandApp {
                                     (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 68.0),
                                     ("▶|", Action::NextTrack, 94.0),
                                 ] {
-                                    let active_control = label == if is_playing { "Ⅱ" } else { "▶" };
+                                    let active_control = label == (if is_playing { "Ⅱ" } else { "▶" });
                                     Self::native_add_shape(&mut snapshot, x + offset - 2.0, 63.0, 26.0, 22.0, 8.0,
                                         if active_control { control_active } else { control_fill },
                                         control_stroke);
@@ -5355,7 +5361,7 @@ impl DynamicIslandApp {
                                     (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
                                     ("▶|", Action::NextTrack, 118.0),
                                 ] {
-                                    let active_control = label == if is_playing { "Ⅱ" } else { "▶" };
+                                    let active_control = label == (if is_playing { "Ⅱ" } else { "▶" });
                                     Self::native_add_shape(&mut snapshot, x + offset - 3.0, control_y - 3.0, 42.0, 28.0, 10.0,
                                         if active_control { control_active } else { control_fill },
                                         control_stroke);
