@@ -2356,61 +2356,56 @@ impl DynamicIslandApp {
     }
 
     fn show_automations(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Автоматизация");
-        ui.label("Связывайте события приложения с безопасными действиями. Правила выполняются локально.");
-        ui.add_space(12.0);
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        page_header(ui, "RULE ENGINE  /  WORKFLOW", "Автоматизация", "Создавай локальные правила и управляй реакциями приложения.", accent);
 
-        ui.group(|ui| {
-            ui.label(egui::RichText::new("БЫСТРОЕ ДОБАВЛЕНИЕ").strong().size(10.0));
+        glass_panel(ui, accent, 14, |ui| {
+            ui.label(egui::RichText::new("БЫСТРЫЕ СЦЕНАРИИ").size(9.0).strong().color(accent));
+            ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Фокус завершён → показать остров").clicked() {
-                    self.add_automation_rule(
-                        "Показать остров после фокуса",
-                        automation::AutomationTrigger::FocusCompleted,
-                        automation::AutomationAction::ShowIsland,
-                    );
+                let quick = egui::Button::new("◷  Фокус завершён").corner_radius(CornerRadius::same(9));
+                if ui.add(quick).clicked() {
+                    self.add_automation_rule("Показать остров после фокуса", automation::AutomationTrigger::FocusCompleted, automation::AutomationAction::ShowIsland);
                 }
-                if ui.button("Началось воспроизведение → показать остров").clicked() {
-                    self.add_automation_rule(
-                        "Показать остров при старте музыки",
-                        automation::AutomationTrigger::MediaStarted,
-                        automation::AutomationAction::ShowIsland,
-                    );
+                if ui.button("♫  Старт музыки").clicked() {
+                    self.add_automation_rule("Показать остров при старте музыки", automation::AutomationTrigger::MediaStarted, automation::AutomationAction::ShowIsland);
                 }
-                if ui.button("Музыка на паузе → скрыть остров").clicked() {
-                    self.add_automation_rule(
-                        "Скрыть остров на паузе",
-                        automation::AutomationTrigger::MediaPaused,
-                        automation::AutomationAction::HideIsland,
-                    );
+                if ui.button("Ⅱ  Музыка на паузе").clicked() {
+                    self.add_automation_rule("Скрыть остров на паузе", automation::AutomationTrigger::MediaPaused, automation::AutomationAction::HideIsland);
                 }
                 #[cfg(windows)]
-                if ui.button("Новое уведомление → показать остров").clicked() {
-                    self.add_automation_rule(
-                        "Показать остров при уведомлении",
-                        automation::AutomationTrigger::NotificationReceived,
-                        automation::AutomationAction::ShowIsland,
-                    );
+                if ui.button("▣  Новое уведомление").clicked() {
+                    self.add_automation_rule("Показать остров при уведомлении", automation::AutomationTrigger::NotificationReceived, automation::AutomationAction::ShowIsland);
                 }
             });
         });
 
-        ui.add_space(12.0);
+        ui.add_space(14.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("МОИ ПРАВИЛА").strong().size(10.0));
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new("АКТИВНЫЕ ПРАВИЛА").size(9.0).strong().color(accent));
+                ui.label(egui::RichText::new("Мои сценарии").size(18.0).strong().color(primary));
+            });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{}/128", self.automation_store.rules.len()));
+                egui::Frame::default().fill(if dark { Color32::from_rgb(38, 35, 54) } else { Color32::from_rgb(245, 242, 250) })
+                    .corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                        ui.label(egui::RichText::new(format!("{}/128", self.automation_store.rules.len())).size(10.0).strong().color(accent));
+                    });
             });
         });
 
         let mut changed = false;
         let mut remove_id: Option<String> = None;
         for rule in &mut self.automation_store.rules {
-            ui.group(|ui| {
+            ui.add_space(7.0);
+            glass_panel(ui, accent, 12, |ui| {
                 ui.horizontal(|ui| {
                     changed |= ui.checkbox(&mut rule.enabled, "").changed();
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(&rule.name).strong());
+                        ui.label(egui::RichText::new(&rule.name).size(12.0).strong().color(primary));
                         let trigger = match rule.trigger {
                             automation::AutomationTrigger::NotificationReceived => "Новое уведомление",
                             automation::AutomationTrigger::FocusCompleted => "Фокус завершён",
@@ -2421,20 +2416,17 @@ impl DynamicIslandApp {
                             automation::AutomationAction::ShowIsland => "Показать остров",
                             automation::AutomationAction::HideIsland => "Скрыть остров",
                         };
-                        ui.label(egui::RichText::new(format!("{trigger} → {action}")).size(11.0).color(Color32::from_rgb(150, 165, 185)));
-                        let last_run = self.automation_last_runs.get(&rule.id)
-                            .map(String::as_str)
-                            .unwrap_or("Ещё не срабатывало");
-                        ui.label(egui::RichText::new(last_run).size(10.0).color(Color32::from_rgb(126, 190, 156)));
+                        ui.label(egui::RichText::new(format!("{trigger}  →  {action}")).size(10.0).color(muted));
+                        let last_run = self.automation_last_runs.get(&rule.id).map(String::as_str).unwrap_or("Ещё не срабатывало");
+                        ui.label(egui::RichText::new(last_run).size(9.0).color(Color32::from_rgb(64, 174, 133)));
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Удалить").clicked() {
-                            remove_id = Some(rule.id.clone());
-                        }
+                        if ui.small_button("Удалить").clicked() { remove_id = Some(rule.id.clone()); }
                     });
                 });
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.label("Пауза между срабатываниями:");
+                    ui.label(egui::RichText::new("Cooldown").size(9.0).color(muted));
                     let mut cooldown = rule.cooldown_seconds as u32;
                     if ui.add(egui::DragValue::new(&mut cooldown).range(0..=86_400).suffix(" сек")).changed() {
                         rule.cooldown_seconds = cooldown as u64;
@@ -2443,60 +2435,76 @@ impl DynamicIslandApp {
                 });
             });
         }
-
+        if self.automation_store.rules.is_empty() {
+            glass_panel(ui, accent, 20, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(egui::RichText::new("⚡").size(28.0).color(accent));
+                    ui.label(egui::RichText::new("Правил пока нет").size(14.0).strong().color(primary));
+                    ui.label(egui::RichText::new("Добавь сценарий быстрыми кнопками выше.").size(10.0).color(muted));
+                });
+            });
+        }
         if let Some(id) = remove_id {
             self.automation_store.rules.retain(|rule| rule.id != id);
             self.automation_last_runs.remove(&id);
             changed = true;
         }
-        if changed {
-            self.save_automation_rules();
-        }
+        if changed { self.save_automation_rules(); }
 
-        ui.add_space(12.0);
-        ui.group(|ui| {
+        ui.add_space(14.0);
+        glass_panel(ui, accent, 14, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("ИСТОРИЯ СОБЫТИЙ").strong().size(10.0));
+                ui.label(egui::RichText::new("ЖУРНАЛ СОБЫТИЙ").size(9.0).strong().color(accent));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Очистить").clicked() {
-                        self.automation_journal.clear();
-                    }
-                    ui.label(format!("{}/{}", self.automation_journal.len(), automation::MAX_JOURNAL_ENTRIES));
+                    if ui.small_button("Очистить").clicked() { self.automation_journal.clear(); }
+                    ui.label(egui::RichText::new(format!("{}/{}", self.automation_journal.len(), automation::MAX_JOURNAL_ENTRIES)).size(9.0).color(muted));
                 });
             });
+            ui.add_space(8.0);
             if self.automation_journal.is_empty() {
-                ui.label(egui::RichText::new("Пока события не обрабатывались.").size(11.0).color(Color32::from_rgb(150, 165, 185)));
+                ui.label(egui::RichText::new("Пока события не обрабатывались.").size(10.0).color(muted));
             } else {
                 for entry in self.automation_journal.newest_first().take(20) {
-                    ui.label(egui::RichText::new(format!(
-                        "{} · {} · {} → {} · {}",
-                        entry.executed_at, entry.rule_name, entry.trigger_label, entry.action_label, entry.result_label
-                    )).size(11.0).color(Color32::from_rgb(180, 195, 212)));
+                    ui.label(egui::RichText::new(format!("{} · {} · {} → {} · {}", entry.executed_at, entry.rule_name, entry.trigger_label, entry.action_label, entry.result_label))
+                        .size(9.0).color(primary));
+                    ui.add_space(3.0);
                 }
             }
-            ui.label(egui::RichText::new("История показывает выполненные действия и причины пропуска; хранится в памяти до закрытия приложения, максимум 100 записей.").size(10.0).color(Color32::from_rgb(135, 148, 166)));
+            ui.label(egui::RichText::new("Журнал хранится в памяти до закрытия приложения; максимум 100 записей.").size(9.0).color(muted));
         });
-
         ui.add_space(8.0);
-        ui.label(egui::RichText::new(
-            "Защита: повторные события, самозапуск, cooldown и превышение лимитов фиксируются в истории как пропуски. Действия выполняются в главном потоке приложения.",
-        ).size(11.0).color(Color32::from_rgb(150, 165, 185)));
-        ui.label(egui::RichText::new(&self.automation_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
+        ui.label(egui::RichText::new("Защита: повторные события, самозапуск, cooldown и превышение лимитов фиксируются как пропуски.").size(9.0).color(muted));
+        ui.label(egui::RichText::new(&self.automation_status).size(10.0).color(Color32::from_rgb(64, 174, 133)));
     }
 
     fn show_feedback(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Обратная связь");
-        ui.label("Нашли ошибку, есть идея или предложение? Напишите разработчику в Telegram.");
-        ui.add_space(12.0);
-        ui.group(|ui| {
-            ui.label(egui::RichText::new("TELEGRAM").strong().size(10.0));
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("@Dem1seRem1se").size(18.0).strong());
-                if ui.button("Копировать").clicked() {
-                    ui.ctx().copy_text("@Dem1seRem1se".to_owned());
-                }
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        page_header(ui, "COMMUNITY  /  CONTACT", "Обратная связь", "Нашёл ошибку или есть идея? Давай сделаем приложение лучше.", accent);
+        glass_panel(ui, accent, 22, |ui| {
+            ui.vertical_centered(|ui| {
+                egui::Frame::default()
+                    .fill(if dark { Color32::from_rgb(39, 31, 57) } else { Color32::from_rgb(243, 238, 251) })
+                    .corner_radius(CornerRadius::same(22))
+                    .inner_margin(egui::Margin::same(22))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("✉").size(34.0).color(accent));
+                    });
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Есть что рассказать?").size(20.0).strong().color(primary));
+                ui.label(egui::RichText::new("Свяжись с разработчиком напрямую в Telegram.").size(11.0).color(muted));
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("@Dem1seRem1se").size(18.0).strong().color(accent));
+                    if ui.add(egui::Button::new("Копировать").corner_radius(CornerRadius::same(9))).clicked() {
+                        ui.ctx().copy_text("@Dem1seRem1se".to_owned());
+                    }
+                });
+                ui.add_space(8.0);
+                ui.hyperlink_to("Открыть Telegram  ↗", "https://t.me/Dem1seRem1se");
             });
-            ui.hyperlink_to("Написать в Telegram", "https://t.me/Dem1seRem1se");
         });
     }
 
