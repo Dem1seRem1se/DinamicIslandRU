@@ -2561,58 +2561,79 @@ impl DynamicIslandApp {
     fn show_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let dark = ui.visuals().dark_mode;
-        let primary = if dark { Color32::from_rgb(244, 241, 255) } else { Color32::from_rgb(37, 32, 51) };
-        let muted = if dark { Color32::from_rgb(153, 149, 173) } else { Color32::from_rgb(119, 113, 134) };
-        let surface = if dark { Color32::from_rgb(33, 31, 48) } else { Color32::WHITE };
-        let surface_subtle = if dark { Color32::from_rgb(41, 38, 58) } else { Color32::from_rgb(245, 242, 250) };
-        let accent_wash = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 38 } else { 26 });
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        let surface = if dark { Color32::from_rgb(32, 30, 46) } else { Color32::WHITE };
+        let surface_subtle = if dark { Color32::from_rgb(38, 35, 54) } else { Color32::from_rgb(245, 242, 250) };
+        let border = if dark { Color32::from_rgb(57, 53, 78) } else { Color32::from_rgb(227, 223, 236) };
+        let accent_wash = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 42 } else { 30 });
+        let now = Local::now();
 
+        let completed_tasks = self.data.tasks.iter().filter(|task| task.completed).count();
+        let active_tasks = self.data.tasks.len().saturating_sub(completed_tasks);
+        let notes_count = usize::from(!self.data.notes.trim().is_empty());
+        let focus_time = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
+        let media = self.media_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        let monitor = self.system_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        let cpu = monitor.cpu_usage_percent;
+        let memory = if monitor.total_memory_bytes > 0 {
+            Some((monitor.used_memory_bytes as f64 / monitor.total_memory_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
+        } else { None };
+        let gpu = monitor.gpu_usage_percent;
+        let upcoming_tasks: Vec<String> = self.data.tasks.iter()
+            .filter(|task| !task.completed)
+            .take(3)
+            .map(|task| task.title.clone())
+            .collect();
+
+        // Header
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("PROJECT OVERLORD  /  CONTROL CENTER").size(9.0).strong().color(accent));
+                ui.label(egui::RichText::new("WORKSPACE  /  OVERVIEW").size(9.0).strong().color(accent));
                 ui.add_space(3.0);
-                ui.label(egui::RichText::new("Рабочее пространство").size(29.0).strong().color(primary));
-                ui.label(egui::RichText::new("Всё необходимое для управления вашим цифровым пространством.").size(12.0).color(muted));
+                ui.label(egui::RichText::new("Панель управления").size(27.0).strong().color(primary));
+                ui.label(egui::RichText::new("Добро пожаловать. Всё под контролем.").size(12.0).color(muted));
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::Frame::default().fill(surface_subtle).corner_radius(CornerRadius::same(20))
-                    .inner_margin(egui::Margin::symmetric(12, 7)).show(ui, |ui| {
+                egui::Frame::default().fill(surface).stroke(Stroke::new(1.0, border))
+                    .corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(13, 9))
+                    .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 3.5, accent);
-                            ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(10.0).strong().color(muted));
+                            let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                            ui.painter().circle_filled(dot.center(), 4.0, Color32::from_rgb(85, 214, 164));
+                            ui.label(egui::RichText::new("Система активна").size(10.0).strong().color(primary));
                         });
                     });
             });
         });
         ui.add_space(18.0);
 
+        // Hero panel — based on the approved OVERLORD dashboard concept.
         let hero_width = ui.available_width();
-        let hero_fill = if dark { Color32::from_rgb(29, 24, 45) } else { Color32::from_rgb(240, 234, 251) };
+        let hero_fill = if dark { Color32::from_rgb(29, 27, 43) } else { Color32::from_rgb(240, 234, 251) };
         let hero = egui::Frame::default()
             .fill(hero_fill)
-            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 115)))
-            .corner_radius(CornerRadius::same(22))
+            .stroke(Stroke::new(1.0, border))
+            .corner_radius(CornerRadius::same(20))
             .inner_margin(egui::Margin::same(22))
             .show(ui, |ui| {
                 ui.set_min_width((hero_width - 44.0).max(300.0));
-                ui.set_min_height(184.0);
+                ui.set_min_height(166.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        egui::Frame::default().fill(accent_wash).corner_radius(CornerRadius::same(6))
-                            .inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
-                                ui.label(egui::RichText::new("DYNAMIC ISLAND  /  SYSTEM READY").size(8.5).strong().color(accent));
+                        egui::Frame::default().fill(accent_wash).corner_radius(CornerRadius::same(7))
+                            .inner_margin(egui::Margin::symmetric(9, 5)).show(ui, |ui| {
+                                ui.label(egui::RichText::new("SYSTEM OVERVIEW").size(9.0).strong().color(accent));
                             });
                         ui.add_space(12.0);
-                        ui.label(egui::RichText::new("Твой центр управления.").size(27.0).strong().color(primary));
-                        ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Задачи, музыка, фокус и системные инструменты —\nв одном продуманном пространстве.")
+                        ui.label(egui::RichText::new("Твой центр управления").size(27.0).strong().color(primary));
+                        ui.label(egui::RichText::new("Быстрый доступ к задачам, медиа и состоянию системы.")
                             .size(12.0).color(muted));
-                        ui.add_space(18.0);
-                        if ui.add_sized([194.0, 42.0], egui::Button::new(
-                            egui::RichText::new("ОТКРЫТЬ ОСТРОВ  ↗").strong().size(11.0).color(Color32::WHITE))
-                            .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(72)))
-                            .corner_radius(CornerRadius::same(12))).clicked() {
+                        ui.add_space(16.0);
+                        if ui.add_sized([164.0, 40.0], egui::Button::new(
+                            egui::RichText::new("Открыть остров  ↗").strong().size(11.0).color(Color32::WHITE))
+                            .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(65)))
+                            .corner_radius(CornerRadius::same(11))).clicked() {
                             self.island_open.store(true, Ordering::SeqCst);
                             #[cfg(windows)]
                             { self.native_mode = native_window::NativeIslandMode::Full; }
@@ -2620,85 +2641,117 @@ impl DynamicIslandApp {
                             ctx.request_repaint();
                         }
                     });
-                    ui.add_space(16.0);
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "СИСТЕМА АКТИВНА");
+                        egui::Frame::default()
+                            .fill(if dark { Color32::from_rgb(23, 21, 36) } else { Color32::from_rgb(249, 246, 255) })
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90)))
+                            .corner_radius(CornerRadius::same(16))
+                            .inner_margin(egui::Margin::symmetric(18, 14))
+                            .show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(egui::RichText::new(now.format("%H:%M").to_string()).size(30.0).strong().color(accent));
+                                    ui.label(egui::RichText::new(short_date_ru(now.date_naive())).size(9.0).strong().color(muted));
+                                });
+                            });
                     });
                 });
             });
         let hero_rect = hero.response.rect;
         ui.painter().line_segment(
-            [Pos2::new(hero_rect.left() + 24.0, hero_rect.top() + 1.0), Pos2::new(hero_rect.right() - 24.0, hero_rect.top() + 1.0)],
+            [Pos2::new(hero_rect.left() + 22.0, hero_rect.top() + 1.0), Pos2::new(hero_rect.left() + 154.0, hero_rect.top() + 1.0)],
             Stroke::new(2.0, accent),
         );
 
-        ui.add_space(22.0);
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(10.0).strong().color(accent));
-                ui.label(egui::RichText::new("Ваши инструменты").size(19.0).strong().color(primary));
-            });
-            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new("Выберите раздел").size(10.0).color(muted));
-            });
-        });
-        ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            let shortcuts = [
-                ("☑", "Задачи", "Планирование дел", "01"),
-                ("▤", "Заметки", "Идеи и записи", "02"),
-                ("◷", "Фокус", "Время концентрации", "03"),
-                ("♫", "Музыка", "Управление плеером", "04"),
-            ];
-            for (symbol, page, subtitle, number) in shortcuts {
-                let response = egui::Frame::default()
-                    .fill(surface)
-                    .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(53, 49, 73) } else { Color32::from_rgb(227, 223, 236) }))
-                    .corner_radius(CornerRadius::same(16))
-                    .inner_margin(egui::Margin::same(15))
-                    .show(ui, |ui| {
-                        ui.set_min_width(142.0);
-                        ui.set_min_height(112.0);
+        // Four live summary cards.
+        ui.add_space(18.0);
+        let media_title = if media.has_session {
+            if media.title.trim().is_empty() { "Активный плеер".to_owned() } else { media.title.clone() }
+        } else { "Нет активного трека".to_owned() };
+        let media_state = if !media.has_session { "Ожидание".to_owned() } else if media.is_playing { "Воспроизведение".to_owned() } else { "Пауза".to_owned() };
+        let metrics = [
+            ("АКТИВНЫЕ ЗАДАЧИ", format!("{active_tasks:02}"), format!("{completed_tasks} выполнено"), "☑"),
+            ("ЗАМЕТКИ", format!("{notes_count:02}"), if notes_count == 0 { "Личная библиотека · пуста".to_owned() } else { "Личная библиотека".to_owned() }, "▧"),
+            ("ФОКУС-СЕССИЯ", focus_time, if self.focus_running { "Сессия выполняется".to_owned() } else { "Готов к запуску".to_owned() }, "◷"),
+            ("МЕДИА", media_state, media_title, "♫"),
+        ];
+        ui.columns(4, |columns| {
+            for (column, (label, value, detail, glyph)) in columns.iter_mut().zip(metrics.iter()) {
+                egui::Frame::default().fill(surface).stroke(Stroke::new(1.0, border))
+                    .corner_radius(CornerRadius::same(16)).inner_margin(egui::Margin::same(14))
+                    .show(column, |ui| {
+                        ui.set_min_height(116.0);
                         ui.horizontal(|ui| {
-                            let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-                            ui.painter().rect_filled(icon_rect, 10.0, accent_wash);
-                            ui.painter().text(icon_rect.center(), Align2::CENTER_CENTER, symbol, FontId::proportional(19.0), accent);
+                            ui.label(egui::RichText::new(*label).size(8.5).strong().color(muted));
                             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new(number).size(9.0).strong().color(muted));
+                                ui.label(egui::RichText::new(*glyph).size(15.0).strong().color(accent));
                             });
                         });
-                        ui.add_space(12.0);
-                        ui.label(egui::RichText::new(page).size(14.0).strong().color(primary));
-                        ui.label(egui::RichText::new(subtitle).size(10.0).color(muted));
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(value).size(25.0).strong().color(primary));
+                        ui.add_space(2.0);
+                        ui.label(egui::RichText::new(detail).size(9.0).color(muted).truncate());
                     });
-                let rect = response.response.rect;
-                let click = ui.interact(rect, egui::Id::new(("overlord-home-shortcut", page)), Sense::click());
-                if click.hovered() {
-                    ui.painter().rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.2, accent), StrokeKind::Inside);
-                }
-                if click.clicked() { self.active_page = page.to_owned(); }
             }
         });
 
-        ui.add_space(22.0);
-        ui.label(egui::RichText::new("ПЛАТФОРМА").size(9.0).strong().color(accent));
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            info_card(ui, "Графический движок", "WGPU");
-            info_card(ui, "Интерфейс", "egui · eframe 0.38");
-            info_card(ui, "Оконная система", "winit");
-        });
-        ui.add_space(10.0);
-        egui::Frame::default().fill(surface_subtle).corner_radius(CornerRadius::same(12))
-            .inner_margin(egui::Margin::symmetric(13, 9)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 3.5, accent);
-                    ui.label(egui::RichText::new("OVERLORD DESIGN SYSTEM").size(9.0).strong().color(accent));
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new("Экспериментальная сборка · тестовая версия").size(9.0).color(muted));
-                });
+        // Upcoming tasks and live device metrics.
+        ui.add_space(18.0);
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 16, |ui| {
+                ui.label(egui::RichText::new("Ближайшие задачи").size(16.0).strong().color(primary));
+                ui.label(egui::RichText::new("Твой текущий список дел").size(10.0).color(muted));
+                ui.add_space(10.0);
+                if upcoming_tasks.is_empty() {
+                    ui.label(egui::RichText::new("Пока нет активных задач.").size(11.0).color(muted));
+                } else {
+                    for (index, task) in upcoming_tasks.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let (ring, _) = ui.allocate_exact_size(Vec2::splat(17.0), Sense::hover());
+                            ui.painter().circle_stroke(ring.center(), 6.0, Stroke::new(1.5, accent));
+                            ui.add_space(3.0);
+                            ui.label(egui::RichText::new(task).size(11.0).color(primary));
+                        });
+                        if index + 1 < upcoming_tasks.len() {
+                            ui.add_space(7.0);
+                            ui.separator();
+                            ui.add_space(7.0);
+                        }
+                    }
+                }
             });
+            glass_panel(&mut columns[1], accent, 16, |ui| {
+                ui.label(egui::RichText::new("Состояние системы").size(16.0).strong().color(primary));
+                ui.label(egui::RichText::new("Мониторинг ресурсов").size(10.0).color(muted));
+                ui.add_space(12.0);
+                let resource_rows = [
+                    ("Процессор", cpu),
+                    ("Память", memory),
+                    ("Графика", gpu),
+                ];
+                for (index, (name, value)) in resource_rows.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(*name).size(10.0).color(muted));
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(value.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned()))
+                                .size(10.0).strong().color(primary));
+                        });
+                    });
+                    ui.add_space(5.0);
+                    ui.add(egui::ProgressBar::new(value.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0)
+                        .desired_width(ui.available_width()).fill(accent).text(""));
+                    if index + 1 < resource_rows.len() {
+                        ui.add_space(10.0);
+                    }
+                }
+            });
+        });
+
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("OVERLORD DESIGN SYSTEM").size(8.5).strong().color(accent));
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(format!("DYNAMIC ISLAND RU  ·  {}", APP_VERSION)).size(8.5).color(muted));
+        });
     }
 
     #[cfg(windows)]
