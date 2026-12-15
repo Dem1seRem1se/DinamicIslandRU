@@ -3694,6 +3694,9 @@ impl DynamicIslandApp {
 
     fn show_music(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
         if self.media_selection_pending && media.selected_session_index == self.selected_media_index { self.media_selection_pending = false; }
         if media.sessions.is_empty() { self.selected_media_index = 0; self.media_selection_pending = false; }
@@ -3701,12 +3704,11 @@ impl DynamicIslandApp {
         else if !self.media_selection_pending { self.selected_media_index = media.selected_session_index; }
         let selected = media.sessions.get(self.selected_media_index).cloned().unwrap_or_default();
 
-        page_header(ui, "МЕДИА", "Музыка", "Управление воспроизведением на этом устройстве", accent);
-
+        page_header(ui, "MEDIA CONTROL  /  NOW PLAYING", "Музыка", "Управляй воспроизведением во всех совместимых приложениях.", accent);
         if media.sessions.len() > 1 {
             glass_panel(ui, accent, 12, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(Color32::from_rgb(145, 147, 155)));
+                    ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(accent));
                     let mut selected_index = self.selected_media_index;
                     egui::ComboBox::from_id_salt("media-session-select")
                         .selected_text(format!("{} · {}", media_source_display_name(&selected.source_app), selected.title))
@@ -3719,9 +3721,9 @@ impl DynamicIslandApp {
                             }
                         });
                     if selected_index != self.selected_media_index {
-                        self.selected_media_index = selected_index; self.media_selection_pending = true;
-                        let selected_app = media.sessions.get(selected_index)
-                            .map(|session| session.source_app.clone()).unwrap_or_default();
+                        self.selected_media_index = selected_index;
+                        self.media_selection_pending = true;
+                        let selected_app = media.sessions.get(selected_index).map(|session| session.source_app.clone()).unwrap_or_default();
                         let _ = self.media_commands.send(MediaCommand::SelectSession(selected_app));
                     }
                 });
@@ -3729,89 +3731,109 @@ impl DynamicIslandApp {
             ui.add_space(12.0);
         }
 
+        let source_display_name = media_source_display_name(&selected.source_app);
+        let title = if media.has_session { selected.title.as_str() } else { "Ничего не воспроизводится" };
+        let subtitle = if media.has_session && !selected.artist.is_empty() { selected.artist.as_str() }
+            else if media.has_session { source_display_name.as_str() }
+            else { "Запусти музыку в совместимом приложении" };
+        let progress = if selected.duration_secs > 0 { selected.position_secs as f32 / selected.duration_secs as f32 } else { 0.0 };
+        let cover_bg = if dark { Color32::from_rgb(27, 24, 42) } else { Color32::from_rgb(243, 238, 251) };
+
         glass_panel(ui, accent, 22, |ui| {
-                ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
                     if let Some(texture) = &self.media_artwork_texture {
-                        ui.add(egui::Image::new((texture.id(), Vec2::splat(148.0))).corner_radius(18.0));
+                        ui.add(egui::Image::new((texture.id(), Vec2::splat(196.0))).corner_radius(egui::CornerRadius::same(18)));
                     } else {
-                        egui::Frame::default().fill(Color32::from_rgb(49, 54, 64))
-                            .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::same(35)).show(ui, |ui| {
-                                ui.label(egui::RichText::new("♫").size(58.0).color(Color32::from_rgb(10, 132, 255)));
+                        egui::Frame::default().fill(cover_bg)
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 100)))
+                            .corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::same(54)).show(ui, |ui| {
+                                ui.label(egui::RichText::new("♫").size(62.0).strong().color(accent));
                             });
                     }
-                    ui.add_space(10.0);
-                    ui.label(egui::RichText::new(if media.has_session { selected.title.as_str() } else { "Ничего не воспроизводится" })
-                        .size(17.0).strong().color(Color32::WHITE));
-                    let source_display_name = media_source_display_name(&selected.source_app);
-                    ui.label(egui::RichText::new(if media.has_session && !selected.artist.is_empty() { selected.artist.as_str() }
-                        else if media.has_session { source_display_name.as_str() } else { "Запустите музыку в совместимом приложении" })
-                        .size(12.0).color(Color32::from_rgb(164, 166, 174)));
-                    ui.add_space(20.0);
-                    let progress = if selected.duration_secs > 0 { selected.position_secs as f32 / selected.duration_secs as f32 } else { 0.0 };
-                    ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(460.0).fill(Color32::from_rgb(10, 132, 255)));
+                    ui.add_space(7.0);
+                    ui.label(egui::RichText::new(if media.has_session { "ACTIVE MEDIA SESSION" } else { "MEDIA STANDBY" }).size(8.0).strong().color(accent));
+                });
+                ui.add_space(22.0);
+                ui.vertical(|ui| {
+                    ui.add_space(9.0);
+                    ui.label(egui::RichText::new(title).size(22.0).strong().color(primary));
+                    ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
+                    ui.add_space(22.0);
+                    ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(ui.available_width()).desired_height(7.0).fill(accent).text(""));
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(format_media_time(selected.position_secs)).size(10.0).color(Color32::from_rgb(150, 152, 160)));
+                        ui.label(egui::RichText::new(format_media_time(selected.position_secs)).size(9.0).color(muted));
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(egui::RichText::new(format!("-{}", format_media_time(selected.duration_secs.saturating_sub(selected.position_secs)))).size(10.0).color(Color32::from_rgb(150, 152, 160)));
+                            ui.label(egui::RichText::new(format!("-{}", format_media_time(selected.duration_secs.saturating_sub(selected.position_secs)))).size(9.0).color(muted));
                         });
                     });
-                    ui.add_space(10.0);
+                    ui.add_space(15.0);
                     ui.horizontal(|ui| {
-                        ui.add_space((ui.available_width() - 176.0).max(0.0) * 0.5);
                         ui.add_enabled_ui(media.has_session, |ui| {
-                            if ui.add_sized([48.0, 42.0], egui::Button::new("⏮").corner_radius(21.0)).clicked() {
+                            if ui.add_sized([48.0, 42.0], egui::Button::new("⏮").corner_radius(CornerRadius::same(14))).clicked() {
                                 let _ = self.media_commands.send(MediaCommand::Previous);
                             }
-                            if ui.add_sized([62.0, 48.0], egui::Button::new(if selected.is_playing { "Ⅱ" } else { "▶" })
-                                .fill(Color32::from_rgb(10, 132, 255)).stroke(Stroke::NONE).corner_radius(24.0)).clicked() {
+                            if ui.add_sized([62.0, 48.0], egui::Button::new(egui::RichText::new(if selected.is_playing { "Ⅱ" } else { "▶" }).size(18.0).color(Color32::WHITE))
+                                .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(16))).clicked() {
                                 let _ = self.media_commands.send(MediaCommand::TogglePlayPause);
                             }
-                            if ui.add_sized([48.0, 42.0], egui::Button::new("⏭").corner_radius(21.0)).clicked() {
+                            if ui.add_sized([48.0, 42.0], egui::Button::new("⏭").corner_radius(CornerRadius::same(14))).clicked() {
                                 let _ = self.media_commands.send(MediaCommand::Next);
                             }
                         });
                     });
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(if selected.is_playing { "●  Воспроизведение" } else if media.has_session { "Ⅱ  Пауза" } else { "○  Ожидание" })
+                        .size(10.0).strong().color(if selected.is_playing { Color32::from_rgb(64, 174, 133) } else { muted }));
                 });
             });
-        ui.add_space(12.0);
-        let status_color = if media_status_is_error(&media.status) {
-            Color32::from_rgb(232, 128, 120)
-        } else {
-            Color32::from_rgb(150, 190, 166)
-        };
-        ui.label(egui::RichText::new(&media.status).size(11.0).color(status_color));
-        ui.label(egui::RichText::new("Шкала показывает ход трека. Перемотка отключена; команды отправляются активному системному медиасеансу.")
-            .size(10.0).color(Color32::from_rgb(125, 127, 135)));
-    }
-    fn show_calendar(&mut self, ui: &mut egui::Ui) {
-        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ПЛАНИРОВАНИЕ", "Календарь", "Локальные события · записи хранятся на этом компьютере", accent);
-        glass_panel(ui, accent, 14, |ui| {
-            ui.heading("Выбранная дата");
-            ui.horizontal(|ui| {
-                ui.label("Дата (ГГГГ-ММ-ДД)");
-                ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(150.0));
-                if ui.button("Сегодня").clicked() {
-                    self.calendar_date = Local::now().format("%Y-%m-%d").to_string();
-                }
-            });
-            if chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_err() {
-                ui.colored_label(Color32::LIGHT_RED, "Введите корректную дату в формате ГГГГ-ММ-ДД.");
-            }
         });
         ui.add_space(10.0);
+        let status_color = if media_status_is_error(&media.status) { Color32::from_rgb(220, 100, 105) } else { Color32::from_rgb(64, 174, 133) };
+        ui.label(egui::RichText::new(&media.status).size(10.0).color(status_color));
+        ui.label(egui::RichText::new("Перемотка отключена. Команды отправляются активному системному медиасеансу.").size(9.0).color(muted));
+    }
+
+    fn show_calendar(&mut self, ui: &mut egui::Ui) {
+        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        page_header(ui, "PLANNING  /  SCHEDULE", "Календарь", "События и планы, сохранённые локально на этом устройстве.", accent);
+
+        ui.horizontal(|ui| {
+            glass_panel(ui, accent, 14, |ui| {
+                ui.label(egui::RichText::new("ВЫБРАННАЯ ДАТА").size(8.0).strong().color(accent));
+                ui.add_space(5.0);
+                ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(140.0).hint_text("ГГГГ-ММ-ДД"));
+                if ui.button("Сегодня").clicked() { self.calendar_date = today.clone(); }
+                if chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_err() {
+                    ui.label(egui::RichText::new("Некорректная дата").size(9.0).color(Color32::from_rgb(220, 100, 105)));
+                }
+            });
+            glass_panel(ui, accent, 14, |ui| {
+                let count = self.data.calendar_events.iter().filter(|event| event.date == self.calendar_date).count();
+                ui.label(egui::RichText::new("СОБЫТИЯ НА ДАТУ").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(format!("{count:02}")).size(25.0).strong().color(primary));
+                ui.label(egui::RichText::new("запланировано").size(9.0).color(muted));
+            });
+        });
+        ui.add_space(12.0);
+
         glass_panel(ui, accent, 14, |ui| {
-            ui.heading("Новое событие");
+            ui.label(egui::RichText::new("＋  ДОБАВИТЬ СОБЫТИЕ").size(9.0).strong().color(accent));
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label("Время");
-                ui.add(egui::TextEdit::singleline(&mut self.calendar_time).desired_width(85.0).hint_text("ЧЧ:ММ"));
-                ui.label("Название");
-                ui.add(egui::TextEdit::singleline(&mut self.calendar_title).desired_width(280.0).hint_text("Название события"));
+                ui.add(egui::TextEdit::singleline(&mut self.calendar_time).desired_width(82.0).hint_text("ЧЧ:ММ"));
+                ui.add(egui::TextEdit::singleline(&mut self.calendar_title).desired_width(ui.available_width()).hint_text("Название события"));
             });
             ui.add(egui::TextEdit::singleline(&mut self.calendar_details).desired_width(f32::INFINITY).hint_text("Описание (необязательно)"));
             let valid_date = chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_ok();
             let valid_time = chrono::NaiveTime::parse_from_str(&self.calendar_time, "%H:%M").is_ok();
-            if ui.add_enabled(valid_date && valid_time && !self.calendar_title.trim().is_empty(), egui::Button::new("Добавить событие")).clicked() {
+            if ui.add_enabled(valid_date && valid_time && !self.calendar_title.trim().is_empty(),
+                egui::Button::new(egui::RichText::new("Сохранить событие").strong().color(Color32::WHITE))
+                    .fill(accent).corner_radius(CornerRadius::same(10))).clicked() {
                 self.data.calendar_events.push(CalendarEvent {
                     date: self.calendar_date.clone(),
                     time: self.calendar_time.clone(),
@@ -3827,20 +3849,30 @@ impl DynamicIslandApp {
                 };
             }
         });
-        ui.add_space(12.0);
-        ui.heading(format!("События на {}", self.calendar_date));
+
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("ПЛАН НА ДЕНЬ").size(10.0).strong().color(accent));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(&self.calendar_date).size(10.0).color(muted));
+            });
+        });
         let mut remove = None;
         let mut found = false;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             for (index, event) in self.data.calendar_events.iter().enumerate() {
                 if event.date != self.calendar_date { continue; }
                 found = true;
-                glass_panel(ui, accent, 10, |ui| {
+                ui.add_space(6.0);
+                glass_panel(ui, accent, 12, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(&event.time).strong().color(Color32::from_rgb(120, 185, 255)));
+                        egui::Frame::default().fill(if dark { Color32::from_rgb(43, 36, 61) } else { Color32::from_rgb(243, 238, 251) })
+                            .corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                                ui.label(egui::RichText::new(&event.time).size(12.0).strong().color(accent));
+                            });
                         ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(&event.title).strong());
-                            if !event.details.is_empty() { ui.label(&event.details); }
+                            ui.label(egui::RichText::new(&event.title).size(12.0).strong().color(primary));
+                            if !event.details.is_empty() { ui.label(egui::RichText::new(&event.details).size(10.0).color(muted)); }
                         });
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button("Удалить").clicked() { remove = Some(index); }
@@ -3848,7 +3880,15 @@ impl DynamicIslandApp {
                     });
                 });
             }
-            if !found { ui.label("На выбранную дату событий пока нет."); }
+            if !found {
+                glass_panel(ui, accent, 22, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(egui::RichText::new("◷").size(28.0).color(accent));
+                        ui.label(egui::RichText::new("День пока свободен").size(15.0).strong().color(primary));
+                        ui.label(egui::RichText::new("Добавь событие выше, чтобы запланировать дела.").size(10.0).color(muted));
+                    });
+                });
+            }
         });
         if let Some(index) = remove {
             self.data.calendar_events.remove(index);
@@ -3857,7 +3897,10 @@ impl DynamicIslandApp {
                 Err(error) => format!("Не удалось сохранить удаление: {error}"),
             };
         }
-        if !self.data_status.is_empty() { ui.label(&self.data_status); }
+        if !self.data_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(&self.data_status).size(10.0).color(Color32::from_rgb(64, 174, 133)));
+        }
     }
 
     fn show_system(&mut self, ui: &mut egui::Ui) {
