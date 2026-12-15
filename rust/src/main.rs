@@ -3720,9 +3720,27 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new(if self.focus_running { "SESSION IN PROGRESS" } else { "FOCUS SESSION" })
                             .size(9.0).strong().color(accent));
                         ui.add_space(5.0);
-                        ui.label(egui::RichText::new(format_duration(remaining)).size(62.0).strong().color(primary));
-                        ui.add_space(4.0);
-                        ui.add(egui::ProgressBar::new(progress).desired_width(360.0).desired_height(7.0).fill(accent).text(""));
+                        let (ring_rect, _) = ui.allocate_exact_size(Vec2::splat(190.0), Sense::hover());
+                        let center = ring_rect.center();
+                        let painter = ui.painter();
+                        let ring_radius = 78.0;
+                        let track = if dark { Color32::from_rgb(54, 49, 72) } else { Color32::from_rgb(229, 224, 238) };
+                        painter.circle_stroke(center, ring_radius, Stroke::new(10.0, track));
+                        painter.circle_stroke(center, ring_radius, Stroke::new(18.0,
+                            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 22 } else { 18 })));
+                        if progress > 0.0 {
+                            let segments = (progress * 96.0).ceil().max(1.0) as usize;
+                            let points: Vec<Pos2> = (0..=segments).map(|index| {
+                                let angle = -std::f32::consts::FRAC_PI_2
+                                    + std::f32::consts::TAU * progress * index as f32 / segments as f32;
+                                Pos2::new(center.x + ring_radius * angle.cos(), center.y + ring_radius * angle.sin())
+                            }).collect();
+                            painter.add(egui::Shape::line(points, Stroke::new(10.0, accent)));
+                        }
+                        painter.text(center, Align2::CENTER_CENTER, format_duration(remaining),
+                            FontId::proportional(34.0), primary);
+                        painter.text(center + Vec2::new(0.0, 29.0), "ОСТАЛОСЬ",
+                            FontId::proportional(8.0), muted);
                         ui.add_space(8.0);
                         ui.label(egui::RichText::new(if self.focus_running {
                             "Сосредоточься на текущей задаче"
