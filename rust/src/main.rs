@@ -3573,7 +3573,11 @@ impl DynamicIslandApp {
                                 .size(8.0).strong().color(if task.completed { Color32::from_rgb(64, 174, 133) } else { accent }));
                         });
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Удалить").clicked() { remove_index = Some(index); }
+                            let remove = egui::Button::new(egui::RichText::new("Удалить").size(9.0).color(if dark { Color32::from_rgb(224, 153, 165) } else { Color32::from_rgb(177, 69, 91) }))
+                                .fill(if dark { Color32::from_rgb(57, 35, 48) } else { Color32::from_rgb(252, 240, 244) })
+                                .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(91, 52, 69) } else { Color32::from_rgb(239, 211, 220) }))
+                                .corner_radius(CornerRadius::same(8));
+                            if ui.add(remove).clicked() { remove_index = Some(index); }
                         });
                     });
                 });
@@ -3720,7 +3724,11 @@ impl DynamicIslandApp {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if self.focus_running {
-                        if ui.add_sized([120.0, 40.0], egui::Button::new("Ⅱ  Пауза").corner_radius(CornerRadius::same(11))).clicked() {
+                        let pause = egui::Button::new(egui::RichText::new("Ⅱ  Пауза").strong().color(primary))
+                            .fill(if dark { Color32::from_rgb(44, 40, 61) } else { Color32::from_rgb(245, 242, 250) })
+                            .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(68, 61, 88) } else { Color32::from_rgb(226, 221, 237) }))
+                            .corner_radius(CornerRadius::same(11));
+                        if ui.add_sized([120.0, 40.0], pause).clicked() {
                             self.focus_running = false;
                             self.focus_status = "Сессия приостановлена".to_owned();
                         }
@@ -3736,7 +3744,11 @@ impl DynamicIslandApp {
                             self.focus_status = "Сосредоточьтесь на текущей задаче".to_owned();
                         }
                     }
-                    if ui.add_sized([112.0, 40.0], egui::Button::new("↺  Сбросить").corner_radius(CornerRadius::same(11))).clicked() {
+                    let reset = egui::Button::new(egui::RichText::new("↺  Сбросить").strong().color(primary))
+                        .fill(if dark { Color32::from_rgb(44, 40, 61) } else { Color32::from_rgb(245, 242, 250) })
+                        .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(68, 61, 88) } else { Color32::from_rgb(226, 221, 237) }))
+                        .corner_radius(CornerRadius::same(11));
+                    if ui.add_sized([112.0, 40.0], reset).clicked() {
                         self.focus_running = false;
                         self.focus_remaining_secs = self.focus_total_secs;
                         self.focus_last_tick = Instant::now();
@@ -3948,8 +3960,12 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new("ВЫБРАННАЯ ДАТА").size(8.0).strong().color(accent));
                 ui.add_space(5.0);
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(ui.available_width() - 66.0).hint_text("ГГГГ-ММ-ДД"));
-                    if ui.button("Сегодня").clicked() { self.calendar_date = today.clone(); }
+                    ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(ui.available_width() - 76.0).hint_text("ГГГГ-ММ-ДД"));
+                    let today_button = egui::Button::new(egui::RichText::new("Сегодня").strong().color(accent))
+                        .fill(if dark { Color32::from_rgb(43, 38, 61) } else { Color32::from_rgb(245, 241, 251) })
+                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90)))
+                        .corner_radius(CornerRadius::same(9));
+                    if ui.add(today_button).clicked() { self.calendar_date = today.clone(); }
                 });
                 if chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_err() {
                     ui.label(egui::RichText::new("Некорректная дата").size(9.0).color(Color32::from_rgb(220, 100, 105)));
@@ -4752,7 +4768,9 @@ impl DynamicIslandApp {
             ui.add_space(8.0);
             let status = self.update_status.lock().map(|value| value.clone()).unwrap_or_else(|_| "Статус проверки недоступен".to_owned());
             ui.label(egui::RichText::new(status).size(11.0).color(muted));
-            if ui.button("Проверить обновления").clicked() {
+            let check_updates = egui::Button::new(egui::RichText::new("↻  Проверить обновления").strong().color(Color32::WHITE))
+                .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(10));
+            if ui.add(check_updates).clicked() {
                 if let Ok(mut value) = self.update_status.lock() {
                     *value = "Проверяю GitHub…".to_owned();
                 }
@@ -4783,7 +4801,9 @@ impl DynamicIslandApp {
             ui.add(egui::TextEdit::singleline(&mut self.github_token_input)
                 .password(true).desired_width(f32::INFINITY).hint_text("Вставьте токен с доступом Contents: Read"));
             ui.horizontal(|ui| {
-                if ui.button("Сохранить токен").clicked() {
+                let save_token = egui::Button::new(egui::RichText::new("Сохранить токен").strong().color(Color32::WHITE))
+                    .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(9));
+                if ui.add(save_token).clicked() {
                     self.settings_status = match save_github_token(&self.github_token_input) {
                         Ok(()) => {
                             self.github_token_input.clear();
@@ -4792,7 +4812,11 @@ impl DynamicIslandApp {
                         Err(error) => format!("Не удалось сохранить токен: {error}"),
                     };
                 }
-                if ui.button("Удалить токен").clicked() {
+                let delete_token = egui::Button::new(egui::RichText::new("Удалить токен").strong().color(muted))
+                    .fill(if dark { Color32::from_rgb(44, 40, 61) } else { Color32::from_rgb(245, 242, 250) })
+                    .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(68, 61, 88) } else { Color32::from_rgb(226, 221, 237) }))
+                    .corner_radius(CornerRadius::same(9));
+                if ui.add(delete_token).clicked() {
                     self.github_token_input.clear();
                     self.settings_status = match save_github_token("") {
                         Ok(()) => "Токен GitHub удалён из системного хранилища".to_owned(),
