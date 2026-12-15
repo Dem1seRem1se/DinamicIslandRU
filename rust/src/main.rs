@@ -30,7 +30,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.7.0-beta.1";
+const APP_VERSION: &str = "0.7.0";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -1084,11 +1084,11 @@ fn format_duration(seconds: u64) -> String {
 }
 
 fn app_data_directory_name(version: &str) -> &'static str {
-    if version.contains("-beta") { "DynamicIslandRU-Rust-Beta" } else { "DynamicIslandRU-Rust" }
+    if version.starts_with("0.7.") { "DynamicIslandRU-Rust-Beta" } else { "DynamicIslandRU-Rust" }
 }
 
 fn app_identity_suffix(version: &str) -> &'static str {
-    if version.contains("-beta") { "-Beta" } else { "" }
+    if version.starts_with("0.7.") { "-Beta" } else { "" }
 }
 
 fn app_data_dir() -> PathBuf {
@@ -4971,9 +4971,11 @@ mod app_data_tests {
     }
 
     #[test]
-    fn beta_build_uses_isolated_storage_autostart_and_instance_identity() {
+    fn v07_build_uses_isolated_storage_autostart_and_instance_identity() {
         assert_eq!(app_data_directory_name("0.7.0-beta.1"), "DynamicIslandRU-Rust-Beta");
         assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-Beta");
+        assert_eq!(app_data_directory_name("0.7.0"), "DynamicIslandRU-Rust-Beta");
+        assert_eq!(app_identity_suffix("0.7.0"), "-Beta");
         assert_eq!(app_data_directory_name("0.6.0"), "DynamicIslandRU-Rust");
         assert_eq!(app_identity_suffix("0.6.0"), "");
     }
