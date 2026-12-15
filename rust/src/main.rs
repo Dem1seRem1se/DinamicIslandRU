@@ -4988,10 +4988,12 @@ impl DynamicIslandApp {
             radius: (self.design.radius.clamp(0.12, 0.36) * 100.0).clamp(8.0, 170.0),
             border_strength: self.design.border_strength.clamp(0.0, 1.0),
             animation_intensity: self.design.animation_intensity.clamp(0.0, 1.0),
+            light_theme: resolved_light_theme(&self.design.theme_mode),
         };
 
-        let main = [244, 247, 252, 255];
-        let muted = [190, 199, 215, 225];
+        let light_theme = resolved_light_theme(&self.design.theme_mode);
+        let main = if light_theme { [39, 34, 52, 255] } else { [244, 247, 252, 255] };
+        let muted = if light_theme { [111, 103, 128, 230] } else { [190, 199, 215, 225] };
         let accent = self.design.accent;
         let accent_rgba = [accent[0], accent[1], accent[2], 255];
         let warm = [255, 156, 92];

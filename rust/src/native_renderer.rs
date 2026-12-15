@@ -54,6 +54,8 @@ pub struct GlassStyle {
     pub radius: f32,
     pub border_strength: f32,
     pub animation_intensity: f32,
+    /// Match the native surface to the application's resolved theme.
+    pub light_theme: bool,
 }
 
 impl Default for GlassStyle {
@@ -65,6 +67,7 @@ impl Default for GlassStyle {
             radius: 30.0,
             border_strength: 0.55,
             animation_intensity: 0.65,
+            light_theme: false,
         }
     }
 }
@@ -235,15 +238,24 @@ impl NativeGlassRenderer {
             };
             let rounded = D2D1_ROUNDED_RECT { rect, radiusX: radius, radiusY: radius };
 
+            let (top_surface, bottom_surface, rim_alpha, sheen_alpha) = if style.light_theme {
+                (
+                    D2D1_COLOR_F { r: 0.99, g: 0.985, b: 1.0, a: opacity * 0.97 },
+                    D2D1_COLOR_F { r: 0.88, g: 0.86, b: 0.93, a: opacity * 0.98 },
+                    0.22,
+                    0.30,
+                )
+            } else {
+                (
+                    D2D1_COLOR_F { r: 0.17, g: 0.15, b: 0.23, a: opacity },
+                    D2D1_COLOR_F { r: 0.045, g: 0.04, b: 0.075, a: opacity },
+                    0.16,
+                    0.075,
+                )
+            };
             let stops = [
-                D2D1_GRADIENT_STOP {
-                    position: 0.0,
-                    color: D2D1_COLOR_F { r: 0.25, g: 0.28, b: 0.36, a: opacity },
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 1.0,
-                    color: D2D1_COLOR_F { r: 0.055, g: 0.070, b: 0.105, a: opacity },
-                },
+                D2D1_GRADIENT_STOP { position: 0.0, color: top_surface },
+                D2D1_GRADIENT_STOP { position: 1.0, color: bottom_surface },
             ];
             let stop_collection = target.CreateGradientStopCollection(&stops, Default::default(), Default::default())?;
             let gradient = target.CreateLinearGradientBrush(
@@ -284,7 +296,7 @@ impl NativeGlassRenderer {
             target.FillRoundedRectangle(&glow_rect, &glow_brush);
 
             let sheen_brush = target.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: opacity * 0.055 },
+                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: opacity * sheen_alpha },
                 None,
             )?;
             let sheen_rect = D2D1_ROUNDED_RECT {
@@ -301,10 +313,10 @@ impl NativeGlassRenderer {
 
             let rim_brush = target.CreateSolidColorBrush(
                 &D2D1_COLOR_F {
-                    r: 1.0,
-                    g: 1.0,
-                    b: 1.0,
-                    a: opacity * (0.12 + border * 0.20),
+                    r: if style.light_theme { 0.42 } else { 1.0 },
+                    g: if style.light_theme { 0.37 } else { 1.0 },
+                    b: if style.light_theme { 0.56 } else { 1.0 },
+                    a: opacity * (rim_alpha + border * 0.20),
                 },
                 None,
             )?;
