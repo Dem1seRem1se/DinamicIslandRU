@@ -2572,7 +2572,24 @@ impl DynamicIslandApp {
                 .id_salt("sidebar-navigation")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (symbol, page) in pages {
+                    for (index, (symbol, page)) in pages.into_iter().enumerate() {
+                        let section = match index {
+                            0 => Some("OVERVIEW"),
+                            1 => None,
+                            7 => Some("SYSTEM"),
+                            9 => Some("PERSONALIZATION"),
+                            _ => None,
+                        };
+                        if let Some(label) = section {
+                            if index > 0 { ui.add_space(12.0); }
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
+                                ui.add_space(4.0);
+                                let (rule, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(12.0), 1.0), Sense::hover());
+                                ui.painter().line_segment([rule.left_center(), rule.right_center()], Stroke::new(1.0, brand_border));
+                            });
+                            ui.add_space(5.0);
+                        }
                         let selected = self.active_page == page;
                         if nav_item(ui, symbol, page, selected, accent) {
                             self.active_page = page.to_owned();
