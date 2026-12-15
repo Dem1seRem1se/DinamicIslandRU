@@ -20,11 +20,12 @@ use std::{
 use windows::{
     core::w,
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, MINMAXINFO, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, HBRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST, MonitorFromWindow, GetMonitorInfoW, VREFRESH},
         System::{Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED}, LibraryLoader::GetModuleHandleW},
         UI::HiDpi::GetDpiForWindow,
         UI::WindowsAndMessaging::{
+            MINMAXINFO,
             CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect, GetClientRect, GetForegroundWindow,
             GetSystemMetrics, LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer,
             SetWindowPos, ShowWindow, TranslateMessage, WNDCLASSW, CS_HREDRAW, CS_VREDRAW,
