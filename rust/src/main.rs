@@ -3905,76 +3905,141 @@ impl DynamicIslandApp {
 
     fn show_system(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "СОСТОЯНИЕ", "Система", "Сведения о среде выполнения и состоянии компонентов приложения", accent);
-        glass_panel(ui, accent, 14, |ui| {
-            ui.heading("Устройство и операционная система");
-            ui.add_space(6.0);
-            ui.label(format!("ОС: {} {}", std::env::consts::OS, std::env::consts::ARCH));
-            ui.label(format!("Семейство ОС: {}", if cfg!(windows) { "Windows" } else if cfg!(target_os = "linux") { "Linux" } else if cfg!(target_os = "macos") { "macOS" } else { "другая" }));
-            ui.label(format!("Версия приложения: {}", APP_VERSION));
-            ui.label("Графический интерфейс: egui / eframe 0.38 · WGPU");
-            ui.label(format!("Видеоадаптер: {}", self.graphics_backend));
-            #[cfg(windows)]
-            ui.label(format!("Прозрачность острова: {}", if self.native_island.is_some() { "DirectComposition · premultiplied alpha" } else { "рендерер недоступен" }));
-            #[cfg(not(windows))]
-            ui.label("Прозрачность острова: поддерживается в Windows-сборке");
-            ui.label(format!("Время работы приложения: {}", format_duration(self.app_started_at.elapsed().as_secs())));
-        });
-        ui.add_space(10.0);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         let media = self.media_snapshot.lock().map(|state| state.clone()).unwrap_or_default();
         let monitor = self.system_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
-        glass_panel(ui, accent, 14, |ui| {
-            ui.heading("Мониторинг оборудования");
-            ui.add_space(6.0);
-            let cpu = monitor.cpu_usage_percent.map(|value| format!("{value:.0}%")).unwrap_or_else(|| "Недоступно".to_owned());
-            let memory = if monitor.total_memory_bytes > 0 {
-                format!("{:.1} / {:.1} ГБ", monitor.used_memory_bytes as f64 / 1_073_741_824.0, monitor.total_memory_bytes as f64 / 1_073_741_824.0)
-            } else { "Недоступно".to_owned() };
-            let temperature = monitor.max_sensor_temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Недоступно".to_owned());
-            ui.label(format!("Процессор: {cpu}"));
-            ui.label(format!("Оперативная память: {memory}"));
-            let gpu = monitor.gpu_usage_percent
-                .map(|value| format!("{value:.0}%"))
-                .unwrap_or_else(|| "Нет данных".to_owned());
-            ui.label(format!("Видеокарта: {gpu}"));
-            let gpu_temperature = monitor.gpu_temperature_c.map(|value| format!("{value:.1} °C")).unwrap_or_else(|| "Недоступна (нужен LibreHardwareMonitor или OpenHardwareMonitor)".to_owned());
-            ui.label(format!("Температура видеокарты: {gpu_temperature}"));
-            ui.label(format!("Максимум доступных датчиков (CPU/система): {temperature}"));
-            ui.label(format!("Сетевые интерфейсы: {}", monitor.network_interfaces));
-            ui.label(format!("Интернет-подключение: {}", match monitor.internet_connected {
-                Some(true) => "обнаружено Windows",
-                Some(false) => "не обнаружено Windows",
-                None => "недоступно на этой платформе",
-            }));
-            ui.label(format!("Входящий трафик: {}", format_network_rate(monitor.download_bytes_per_sec)));
-            ui.label(format!("Исходящий трафик: {}", format_network_rate(monitor.upload_bytes_per_sec)));
-            let weather = self.weather_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
-            ui.label(format!("Погода: {} · {} · {}", weather.city, weather.temperature, weather.condition));
-            ui.label(format!("Статус погоды: {}", weather.status));
+        let weather = self.weather_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
+        let cpu = monitor.cpu_usage_percent;
+        let memory_pct = if monitor.total_memory_bytes > 0 {
+            Some((monitor.used_memory_bytes as f64 / monitor.total_memory_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
+        } else { None };
+        let gpu = monitor.gpu_usage_percent;
+        let memory_text = if monitor.total_memory_bytes > 0 {
+            format!("{:.1} / {:.1} ГБ", monitor.used_memory_bytes as f64 / 1_073_741_824.0, monitor.total_memory_bytes as f64 / 1_073_741_824.0)
+        } else { "Недоступно".to_owned() };
+        page_header(ui, "DEVICE  /  TELEMETRY", "Система", "Состояние устройства, ресурсов и внутренних компонентов.", accent);
+
+        ui.horizontal(|ui| {
+            for (label, value) in [
+                ("CPU", cpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
+                ("RAM", memory_pct.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
+                ("GPU", gpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
+            ] {
+                glass_panel(ui, accent, 12, |ui| {
+                    ui.set_min_width(105.0);
+                    ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
+                    ui.label(egui::RichText::new(value).size(23.0).strong().color(accent));
+                });
+            }
         });
-        ui.add_space(10.0);
-        glass_panel(ui, accent, 14, |ui| {
-            ui.heading("Состояние компонентов");
-            ui.add_space(6.0);
-            ui.label(format!("Системный трей: {}", if cfg!(windows) { "поддерживается Windows" } else { "недоступен на этой платформе" }));
-            ui.label(format!("Медиасеансы: {}", if media.has_session { "активен" } else { "ожидание / нет активного сеанса" }));
-            ui.label(format!("Статус медиаслужбы: {}", media.status));
-            ui.label(format!("Автозапуск: {}", if self.autostart { "включён" } else { "выключен" }));
-            ui.label(format!("Плавающий остров: {}", if self.island_open.load(Ordering::SeqCst) { "открыт" } else { "закрыт" }));
-            #[cfg(windows)]
-            ui.label(format!("Нативный рендерер: {}", self.native_island_status));
+        ui.add_space(12.0);
+
+        glass_panel(ui, accent, 16, |ui| {
+            ui.label(egui::RichText::new("МОНИТОРИНГ РЕСУРСОВ").size(9.0).strong().color(accent));
+            ui.add_space(10.0);
+            for (name, value, detail) in [
+                ("Процессор", cpu, "Загрузка CPU"),
+                ("Оперативная память", memory_pct, "Использование RAM"),
+                ("Графический процессор", gpu, "Загрузка GPU"),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(name).size(11.0).strong().color(primary));
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(value.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "Нет данных".to_owned()))
+                            .size(10.0).strong().color(muted));
+                    });
+                });
+                ui.add_space(4.0);
+                ui.add(egui::ProgressBar::new(value.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0)
+                    .desired_height(6.0).fill(accent).text(""));
+                ui.label(egui::RichText::new(detail).size(8.0).color(muted));
+                ui.add_space(9.0);
+            }
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(format!("Память: {memory_text}")).size(10.0).color(primary));
+                ui.label(egui::RichText::new(format!("CPU / система: {}", monitor.max_sensor_temperature_c.map(|v| format!("{v:.0} °C")).unwrap_or_else(|| "температура недоступна".to_owned())))
+                    .size(10.0).color(muted));
+                ui.label(egui::RichText::new(format!("GPU: {}", monitor.gpu_temperature_c.map(|v| format!("{v:.1} °C")).unwrap_or_else(|| "температура недоступна".to_owned())))
+                    .size(10.0).color(muted));
+            });
         });
-        ui.add_space(10.0);
+
+        ui.add_space(12.0);
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 14, |ui| {
+                ui.label(egui::RichText::new("ПЛАТФОРМА").size(9.0).strong().color(accent));
+                ui.add_space(8.0);
+                for line in [
+                    format!("ОС: {} · {}", std::env::consts::OS, std::env::consts::ARCH),
+                    format!("Версия: {}", APP_VERSION),
+                    "Интерфейс: egui / eframe 0.38 · WGPU".to_owned(),
+                    format!("Видеоадаптер: {}", self.graphics_backend),
+                    format!("Время работы: {}", format_duration(self.app_started_at.elapsed().as_secs())),
+                ] {
+                    ui.label(egui::RichText::new(line).size(10.0).color(primary));
+                    ui.add_space(4.0);
+                }
+                #[cfg(windows)]
+                ui.label(egui::RichText::new(format!("Остров: {}", if self.native_island.is_some() { "DirectComposition активен" } else { "рендерер недоступен" })).size(9.0).color(muted));
+                #[cfg(not(windows))]
+                ui.label(egui::RichText::new("Нативный остров доступен в Windows-сборке").size(9.0).color(muted));
+            });
+            glass_panel(&mut columns[1], accent, 14, |ui| {
+                ui.label(egui::RichText::new("СЛУЖБЫ И ПОДКЛЮЧЕНИЯ").size(9.0).strong().color(accent));
+                ui.add_space(8.0);
+                for (name, status) in [
+                    ("Системный трей", if cfg!(windows) { "Поддерживается" } else { "Недоступен" }),
+                    ("Медиасеанс", if media.has_session { "Активен" } else { "Ожидание" }),
+                    ("Автозапуск", if self.autostart { "Включён" } else { "Выключен" }),
+                    ("Плавающий остров", if self.island_open.load(Ordering::SeqCst) { "Открыт" } else { "Закрыт" }),
+                    ("Интернет", match monitor.internet_connected { Some(true) => "Подключён", Some(false) => "Нет подключения", None => "Нет данных" }),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(name).size(10.0).color(muted));
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(status).size(10.0).strong().color(primary));
+                        });
+                    });
+                    ui.add_space(7.0);
+                }
+                ui.separator();
+                ui.label(egui::RichText::new(format!("Медиаслужба: {}", media.status)).size(9.0).color(muted));
+                #[cfg(windows)]
+                ui.label(egui::RichText::new(format!("Рендерер: {}", self.native_island_status)).size(9.0).color(muted));
+            });
+        });
+
+        ui.add_space(12.0);
         glass_panel(ui, accent, 14, |ui| {
-            ui.heading("Хранилище");
-            ui.add_space(6.0);
-            ui.label(format!("Данные: {}", app_data_path().display()));
-            ui.label(format!("Настройки: {}", settings_path().display()));
+            ui.label(egui::RichText::new("СЕТЬ И ПОГОДА").size(9.0).strong().color(accent));
+            ui.add_space(7.0);
+            ui.horizontal_wrapped(|ui| {
+                for line in [
+                    format!("Сетевые интерфейсы: {}", monitor.network_interfaces),
+                    format!("↓ {}", format_network_rate(monitor.download_bytes_per_sec)),
+                    format!("↑ {}", format_network_rate(monitor.upload_bytes_per_sec)),
+                    format!("Погода: {} · {} · {}", weather.city, weather.temperature, weather.condition),
+                ] {
+                    ui.label(egui::RichText::new(line).size(10.0).color(primary));
+                }
+            });
+            ui.label(egui::RichText::new(format!("Статус погоды: {}", weather.status)).size(9.0).color(muted));
+        });
+
+        ui.add_space(12.0);
+        glass_panel(ui, accent, 14, |ui| {
+            ui.label(egui::RichText::new("ЛОКАЛЬНОЕ ХРАНИЛИЩЕ").size(9.0).strong().color(accent));
+            ui.add_space(7.0);
+            ui.label(egui::RichText::new(format!("Данные: {}", app_data_path().display())).size(9.0).color(muted));
+            ui.label(egui::RichText::new(format!("Настройки: {}", settings_path().display())).size(9.0).color(muted));
             if ui.button("Обновить сведения").clicked() {
                 self.system_status = format!("Обновлено: {}", Local::now().format("%d.%m.%Y %H:%M:%S"));
             }
             if !self.system_status.is_empty() {
-                ui.label(&self.system_status);
+                ui.label(egui::RichText::new(&self.system_status).size(9.0).color(Color32::from_rgb(64, 174, 133)));
             }
         });
     }
