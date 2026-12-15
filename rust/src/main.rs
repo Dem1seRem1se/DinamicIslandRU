@@ -5288,7 +5288,8 @@ impl DynamicIslandApp {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
-                        [color[0], color[1], color[2], 23], [color[0], color[1], color[2], 78]);
+                        [color[0], color[1], color[2], if light_theme { 17 } else { 23 }],
+                        [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
                     match widgets::widget_content(widget, &widget_data) {
                         Some(widgets::WidgetContent::Tasks { next_task, completed, total }) => {
@@ -5429,8 +5430,10 @@ impl DynamicIslandApp {
                 let width = base_width - 16.0;
                 let alpha = |value: u8| (value as f32 * opacity).round() as u8;
                 Self::native_add_hit(&mut snapshot, x, y, width, 72.0, Action::DismissNotificationToast);
+                let toast_surface = if light_theme { [255, 255, 255, alpha(250)] } else { [24, 30, 42, alpha(248)] };
+                let toast_border = if light_theme { 155 } else { 115 };
                 Self::native_add_shape(&mut snapshot, x, y, width, 72.0, 18.0,
-                    [24, 30, 42, alpha(248)], [accent[0], accent[1], accent[2], alpha(115)]);
+                    toast_surface, [accent[0], accent[1], accent[2], alpha(toast_border)]);
                 Self::native_add_shape(&mut snapshot, x + 1.0, y + 12.0, 3.0, 48.0, 2.0,
                     [accent[0], accent[1], accent[2], alpha(235)], [accent[0], accent[1], accent[2], 0]);
                 let (app_limit, title_limit, body_limit) = match mode {
