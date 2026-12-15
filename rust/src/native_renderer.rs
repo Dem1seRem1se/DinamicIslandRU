@@ -349,6 +349,22 @@ impl NativeGlassRenderer {
                 1.0,
                 None,
             );
+            // A restrained violet glint makes the upper rim read as a designed surface,
+            // not a generic translucent rectangle.
+            let accent_glint = target.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: ar, g: ag, b: ab,
+                    a: opacity * border * if style.light_theme { 0.20 } else { 0.32 },
+                },
+                None,
+            )?;
+            target.DrawLine(
+                Vector2::new(radius * 0.95, 2.5),
+                Vector2::new((radius * 0.95 + self.width as f32 * 0.22).min(self.width as f32 - radius), 2.5),
+                &accent_glint,
+                1.5,
+                None,
+            );
 
 
 

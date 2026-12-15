@@ -2529,9 +2529,17 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new("Есть что рассказать?").size(20.0).strong().color(primary));
                 ui.label(egui::RichText::new("Свяжись с разработчиком напрямую в Telegram.").size(11.0).color(muted));
                 ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("@Dem1seRem1se").size(18.0).strong().color(accent));
-                    if ui.add(egui::Button::new("Копировать").corner_radius(CornerRadius::same(9))).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    let contact = egui::Frame::default()
+                        .fill(if dark { Color32::from_rgb(43, 38, 61) } else { Color32::from_rgb(245, 241, 251) })
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(12, 8));
+                    contact.show(ui, |ui| {
+                        ui.label(egui::RichText::new("@Dem1seRem1se").size(16.0).strong().color(accent));
+                    });
+                    let copy = egui::Button::new(egui::RichText::new("Копировать").strong().color(Color32::WHITE))
+                        .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(10));
+                    if ui.add(copy).clicked() {
                         ui.ctx().copy_text("@Dem1seRem1se".to_owned());
                     }
                 });
@@ -5172,6 +5180,8 @@ impl DynamicIslandApp {
                     18.0, main, true, true);
                 let indicator = if media.has_session && media.is_playing { accent }
                     else if self.focus_running { warm } else { [145, 153, 170] };
+                Self::native_add_shape(&mut snapshot, 100.0, 16.0, 15.0, 15.0, 8.0,
+                    [indicator[0], indicator[1], indicator[2], 42], [indicator[0], indicator[1], indicator[2], 0]);
                 Self::native_add_shape(&mut snapshot, 104.0, 20.0, 7.0, 7.0, 4.0,
                     [indicator[0], indicator[1], indicator[2], 255], [indicator[0], indicator[1], indicator[2], 0]);
                 if media.has_session {
@@ -5220,6 +5230,8 @@ impl DynamicIslandApp {
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
                         [color[0], color[1], color[2], 22], [color[0], color[1], color[2], 72]);
+                    Self::native_add_shape(&mut snapshot, x + 12.0, 35.0, (width - 24.0).min(42.0), 2.0, 1.0,
+                        [color[0], color[1], color[2], 135], [color[0], color[1], color[2], 0]);
                     Self::native_add_shape(&mut snapshot, x + 1.0, 44.0, 3.0, 30.0, 1.5,
                         [color[0], color[1], color[2], 190], [color[0], color[1], color[2], 0]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
@@ -5370,6 +5382,8 @@ impl DynamicIslandApp {
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
                         [color[0], color[1], color[2], if light_theme { 17 } else { 23 }],
                         [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
+                    Self::native_add_shape(&mut snapshot, x + 14.0, 47.0, (width - 28.0).min(54.0), 2.0, 1.0,
+                        [color[0], color[1], color[2], 145], [color[0], color[1], color[2], 0]);
                     Self::native_add_shape(&mut snapshot, x + 1.0, 62.0, 3.0, 78.0, 1.5,
                         [color[0], color[1], color[2], 180], [color[0], color[1], color[2], 0]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
