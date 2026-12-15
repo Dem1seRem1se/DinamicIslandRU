@@ -338,9 +338,9 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, ac
 /// fully translucent overlay (the main window has no backdrop blur behind its widgets).
 fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl FnOnce(&mut egui::Ui)) {
     let dark = ui.visuals().dark_mode;
-    let panel_fill = if dark { Color32::from_rgb(39, 46, 58) } else { Color32::from_rgb(255, 255, 255) };
-    let panel_stroke = if dark { Color32::from_white_alpha(42) } else { Color32::from_rgb(220, 224, 234) };
-    let top_edge = if dark { Color32::from_white_alpha(72) } else { Color32::from_white_alpha(210) };
+    let panel_fill = if dark { Color32::from_rgb(33, 31, 48) } else { Color32::from_rgb(255, 255, 255) };
+    let panel_stroke = if dark { Color32::from_rgb(53, 49, 73) } else { Color32::from_rgb(227, 223, 236) };
+    let top_edge = if dark { Color32::from_white_alpha(54) } else { Color32::from_white_alpha(230) };
     let frame = egui::Frame::default()
         .fill(panel_fill)
         .stroke(Stroke::new(1.0, panel_stroke))
@@ -356,7 +356,7 @@ fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl F
     ui.painter().rect_stroke(
         rect.shrink(2.0),
         CornerRadius::same(16),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 28)),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 48 } else { 42 })),
         StrokeKind::Inside,
     );
 }
@@ -380,7 +380,7 @@ fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent
         painter.rect_filled(rect, 12.0, if ui.visuals().dark_mode { Color32::from_white_alpha(12) } else { Color32::from_rgb(234, 229, 244) });
     }
     let foreground = if selected {
-        Color32::WHITE
+        accent
     } else if ui.visuals().dark_mode {
         Color32::from_rgb(190, 198, 210)
     } else {
@@ -2606,8 +2606,7 @@ impl DynamicIslandApp {
                         ui.add_space(12.0);
                         ui.label(egui::RichText::new("Твой центр управления.").size(27.0).strong().color(primary));
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Задачи, музыка, фокус и системные инструменты —
-в одном продуманном пространстве.")
+                        ui.label(egui::RichText::new("Задачи, музыка, фокус и системные инструменты —\nв одном продуманном пространстве.")
                             .size(12.0).color(muted));
                         ui.add_space(18.0);
                         if ui.add_sized([194.0, 42.0], egui::Button::new(
@@ -4501,7 +4500,7 @@ impl eframe::App for DynamicIslandApp {
                         ui.label(
                             egui::RichText::new(APP_VERSION)
                                 .size(11.0)
-                                .color(Color32::from_rgb(153, 149, 173)),
+                                .color(muted_text),
                         );
                     });
                 });
