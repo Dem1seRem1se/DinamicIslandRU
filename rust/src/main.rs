@@ -5301,8 +5301,25 @@ impl DynamicIslandApp {
         x: f32, y: f32, width: f32, height: f32,
         size: f32, color: [u8; 4], bold: bool, monospace: bool,
     ) {
+        let text = text.into();
+        let text = if width >= 48.0 && height >= 14.0 {
+            let effective_size = size * snapshot.font_scale.max(0.7);
+            let glyph_factor = if bold { 0.70 } else { 0.66 };
+            let max_chars = ((width.max(1.0) - 6.0) / (effective_size.max(1.0) * glyph_factor))
+                .floor()
+                .max(1.0) as usize;
+            let mut chars = text.chars();
+            let mut fitted = chars.by_ref().take(max_chars).collect::<String>();
+            if chars.next().is_some() {
+                while fitted.chars().count() >= max_chars { fitted.pop(); }
+                fitted.push('\u{2026}');
+            }
+            fitted
+        } else {
+            text
+        };
         snapshot.text_runs.push(native_renderer::TextRun {
-            text: text.into(), x, y, width, height, font_size: size,
+            text, x, y, width, height, font_size: size,
             color, bold, monospace,
         });
     }
@@ -5642,7 +5659,7 @@ impl DynamicIslandApp {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 116.0, 20.0,
-                        [color[0], color[1], color[2], if light_theme { 42 } else { 52 }],
+                        [color[0], color[1], color[2], if light_theme { 218 } else { 214 }],
                         [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
                     Self::native_add_shape(&mut snapshot, x + 14.0, 47.0, (width - 28.0).min(54.0), 2.0, 1.0,
                         [color[0], color[1], color[2], 145], [color[0], color[1], color[2], 0]);
