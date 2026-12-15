@@ -2218,8 +2218,20 @@ impl DynamicIslandApp {
             automation::AppEventKind::MediaPlaybackChanged { is_playing: true } => "Воспроизведение началось",
             automation::AppEventKind::MediaPlaybackChanged { is_playing: false } => "Воспроизведение приостановлено",
         };
-        let executions = self.automation_engine.evaluate(&self.automation_store, &event);
-        for execution in executions {
+        let evaluation = self.automation_engine.evaluate_detailed(&self.automation_store, &event);
+        for skipped in evaluation.skipped {
+            let rule_name = skipped.rule_id.as_deref()
+                .and_then(|id| self.automation_store.rules.iter().find(|rule| rule.id == id))
+                .map(|rule| rule.name.clone())
+                .unwrap_or_else(|| "Событие".to_owned());
+            self.automation_journal.record(automation::AutomationJournalEntry {
+                rule_id: skipped.rule_id.unwrap_or_default(), rule_name,
+                trigger_label: trigger_label.to_owned(), action_label: "—".to_owned(),
+                executed_at: Local::now().format("%H:%M:%S").to_string(),
+                result_label: format!("Пропущено: {}", skipped.reason.label()),
+            });
+        }
+        for execution in evaluation.executions {
             let rule_name = self.automation_store.rules.iter()
                 .find(|rule| rule.id == execution.rule_id)
                 .map(|rule| rule.name.clone())
@@ -2388,7 +2400,7 @@ impl DynamicIslandApp {
         ui.add_space(12.0);
         ui.group(|ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("ИСТОРИЯ ВЫПОЛНЕНИЯ").strong().size(10.0));
+                ui.label(egui::RichText::new("ИСТОРИЯ СОБЫТИЙ").strong().size(10.0));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("Очистить").clicked() {
                         self.automation_journal.clear();
@@ -2397,7 +2409,7 @@ impl DynamicIslandApp {
                 });
             });
             if self.automation_journal.is_empty() {
-                ui.label(egui::RichText::new("Пока нет выполненных автоматизаций.").size(11.0).color(Color32::from_rgb(150, 165, 185)));
+                ui.label(egui::RichText::new("Пока события не обрабатывались.").size(11.0).color(Color32::from_rgb(150, 165, 185)));
             } else {
                 for entry in self.automation_journal.newest_first().take(20) {
                     ui.label(egui::RichText::new(format!(
@@ -2406,12 +2418,12 @@ impl DynamicIslandApp {
                     )).size(11.0).color(Color32::from_rgb(180, 195, 212)));
                 }
             }
-            ui.label(egui::RichText::new("История хранится только в памяти до закрытия приложения; максимум 100 записей.").size(10.0).color(Color32::from_rgb(135, 148, 166)));
+            ui.label(egui::RichText::new("История показывает выполненные действия и причины пропуска; хранится в памяти до закрытия приложения, максимум 100 записей.").size(10.0).color(Color32::from_rgb(135, 148, 166)));
         });
 
         ui.add_space(8.0);
         ui.label(egui::RichText::new(
-            "Защита: повторные события отсекаются, для каждого правила действует пауза, а цепочки автоматизаций ограничены по глубине. Действия выполняются в главном потоке приложения.",
+            "Защита: повторные события, самозапуск, cooldown и превышение лимитов фиксируются в истории как пропуски. Действия выполняются в главном потоке приложения.",
         ).size(11.0).color(Color32::from_rgb(150, 165, 185)));
         ui.label(egui::RichText::new(&self.automation_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
     }
