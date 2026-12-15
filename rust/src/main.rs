@@ -2380,11 +2380,16 @@ impl DynamicIslandApp {
 
         ui.group(|ui| {
             ui.label(egui::RichText::new("ОПИСАНИЕ ПРОБЛЕМЫ").strong().size(10.0));
-            ui.add(
+            let description_response = ui.add(
                 egui::TextEdit::multiline(&mut self.diagnostic_description)
                     .desired_rows(5)
+                    .char_limit(diagnostics::MAX_DESCRIPTION_CHARS)
                     .hint_text("Что произошло? Что вы ожидали увидеть?"),
             );
+            if description_response.changed() {
+                self.diagnostic_preview = None;
+                self.diagnostic_status = "Описание изменено. Сформируйте предпросмотр заново.".to_owned();
+            }
             ui.label(format!(
                 "{} / {} символов",
                 self.diagnostic_description.chars().count(),
