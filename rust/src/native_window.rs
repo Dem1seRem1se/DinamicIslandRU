@@ -567,13 +567,13 @@ unsafe extern "system" fn window_proc(
                     if local_x >= width - edge { return LRESULT(HTBOTTOMRIGHT as isize); }
                     return LRESULT(HTBOTTOM as isize);
                 }
-                if local_x <= edge { return LRESULT(HTLEFT as isize); }
-                if local_x >= width - edge { return LRESULT(HTRIGHT as isize); }
                 if local_y <= edge {
                     if local_x <= edge { return LRESULT(HTTOPLEFT as isize); }
                     if local_x >= width - edge { return LRESULT(HTTOPRIGHT as isize); }
                     return LRESULT(HTTOP as isize);
                 }
+                if local_x <= edge { return LRESULT(HTLEFT as isize); }
+                if local_x >= width - edge { return LRESULT(HTRIGHT as isize); }
                 if local_y > (4.0 * scale) as i32 && local_y < (34.0 * scale) as i32
                     && local_x > (140.0 * scale) as i32 && local_x < drag_right {
                     return LRESULT(HTCAPTION as isize);
