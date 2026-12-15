@@ -4142,8 +4142,14 @@ impl DynamicIslandApp {
                     });
                 });
                 ui.add_space(4.0);
+                let metric_color = match value {
+                    Some(v) if v >= 90.0 => Color32::from_rgb(231, 104, 119),
+                    Some(v) if v >= 75.0 => Color32::from_rgb(231, 171, 83),
+                    Some(_) => accent,
+                    None => muted,
+                };
                 ui.add(egui::ProgressBar::new(value.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0)
-                    .desired_height(6.0).fill(accent).text(""));
+                    .desired_height(7.0).fill(metric_color).text(""));
                 ui.label(egui::RichText::new(detail).size(8.0).color(muted));
                 ui.add_space(9.0);
             }
@@ -4190,7 +4196,14 @@ impl DynamicIslandApp {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(name).size(10.0).color(muted));
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(egui::RichText::new(status).size(10.0).strong().color(primary));
+                            let status_color = match status {
+                                "Поддерживается" | "Активен" | "Включён" | "Открыт" | "Подключён" =>
+                                    Color32::from_rgb(64, 174, 133),
+                                "Недоступен" | "Нет подключения" =>
+                                    Color32::from_rgb(220, 100, 105),
+                                _ => muted,
+                            };
+                            ui.label(egui::RichText::new(status).size(10.0).strong().color(status_color));
                         });
                     });
                     ui.add_space(7.0);
