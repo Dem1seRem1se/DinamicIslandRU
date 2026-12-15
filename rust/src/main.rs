@@ -185,6 +185,9 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
     style.spacing.item_spacing = Vec2::new(12.0, 10.0);
     style.spacing.button_padding = Vec2::new(14.0, 8.0);
+    style.spacing.interact_size = Vec2::new(40.0, 36.0);
+    style.spacing.slider_width = 180.0;
+    style.spacing.combo_width = 156.0;
     style.spacing.indent = 20.0;
     ctx.set_style_of(theme, style);
 }
@@ -4800,6 +4803,7 @@ impl eframe::App for DynamicIslandApp {
         let content_fill = if dark { Color32::from_rgba_unmultiplied(16, 16, 26, 250) } else { Color32::from_rgba_unmultiplied(244, 243, 248, 252) };
         let primary_text = if dark { Color32::from_rgb(244, 241, 255) } else { Color32::from_rgb(37, 32, 51) };
         let muted_text = if dark { Color32::from_rgb(153, 149, 173) } else { Color32::from_rgb(119, 113, 134) };
+        let compact_shell = ui.available_width() < 980.0;
         // Keep the main window opaque while using the selected app theme.
         ui.painter().rect_filled(ui.max_rect(), 0.0, shell_bg);
         egui::Panel::top("top_bar")
@@ -4848,7 +4852,7 @@ impl eframe::App for DynamicIslandApp {
             });
 
         egui::Panel::left("navigation")
-            .exact_size(220.0)
+            .exact_size(if compact_shell { 184.0 } else { 220.0 })
             .resizable(false)
             .frame(
                 egui::Frame::default()
@@ -4862,7 +4866,7 @@ impl eframe::App for DynamicIslandApp {
             .frame(
                 egui::Frame::default()
                     .fill(content_fill)
-                    .inner_margin(egui::Margin::same(28)),
+                    .inner_margin(egui::Margin::same(if compact_shell { 18 } else { 28 })),
             )
             .show(ui, |ui| {
                 // Scrollable content uses the main window's current client area.
