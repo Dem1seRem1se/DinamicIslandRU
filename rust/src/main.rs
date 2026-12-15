@@ -2702,21 +2702,21 @@ impl DynamicIslandApp {
         ];
         ui.columns(4, |columns| {
             for (column, (label, value, detail, glyph)) in columns.iter_mut().zip(metrics.iter()) {
-                egui::Frame::default().fill(surface).stroke(Stroke::new(1.0, border))
-                    .corner_radius(CornerRadius::same(16)).inner_margin(egui::Margin::same(14))
-                    .show(column, |ui| {
-                        ui.set_min_height(116.0);
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(*label).size(8.5).strong().color(muted));
-                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new(*glyph).size(15.0).strong().color(accent));
-                            });
+                glass_panel(column, accent, 14, |ui| {
+                    ui.set_min_height(116.0);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(*label).size(8.5).strong().color(muted)).truncate());
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(27.0), Sense::hover());
+                            ui.painter().rect_filled(icon_rect, 8.0, accent_wash);
+                            ui.painter().text(icon_rect.center(), Align2::CENTER_CENTER, *glyph, FontId::proportional(14.0), accent);
                         });
-                        ui.add_space(8.0);
-                        ui.label(egui::RichText::new(value).size(25.0).strong().color(primary));
-                        ui.add_space(2.0);
-                        ui.add(egui::Label::new(egui::RichText::new(detail).size(9.0).color(muted)).truncate());
                     });
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(value).size(24.0).strong().color(primary));
+                    ui.add_space(2.0);
+                    ui.add(egui::Label::new(egui::RichText::new(detail).size(9.0).color(muted)).truncate());
+                });
             }
         });
 
