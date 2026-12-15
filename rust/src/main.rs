@@ -2210,6 +2210,7 @@ impl DynamicIslandApp {
                     { self.native_mode = native_window::NativeIslandMode::Full; }
                     self.hide_root_after_island_open = true;
                     self.automation_status = format!("Сработало правило: {}", execution.rule_id);
+                    ctx.request_repaint();
                 }
                 automation::AutomationAction::HideIsland => {
                     self.island_open.store(false, Ordering::SeqCst);
@@ -2219,6 +2220,7 @@ impl DynamicIslandApp {
                     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                     self.automation_status = format!("Сработало правило: {}", execution.rule_id);
+                    ctx.request_repaint();
                 }
             }
         }
