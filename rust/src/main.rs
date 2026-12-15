@@ -1085,11 +1085,11 @@ fn format_duration(seconds: u64) -> String {
 }
 
 fn app_data_directory_name(version: &str) -> &'static str {
-    if version.starts_with("0.7.") { "DynamicIslandRU-Rust-Beta" } else { "DynamicIslandRU-Rust" }
+    if version.starts_with("0.6.") { "DynamicIslandRU-Rust" } else { "DynamicIslandRU-Rust-Beta" }
 }
 
 fn app_identity_suffix(version: &str) -> &'static str {
-    if version.starts_with("0.7.") { "-Beta" } else { "" }
+    ""
 }
 
 fn app_data_dir() -> PathBuf {
@@ -2570,6 +2570,9 @@ impl DynamicIslandApp {
                             let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
                             if self.data.notification_center.ingest(item.clone(), now) {
+                                if self.notification_initial_snapshot_loaded {
+                                    self.publish_automation_event(automation::AppEventKind::NotificationReceived);
+                                }
                                 // Keep the save pending until a local write succeeds. A transient
                                 // disk error must not turn the next poll into a silent duplicate.
                                 self.notification_persistence.record_ingested(
