@@ -16,6 +16,7 @@ mod system_monitor;
 mod gpu_monitor;
 mod weather;
 mod notifications;
+mod automation;
 
 #[cfg(windows)]
 mod native_renderer;
@@ -30,7 +31,7 @@ use eframe::egui::{
 };
 
 const APP_TITLE: &str = "Dynamic Island RU";
-const APP_VERSION: &str = "0.7.0";
+const APP_VERSION: &str = "0.8.0-dev.1";
 const GITHUB_REPO: &str = "Dem1seRem1se/DinamicIslandRU";
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/Dynamic_Island_RU_Icon.png");
@@ -1084,11 +1085,19 @@ fn format_duration(seconds: u64) -> String {
 }
 
 fn app_data_directory_name(version: &str) -> &'static str {
-    if version.starts_with("0.7.") { "DynamicIslandRU-Rust-Beta" } else { "DynamicIslandRU-Rust" }
+    if version.starts_with("0.6.") { "DynamicIslandRU-Rust" } else { "DynamicIslandRU-Rust-Beta" }
 }
 
 fn app_identity_suffix(version: &str) -> &'static str {
-    if version.starts_with("0.7.") { "-Beta" } else { "" }
+    if version.starts_with("0.6.") {
+        ""
+    } else if version.starts_with("0.7.") {
+        "-V07"
+    } else if version.starts_with("0.8.") {
+        "-V08"
+    } else {
+        "-Next"
+    }
 }
 
 fn app_data_dir() -> PathBuf {
@@ -1099,6 +1108,23 @@ fn app_data_dir() -> PathBuf {
 
 fn app_data_path() -> PathBuf {
     app_data_dir().join("data.json")
+}
+
+fn automation_data_path() -> PathBuf {
+    app_data_dir().join("automations.json")
+}
+
+fn automation_event_id() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
+        .unwrap_or_default().as_nanos();
+    format!("app-{nanos}")
+}
+
+fn automation_timestamp_ms() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH)
+        .unwrap_or_default().as_millis().min(u64::MAX as u128) as u64
 }
 
 fn read_app_data_file(path: &std::path::Path) -> Option<AppData> {
@@ -1970,6 +1996,13 @@ struct DynamicIslandApp {
     tray_action_rx: std::sync::mpsc::Receiver<TrayAction>,
     hide_root_after_island_open: bool,
     quit_requested: bool,
+    automation_store: automation::AutomationStore,
+    automation_engine: automation::AutomationEngine,
+    automation_status: String,
+    automation_last_runs: HashMap<String, String>,
+    automation_journal: automation::AutomationJournal,
+    automation_last_media_state: Option<(String, bool)>,
+    automation_media_state_initialized: bool,
 }
 
 impl DynamicIslandApp {
@@ -2000,6 +2033,10 @@ impl DynamicIslandApp {
         let update_assets = Arc::new(Mutex::new(None));
         check_github_release(Arc::clone(&update_status), Arc::clone(&update_assets));
         let data = load_app_data();
+        let (automation_store, automation_status) = match automation::AutomationStore::load_with_backup(&automation_data_path()) {
+            Ok(store) => (store, "Правила автоматизации загружены".to_owned()),
+            Err(error) => (automation::AutomationStore::default(), format!("Не удалось загрузить автоматизации; исходный файл сохранён: {error}")),
+        };
         let system_snapshot = system_monitor::start_system_monitor();
         let (weather_snapshot, weather_commands) = weather::start_weather_service(design.weather_city.clone());
         let weather_city_input = design.weather_city.clone();
@@ -2121,14 +2158,297 @@ impl DynamicIslandApp {
             tray_action_rx,
             hide_root_after_island_open: false,
             quit_requested: false,
+            automation_store,
+            automation_engine: automation::AutomationEngine::default(),
+            automation_status,
+            automation_last_runs: HashMap::new(),
+            automation_journal: automation::AutomationJournal::default(),
+            automation_last_media_state: None,
+            automation_media_state_initialized: false,
         }
+    }
+
+
+    fn save_automation_rules(&mut self) {
+        self.automation_status = match self.automation_store.save_atomic(&automation_data_path()) {
+            Ok(()) => "Правила автоматизации сохранены".to_owned(),
+            Err(error) => format!("Не удалось сохранить правила автоматизации: {error}"),
+        };
+    }
+
+    fn add_automation_rule(
+        &mut self,
+        name: &str,
+        trigger: automation::AutomationTrigger,
+        action: automation::AutomationAction,
+    ) {
+        if self.automation_store.rules.len() >= 128 {
+            self.automation_status = "Достигнут лимит в 128 правил".to_owned();
+            return;
+        }
+        let id = format!("rule-{}", automation_event_id());
+        self.automation_store.rules.push(automation::AutomationRule {
+            id,
+            name: name.to_owned(),
+            enabled: true,
+            trigger,
+            action,
+            cooldown_seconds: 30,
+        });
+        self.save_automation_rules();
+    }
+
+    fn publish_automation_event(&mut self, kind: automation::AppEventKind, ctx: &egui::Context) {
+        let event = automation::AppEvent {
+            id: automation_event_id(),
+            occurred_at_ms: automation_timestamp_ms(),
+            origin: automation::EventOrigin::Application,
+            kind,
+        };
+        let trigger_label = match &event.kind {
+            automation::AppEventKind::NotificationReceived => "Новое уведомление",
+            automation::AppEventKind::FocusCompleted => "Фокус завершён",
+            automation::AppEventKind::MediaPlaybackChanged { is_playing: true } => "Воспроизведение началось",
+            automation::AppEventKind::MediaPlaybackChanged { is_playing: false } => "Воспроизведение приостановлено",
+        };
+        let evaluation = self
+            .automation_engine
+            .evaluate_detailed(&self.automation_store, &event);
+        for skipped in evaluation.skipped {
+            let rule_name = skipped
+                .rule_id
+                .as_deref()
+                .and_then(|id| self.automation_store.rules.iter().find(|rule| rule.id == id))
+                .map(|rule| rule.name.clone())
+                .unwrap_or_else(|| "Событие".to_owned());
+            self.automation_journal
+                .record(automation::AutomationJournalEntry {
+                    rule_id: skipped.rule_id.unwrap_or_default(),
+                    rule_name,
+                    trigger_label: trigger_label.to_owned(),
+                    action_label: "—".to_owned(),
+                    executed_at: Local::now().format("%H:%M:%S").to_string(),
+                    result_label: format!("Пропущено: {}", skipped.reason.label()),
+                });
+        }
+        for execution in evaluation.executions {
+            let rule_name = self.automation_store.rules.iter()
+                .find(|rule| rule.id == execution.rule_id)
+                .map(|rule| rule.name.clone())
+                .unwrap_or_else(|| execution.rule_id.clone());
+            let action_label = match execution.action {
+                automation::AutomationAction::ShowIsland => "Показать остров",
+                automation::AutomationAction::HideIsland => "Скрыть остров",
+            };
+            self.automation_last_runs.insert(
+                execution.rule_id.clone(),
+                format!("Последний запуск: {trigger_label} · {}", Local::now().format("%H:%M:%S")),
+            );
+            self.automation_journal.record(automation::AutomationJournalEntry {
+                rule_id: execution.rule_id.clone(),
+                rule_name,
+                trigger_label: trigger_label.to_owned(),
+                action_label: action_label.to_owned(),
+                executed_at: Local::now().format("%H:%M:%S").to_string(),
+                result_label: "Выполнено".to_owned(),
+            });
+            match execution.action {
+                automation::AutomationAction::ShowIsland => {
+                    self.island_open.store(true, Ordering::SeqCst);
+                    #[cfg(windows)]
+                    { self.native_mode = native_window::NativeIslandMode::Full; }
+                    self.hide_root_after_island_open = true;
+                    self.automation_status = format!("Сработало правило: {}", execution.rule_id);
+                    ctx.request_repaint();
+                }
+                automation::AutomationAction::HideIsland => {
+                    self.island_open.store(false, Ordering::SeqCst);
+                    #[cfg(windows)]
+                    if let Some(window) = self.native_island.as_ref() { window.hide(); }
+                    self.hide_root_after_island_open = false;
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                    self.automation_status = format!("Сработало правило: {}", execution.rule_id);
+                    ctx.request_repaint();
+                }
+            }
+        }
+    }
+
+    fn poll_media_automation_event(&mut self, ctx: &egui::Context) {
+        let current = self.media_snapshot.lock().ok().and_then(|snapshot| {
+            snapshot.has_session.then(|| (snapshot.source_app.clone(), snapshot.is_playing))
+        });
+        if !self.automation_media_state_initialized {
+            self.automation_last_media_state = current;
+            self.automation_media_state_initialized = true;
+            return;
+        }
+
+        let previous = self.automation_last_media_state.clone();
+        self.automation_last_media_state = current.clone();
+        let kind = match (previous, current) {
+            (Some((_, was_playing)), Some((_, is_playing))) if was_playing != is_playing => {
+                Some(automation::AppEventKind::MediaPlaybackChanged { is_playing })
+            }
+            (None, Some((_, true))) => Some(automation::AppEventKind::MediaPlaybackChanged { is_playing: true }),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            self.publish_automation_event(kind, ctx);
+        }
+    }
+
+    fn show_automations(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Автоматизация");
+        ui.label("Связывайте события приложения с безопасными действиями. Правила выполняются локально.");
+        ui.add_space(12.0);
+
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("БЫСТРОЕ ДОБАВЛЕНИЕ").strong().size(10.0));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Фокус завершён → показать остров").clicked() {
+                    self.add_automation_rule(
+                        "Показать остров после фокуса",
+                        automation::AutomationTrigger::FocusCompleted,
+                        automation::AutomationAction::ShowIsland,
+                    );
+                }
+                if ui.button("Началось воспроизведение → показать остров").clicked() {
+                    self.add_automation_rule(
+                        "Показать остров при старте музыки",
+                        automation::AutomationTrigger::MediaStarted,
+                        automation::AutomationAction::ShowIsland,
+                    );
+                }
+                if ui.button("Музыка на паузе → скрыть остров").clicked() {
+                    self.add_automation_rule(
+                        "Скрыть остров на паузе",
+                        automation::AutomationTrigger::MediaPaused,
+                        automation::AutomationAction::HideIsland,
+                    );
+                }
+                #[cfg(windows)]
+                if ui.button("Новое уведомление → показать остров").clicked() {
+                    self.add_automation_rule(
+                        "Показать остров при уведомлении",
+                        automation::AutomationTrigger::NotificationReceived,
+                        automation::AutomationAction::ShowIsland,
+                    );
+                }
+            });
+        });
+
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("МОИ ПРАВИЛА").strong().size(10.0));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("{}/128", self.automation_store.rules.len()));
+            });
+        });
+
+        let mut changed = false;
+        let mut remove_id: Option<String> = None;
+        for rule in &mut self.automation_store.rules {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    changed |= ui.checkbox(&mut rule.enabled, "").changed();
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(&rule.name).strong());
+                        let trigger = match rule.trigger {
+                            automation::AutomationTrigger::NotificationReceived => "Новое уведомление",
+                            automation::AutomationTrigger::FocusCompleted => "Фокус завершён",
+                            automation::AutomationTrigger::MediaStarted => "Началось воспроизведение",
+                            automation::AutomationTrigger::MediaPaused => "Воспроизведение приостановлено",
+                        };
+                        let action = match rule.action {
+                            automation::AutomationAction::ShowIsland => "Показать остров",
+                            automation::AutomationAction::HideIsland => "Скрыть остров",
+                        };
+                        ui.label(egui::RichText::new(format!("{trigger} → {action}")).size(11.0).color(Color32::from_rgb(150, 165, 185)));
+                        let last_run = self.automation_last_runs.get(&rule.id)
+                            .map(String::as_str)
+                            .unwrap_or("Ещё не срабатывало");
+                        ui.label(egui::RichText::new(last_run).size(10.0).color(Color32::from_rgb(126, 190, 156)));
+                    });
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Удалить").clicked() {
+                            remove_id = Some(rule.id.clone());
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Пауза между срабатываниями:");
+                    let mut cooldown = rule.cooldown_seconds as u32;
+                    if ui.add(egui::DragValue::new(&mut cooldown).range(0..=86_400).suffix(" сек")).changed() {
+                        rule.cooldown_seconds = cooldown as u64;
+                        changed = true;
+                    }
+                });
+            });
+        }
+
+        if let Some(id) = remove_id {
+            self.automation_store.rules.retain(|rule| rule.id != id);
+            self.automation_last_runs.remove(&id);
+            changed = true;
+        }
+        if changed {
+            self.save_automation_rules();
+        }
+
+        ui.add_space(12.0);
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("ИСТОРИЯ СОБЫТИЙ").strong().size(10.0));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Очистить").clicked() {
+                        self.automation_journal.clear();
+                    }
+                    ui.label(format!("{}/{}", self.automation_journal.len(), automation::MAX_JOURNAL_ENTRIES));
+                });
+            });
+            if self.automation_journal.is_empty() {
+                ui.label(egui::RichText::new("Пока события не обрабатывались.").size(11.0).color(Color32::from_rgb(150, 165, 185)));
+            } else {
+                for entry in self.automation_journal.newest_first().take(20) {
+                    ui.label(egui::RichText::new(format!(
+                        "{} · {} · {} → {} · {}",
+                        entry.executed_at, entry.rule_name, entry.trigger_label, entry.action_label, entry.result_label
+                    )).size(11.0).color(Color32::from_rgb(180, 195, 212)));
+                }
+            }
+            ui.label(egui::RichText::new("История показывает выполненные действия и причины пропуска; хранится в памяти до закрытия приложения, максимум 100 записей.").size(10.0).color(Color32::from_rgb(135, 148, 166)));
+        });
+
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(
+            "Защита: повторные события, самозапуск, cooldown и превышение лимитов фиксируются в истории как пропуски. Действия выполняются в главном потоке приложения.",
+        ).size(11.0).color(Color32::from_rgb(150, 165, 185)));
+        ui.label(egui::RichText::new(&self.automation_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
+    }
+
+    fn show_feedback(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Обратная связь");
+        ui.label("Нашли ошибку, есть идея или предложение? Напишите разработчику в Telegram.");
+        ui.add_space(12.0);
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("TELEGRAM").strong().size(10.0));
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("@Dem1seRem1se").size(18.0).strong());
+                if ui.button("Копировать").clicked() {
+                    ui.ctx().copy_text("@Dem1seRem1se".to_owned());
+                }
+            });
+            ui.hyperlink_to("Написать в Telegram", "https://t.me/Dem1seRem1se");
+        });
     }
 
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
             ("⌂", "Главная"), ("☷", "Уведомления"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
-            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
+            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚡", "Автоматизация"), ("✉", "Обратная связь"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
@@ -2357,6 +2677,9 @@ impl DynamicIslandApp {
                             let windows_id = item.windows_id;
                             let now = Local::now().timestamp();
                             if self.data.notification_center.ingest(item.clone(), now) {
+                                if self.notification_initial_snapshot_loaded {
+                                    self.publish_automation_event(automation::AppEventKind::NotificationReceived, ctx);
+                                }
                                 // Keep the save pending until a local write succeeds. A transient
                                 // disk error must not turn the next poll into a silent duplicate.
                                 self.notification_persistence.record_ingested(
@@ -3918,6 +4241,7 @@ impl eframe::App for DynamicIslandApp {
         // menu commands to restore it without keeping an invisible UI frame alive.
         self.process_update_exit(ctx);
         self.process_tray_actions(ctx);
+        self.poll_media_automation_event(ctx);
         #[cfg(windows)]
         self.poll_notification_access(ctx);
         #[cfg(windows)]
@@ -3951,6 +4275,7 @@ impl eframe::App for DynamicIslandApp {
             if self.focus_remaining_secs <= 0.0 {
                 self.focus_running = false;
                 self.focus_status = "Время фокуса завершено. Сделайте небольшой перерыв.".to_owned();
+                self.publish_automation_event(automation::AppEventKind::FocusCompleted, ctx);
             }
             ctx.request_repaint_after(Duration::from_millis(250));
         } else {
@@ -4066,6 +4391,10 @@ impl eframe::App for DynamicIslandApp {
                             self.show_calendar(ui);
                         } else if self.active_page == "Система" {
                             self.show_system(ui);
+                        } else if self.active_page == "Автоматизация" {
+                            self.show_automations(ui);
+                        } else if self.active_page == "Обратная связь" {
+                            self.show_feedback(ui);
                         } else if self.active_page == "Конструктор острова" {
                             self.show_island_builder(ui);
                         } else if self.active_page == "Настройки" {
@@ -4973,10 +5302,12 @@ mod app_data_tests {
     #[test]
     fn v07_build_uses_isolated_storage_autostart_and_instance_identity() {
         assert_eq!(app_data_directory_name("0.7.0-beta.1"), "DynamicIslandRU-Rust-Beta");
-        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-Beta");
+        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-V07");
         assert_eq!(app_data_directory_name("0.7.0"), "DynamicIslandRU-Rust-Beta");
-        assert_eq!(app_identity_suffix("0.7.0"), "-Beta");
+        assert_eq!(app_identity_suffix("0.7.0"), "-V07");
         assert_eq!(app_data_directory_name("0.6.0"), "DynamicIslandRU-Rust");
+        assert_eq!(app_data_directory_name("0.8.0"), "DynamicIslandRU-Rust-Beta");
+        assert_eq!(app_identity_suffix("0.8.0-dev.1"), "-V08");
         assert_eq!(app_identity_suffix("0.6.0"), "");
     }
 
