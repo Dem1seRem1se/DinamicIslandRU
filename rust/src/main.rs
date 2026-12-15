@@ -145,35 +145,46 @@ fn apply_app_style(ctx: &egui::Context, design: &DesignSettings) {
     };
     style.override_font_id = Some(FontId::new(design.font_size.clamp(11.0, 24.0), family));
     style.visuals.dark_mode = !light;
+
     let accent = Color32::from_rgb(design.accent[0], design.accent[1], design.accent[2]);
-    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if light { 34 } else { 82 });
-    style.visuals.override_text_color = Some(if light { Color32::from_rgb(35, 39, 49) } else { Color32::from_rgb(238, 242, 249) });
-    style.visuals.panel_fill = if light { Color32::from_rgb(242, 244, 249) } else { Color32::from_rgb(22, 26, 35) };
-    style.visuals.window_fill = if light { Color32::from_rgb(250, 251, 254) } else { Color32::from_rgb(25, 30, 41) };
-    style.visuals.extreme_bg_color = if light { Color32::from_rgb(255, 255, 255) } else { Color32::from_rgb(15, 19, 27) };
-    style.visuals.faint_bg_color = if light { Color32::from_rgb(231, 234, 242) } else { Color32::from_rgb(42, 49, 63) };
-    style.visuals.text_edit_bg_color = Some(if light { Color32::from_rgb(255, 255, 255) } else { Color32::from_rgba_unmultiplied(15, 20, 29, 220) });
-    style.visuals.widgets.noninteractive.bg_fill = if light { Color32::from_rgb(245, 246, 250) } else { Color32::from_white_alpha(12) };
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(75, 82, 98) } else { Color32::from_rgb(205, 216, 232) });
-    style.visuals.widgets.inactive.bg_fill = if light { Color32::from_rgb(235, 237, 244) } else { Color32::from_white_alpha(16) };
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(210, 214, 225) } else { Color32::from_white_alpha(38) });
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(48, 54, 68) } else { Color32::from_rgb(222, 230, 242) });
-    style.visuals.widgets.hovered.bg_fill = if light { Color32::from_rgb(225, 228, 239) } else { Color32::from_white_alpha(38) };
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, if light { Color32::from_rgb(190, 195, 210) } else { Color32::from_white_alpha(82) });
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, if light { Color32::from_rgb(25, 29, 40) } else { Color32::WHITE });
-    style.visuals.widgets.active.bg_fill = accent_fill;
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 170));
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, if light { Color32::from_rgb(42, 32, 70) } else { Color32::WHITE });
-    style.visuals.selection.bg_fill = accent_fill;
-    style.visuals.window_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(if light { 35 } else { 105 }) };
-    style.visuals.window_corner_radius = CornerRadius::same(16);
-    style.visuals.menu_corner_radius = CornerRadius::same(10);
+    let accent_soft = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if light { 34 } else { 58 });
+    let text = if light { Color32::from_rgb(37, 32, 51) } else { Color32::from_rgb(244, 241, 255) };
+    let muted = if light { Color32::from_rgb(119, 113, 134) } else { Color32::from_rgb(153, 149, 173) };
+    let surface = if light { Color32::from_rgb(255, 255, 255) } else { Color32::from_rgb(33, 31, 48) };
+    let surface_subtle = if light { Color32::from_rgb(245, 242, 250) } else { Color32::from_rgb(41, 38, 58) };
+    let border = if light { Color32::from_rgb(227, 223, 236) } else { Color32::from_rgb(53, 49, 73) };
+
+    style.visuals.override_text_color = Some(text);
+    style.visuals.panel_fill = if light { Color32::from_rgb(240, 238, 245) } else { Color32::from_rgb(21, 20, 33) };
+    style.visuals.window_fill = surface;
+    style.visuals.extreme_bg_color = if light { Color32::WHITE } else { Color32::from_rgb(16, 16, 26) };
+    style.visuals.faint_bg_color = surface_subtle;
+    style.visuals.text_edit_bg_color = Some(if light { Color32::WHITE } else { Color32::from_rgb(25, 23, 38) });
+    style.visuals.widgets.noninteractive.bg_fill = surface_subtle;
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, muted);
+    style.visuals.widgets.inactive.bg_fill = surface_subtle;
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, text);
+    style.visuals.widgets.hovered.bg_fill = accent_soft;
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, accent);
+    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.1, text);
+    style.visuals.widgets.active.bg_fill = accent;
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0, accent);
+    style.visuals.widgets.active.fg_stroke = Stroke::new(1.2, Color32::WHITE);
+    style.visuals.selection.bg_fill = accent_soft;
+    style.visuals.selection.stroke = Stroke::new(1.0, accent);
+    style.visuals.window_shadow = egui::epaint::Shadow {
+        offset: [0, 12], blur: 32, spread: 0,
+        color: Color32::from_black_alpha(if light { 28 } else { 112 }),
+    };
+    style.visuals.window_corner_radius = CornerRadius::same(18);
+    style.visuals.menu_corner_radius = CornerRadius::same(12);
     style.visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(10);
-    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
-    style.spacing.button_padding = Vec2::new(12.0, 7.0);
+    style.spacing.item_spacing = Vec2::new(12.0, 10.0);
+    style.spacing.button_padding = Vec2::new(14.0, 8.0);
     style.spacing.indent = 20.0;
     ctx.set_style_of(theme, style);
 }
@@ -357,10 +368,16 @@ fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 42.0), Sense::click());
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, 12.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 225));
-        painter.rect_stroke(rect, 12.0, Stroke::new(1.2, accent), StrokeKind::Inside);
+        let fill = if ui.visuals().dark_mode { 48 } else { 34 };
+        painter.rect_filled(rect, 12.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), fill));
+        painter.rect_stroke(rect, 12.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 150)), StrokeKind::Inside);
+        painter.rect_filled(
+            egui::Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 9.0), Vec2::new(3.0, rect.height() - 18.0)),
+            2.0,
+            accent,
+        );
     } else if response.hovered() {
-        painter.rect_filled(rect, 12.0, Color32::from_white_alpha(16));
+        painter.rect_filled(rect, 12.0, if ui.visuals().dark_mode { Color32::from_white_alpha(12) } else { Color32::from_rgb(234, 229, 244) });
     }
     let foreground = if selected {
         Color32::WHITE
@@ -974,7 +991,7 @@ fn apply_island_preset(design: &mut DesignSettings, preset: IslandPreset) {
     let (accent, opacity, glow, radius, border_strength) = match preset {
         IslandPreset::SystemBlue => ([77, 156, 255], 0.94, 0.55, 0.34, 0.55),
         IslandPreset::Emerald => ([74, 205, 157], 0.92, 0.48, 0.32, 0.50),
-        IslandPreset::Violet => ([166, 132, 255], 0.93, 0.62, 0.35, 0.58),
+        IslandPreset::Violet => ([139, 92, 246], 0.93, 0.62, 0.35, 0.58),
         IslandPreset::Graphite => ([166, 181, 202], 0.97, 0.22, 0.30, 0.42),
     };
     design.accent = accent;
@@ -988,7 +1005,7 @@ impl Default for DesignSettings {
     fn default() -> Self {
         Self {
             theme_mode: default_theme_mode(),
-            accent: [166, 132, 255],
+            accent: [139, 92, 246],
             opacity: 0.94,
             glow: 0.55,
             radius: 0.34,
@@ -1244,6 +1261,11 @@ fn settings_path() -> PathBuf {
     app_data_dir().join("settings.json")
 }
 fn normalize_widget_config(design: &mut DesignSettings) {
+    // Migrate only the two legacy built-in accent defaults to the OVERLORD brand violet.
+    // Custom user-picked colors (emerald, graphite, or arbitrary RGB values) remain untouched.
+    if design.accent == [166, 132, 255] || design.accent == [77, 156, 255] {
+        design.accent = [139, 92, 246];
+    }
     widgets::normalize_config(&mut design.widget_schema_version, &mut design.island_widgets,
         &mut design.hidden_island_widgets, &mut design.compact_hidden_island_widgets,
         &mut design.full_hidden_island_widgets, &mut design.widget_settings);
@@ -2480,29 +2502,43 @@ impl DynamicIslandApp {
 
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(244, 241, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(153, 149, 173) } else { Color32::from_rgb(119, 113, 134) };
+        let brand_surface = if dark { Color32::from_rgb(33, 31, 48) } else { Color32::from_rgb(255, 255, 255) };
+        let brand_border = if dark { Color32::from_rgb(67, 57, 91) } else { Color32::from_rgb(227, 223, 236) };
         let pages = [
             ("⌂", "Главная"), ("☷", "Уведомления"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
             ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚡", "Автоматизация"), ("✉", "Обратная связь"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             egui::Frame::default()
-                .fill(Color32::from_rgb(27, 35, 49))
-                .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 125)))
+                .fill(brand_surface)
+                .stroke(Stroke::new(1.0, brand_border))
                 .corner_radius(CornerRadius::same(16))
                 .inner_margin(egui::Margin::same(13))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("◉").size(29.0).strong().color(accent));
+                        let (mark, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                        ui.painter().circle_filled(mark.center(), 16.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 42 } else { 28 }));
+                        ui.painter().circle_stroke(mark.center(), 16.0, Stroke::new(1.0, accent));
+                        ui.painter().text(mark.center(), Align2::CENTER_CENTER, "◈", FontId::proportional(22.0), accent);
+                        ui.add_space(5.0);
                         ui.vertical(|ui| {
-                            ui.label(egui::RichText::new("Dynamic Island").size(15.0).strong().color(Color32::WHITE));
-                            ui.label(egui::RichText::new("RU  /  WORKSPACE").size(9.0).strong().color(Color32::from_rgb(145, 164, 190)));
+                            ui.label(egui::RichText::new("Dynamic Island").size(14.0).strong().color(primary));
+                            ui.label(egui::RichText::new("OVERLORD  /  WORKSPACE").size(8.5).strong().color(muted));
                         });
                     });
                 });
-            ui.add_space(18.0);
-            ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 151, 170)));
-            ui.add_space(9.0);
+            ui.add_space(22.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(muted));
+                ui.add_space(4.0);
+                let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 3.0, accent);
+            });
+            ui.add_space(10.0);
             egui::ScrollArea::vertical()
                 .id_salt("sidebar-navigation")
                 .auto_shrink([false, false])
@@ -2515,7 +2551,9 @@ impl DynamicIslandApp {
                     }
                 });
             ui.with_layout(Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.label(egui::RichText::new(format!("●  ВЕРСИЯ {}", APP_VERSION)).size(9.0).strong().color(Color32::from_rgb(115, 145, 175)));
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(format!("●  {}", APP_VERSION)).size(9.0).strong().color(muted));
+                ui.label(egui::RichText::new("PROJECT OVERLORD").size(8.0).strong().color(accent));
             });
         });
     }
@@ -2523,42 +2561,58 @@ impl DynamicIslandApp {
     fn show_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let dark = ui.visuals().dark_mode;
-        let primary = if dark { Color32::WHITE } else { Color32::from_rgb(31, 35, 46) };
-        let muted = if dark { Color32::from_rgb(158, 170, 188) } else { Color32::from_rgb(105, 112, 128) };
-        let hero_fill = if dark { Color32::from_rgb(23, 39, 61) } else { Color32::from_rgb(239, 237, 250) };
-        let card_fill = if dark { Color32::from_rgb(31, 42, 58) } else { Color32::from_rgb(250, 249, 253) };
+        let primary = if dark { Color32::from_rgb(244, 241, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(153, 149, 173) } else { Color32::from_rgb(119, 113, 134) };
+        let surface = if dark { Color32::from_rgb(33, 31, 48) } else { Color32::WHITE };
+        let surface_subtle = if dark { Color32::from_rgb(41, 38, 58) } else { Color32::from_rgb(245, 242, 250) };
+        let accent_wash = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 38 } else { 26 });
+
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("ВАШЕ ПРОСТРАНСТВО").size(10.0).strong().color(accent));
-                ui.label(egui::RichText::new("Рабочее пространство").size(30.0).strong().color(primary));
-                ui.label(egui::RichText::new("Управляйте задачами, временем и музыкой").size(13.0).color(muted));
+                ui.label(egui::RichText::new("PROJECT OVERLORD  /  CONTROL CENTER").size(9.0).strong().color(accent));
+                ui.add_space(3.0);
+                ui.label(egui::RichText::new("Рабочее пространство").size(29.0).strong().color(primary));
+                ui.label(egui::RichText::new("Всё необходимое для управления вашим цифровым пространством.").size(12.0).color(muted));
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(12.0).color(muted));
+                egui::Frame::default().fill(surface_subtle).corner_radius(CornerRadius::same(20))
+                    .inner_margin(egui::Margin::symmetric(12, 7)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                            ui.painter().circle_filled(dot.center(), 3.5, accent);
+                            ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(10.0).strong().color(muted));
+                        });
+                    });
             });
         });
-        ui.add_space(20.0);
+        ui.add_space(18.0);
 
         let hero_width = ui.available_width();
-        egui::Frame::default()
+        let hero_fill = if dark { Color32::from_rgb(29, 24, 45) } else { Color32::from_rgb(240, 234, 251) };
+        let hero = egui::Frame::default()
             .fill(hero_fill)
-            .stroke(Stroke::new(1.5, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 210)))
+            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 115)))
             .corner_radius(CornerRadius::same(22))
             .inner_margin(egui::Margin::same(22))
             .show(ui, |ui| {
                 ui.set_min_width((hero_width - 44.0).max(300.0));
-                ui.set_min_height(168.0);
+                ui.set_min_height(184.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("DYNAMIC ISLAND  /  CONTROL CENTER").size(9.0).strong().color(accent));
-                        ui.add_space(8.0);
-                        ui.label(egui::RichText::new("Всё под контролем.").size(27.0).strong().color(primary));
-                        ui.label(egui::RichText::new("Ваши инструменты всегда на расстоянии одного нажатия.")
+                        egui::Frame::default().fill(accent_wash).corner_radius(CornerRadius::same(6))
+                            .inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                                ui.label(egui::RichText::new("DYNAMIC ISLAND  /  SYSTEM READY").size(8.5).strong().color(accent));
+                            });
+                        ui.add_space(12.0);
+                        ui.label(egui::RichText::new("Твой центр управления.").size(27.0).strong().color(primary));
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new("Задачи, музыка, фокус и системные инструменты —
+в одном продуманном пространстве.")
                             .size(12.0).color(muted));
                         ui.add_space(18.0);
-                        if ui.add_sized([210.0, 42.0], egui::Button::new(
-                            egui::RichText::new("ОТКРЫТЬ ОСТРОВ  ↗").strong().color(Color32::WHITE))
-                            .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(90)))
+                        if ui.add_sized([194.0, 42.0], egui::Button::new(
+                            egui::RichText::new("ОТКРЫТЬ ОСТРОВ  ↗").strong().size(11.0).color(Color32::WHITE))
+                            .fill(accent).stroke(Stroke::new(1.0, Color32::from_white_alpha(72)))
                             .corner_radius(CornerRadius::same(12))).clicked() {
                             self.island_open.store(true, Ordering::SeqCst);
                             #[cfg(windows)]
@@ -2567,62 +2621,85 @@ impl DynamicIslandApp {
                             ctx.request_repaint();
                         }
                     });
-                    ui.add_space(20.0);
+                    ui.add_space(16.0);
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         island_preview(ui, &self.design, &Local::now().format("%H:%M").to_string(), "Dynamic Island RU", "СИСТЕМА АКТИВНА");
                     });
                 });
             });
+        let hero_rect = hero.response.rect;
+        ui.painter().line_segment(
+            [Pos2::new(hero_rect.left() + 24.0, hero_rect.top() + 1.0), Pos2::new(hero_rect.right() - 24.0, hero_rect.top() + 1.0)],
+            Stroke::new(2.0, accent),
+        );
 
         ui.add_space(22.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(11.0).strong().color(primary));
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new("Выберите инструмент").size(10.0).color(muted));
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(10.0).strong().color(accent));
+                ui.label(egui::RichText::new("Ваши инструменты").size(19.0).strong().color(primary));
+            });
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new("Выберите раздел").size(10.0).color(muted));
+            });
         });
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
             let shortcuts = [
-                ("☑", "Задачи", "Планирование дел"),
-                ("▤", "Заметки", "Идеи и записи"),
-                ("◷", "Фокус", "Время концентрации"),
-                ("♫", "Музыка", "Управление плеером"),
+                ("☑", "Задачи", "Планирование дел", "01"),
+                ("▤", "Заметки", "Идеи и записи", "02"),
+                ("◷", "Фокус", "Время концентрации", "03"),
+                ("♫", "Музыка", "Управление плеером", "04"),
             ];
-            for (symbol, page, subtitle) in shortcuts {
-                egui::Frame::default()
-                    .fill(card_fill)
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105)))
+            for (symbol, page, subtitle, number) in shortcuts {
+                let response = egui::Frame::default()
+                    .fill(surface)
+                    .stroke(Stroke::new(1.0, if dark { Color32::from_rgb(53, 49, 73) } else { Color32::from_rgb(227, 223, 236) }))
                     .corner_radius(CornerRadius::same(16))
-                    .inner_margin(egui::Margin::same(14))
+                    .inner_margin(egui::Margin::same(15))
                     .show(ui, |ui| {
-                        ui.set_min_width(132.0);
-                        ui.set_min_height(96.0);
+                        ui.set_min_width(142.0);
+                        ui.set_min_height(112.0);
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(symbol).size(23.0).strong().color(accent));
-                            ui.add_space(4.0);
-                            ui.label(egui::RichText::new("↗").size(12.0).color(muted));
+                            let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                            ui.painter().rect_filled(icon_rect, 10.0, accent_wash);
+                            ui.painter().text(icon_rect.center(), Align2::CENTER_CENTER, symbol, FontId::proportional(19.0), accent);
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(egui::RichText::new(number).size(9.0).strong().color(muted));
+                            });
                         });
-                        ui.add_space(7.0);
+                        ui.add_space(12.0);
                         ui.label(egui::RichText::new(page).size(14.0).strong().color(primary));
                         ui.label(egui::RichText::new(subtitle).size(10.0).color(muted));
-                        let rect = ui.min_rect();
-                        if ui.interact(rect, egui::Id::unique(("home-shortcut", page)), Sense::click()).clicked() {
-                            self.active_page = page.to_owned();
-                        }
                     });
+                let rect = response.response.rect;
+                let click = ui.interact(rect, egui::Id::new(("overlord-home-shortcut", page)), Sense::click());
+                if click.hovered() {
+                    ui.painter().rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.2, accent), StrokeKind::Inside);
+                }
+                if click.clicked() { self.active_page = page.to_owned(); }
             }
         });
+
         ui.add_space(22.0);
-        ui.label(egui::RichText::new("ТЕХНОЛОГИИ ПРОЕКТА").size(10.0).strong().color(muted));
-        ui.add_space(9.0);
+        ui.label(egui::RichText::new("ПЛАТФОРМА").size(9.0).strong().color(accent));
+        ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             info_card(ui, "Графический движок", "WGPU");
             info_card(ui, "Интерфейс", "egui · eframe 0.38");
             info_card(ui, "Оконная система", "winit");
         });
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new("Экспериментальная версия · некоторые возможности зависят от Windows и подключённых приложений.")
-            .size(10.0).color(muted));
+        ui.add_space(10.0);
+        egui::Frame::default().fill(surface_subtle).corner_radius(CornerRadius::same(12))
+            .inner_margin(egui::Margin::symmetric(13, 9)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.5, accent);
+                    ui.label(egui::RichText::new("OVERLORD DESIGN SYSTEM").size(9.0).strong().color(accent));
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Экспериментальная сборка · тестовая версия").size(9.0).color(muted));
+                });
+            });
     }
 
     #[cfg(windows)]
@@ -4377,12 +4454,12 @@ impl eframe::App for DynamicIslandApp {
         }
         self.sync_media_artwork(&ctx);
         let dark = ui.visuals().dark_mode;
-        let shell_bg = if dark { Color32::from_rgb(16, 20, 28) } else { Color32::from_rgb(242, 244, 249) };
-        let top_fill = if dark { Color32::from_rgba_unmultiplied(29, 36, 49, 238) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 248) };
-        let side_fill = if dark { Color32::from_rgba_unmultiplied(25, 31, 43, 242) } else { Color32::from_rgba_unmultiplied(248, 249, 252, 248) };
-        let content_fill = if dark { Color32::from_rgba_unmultiplied(20, 25, 35, 246) } else { Color32::from_rgba_unmultiplied(246, 247, 251, 250) };
-        let primary_text = if dark { Color32::WHITE } else { Color32::from_rgb(31, 35, 46) };
-        let muted_text = if dark { Color32::from_rgb(154, 170, 192) } else { Color32::from_rgb(105, 112, 128) };
+        let shell_bg = if dark { Color32::from_rgb(16, 16, 26) } else { Color32::from_rgb(244, 243, 248) };
+        let top_fill = if dark { Color32::from_rgba_unmultiplied(21, 20, 33, 248) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 252) };
+        let side_fill = if dark { Color32::from_rgba_unmultiplied(21, 20, 33, 250) } else { Color32::from_rgba_unmultiplied(240, 238, 245, 252) };
+        let content_fill = if dark { Color32::from_rgba_unmultiplied(16, 16, 26, 250) } else { Color32::from_rgba_unmultiplied(244, 243, 248, 252) };
+        let primary_text = if dark { Color32::from_rgb(244, 241, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted_text = if dark { Color32::from_rgb(153, 149, 173) } else { Color32::from_rgb(119, 113, 134) };
         // Keep the main window opaque while using the selected app theme.
         ui.painter().rect_filled(ui.max_rect(), 0.0, shell_bg);
         egui::Panel::top("top_bar")
@@ -4394,19 +4471,26 @@ impl eframe::App for DynamicIslandApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(
-                            egui::RichText::new("DYNAMIC ISLAND RU")
-                                .size(11.0)
-                                .strong()
-                                .color(muted_text),
-                        );
-                        ui.label(
-                            egui::RichText::new(&self.active_page)
-                                .size(24.0)
-                                .strong()
-                                .color(primary_text),
-                        );
+                    ui.horizontal(|ui| {
+                        let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+                        let (mark, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+                        ui.painter().circle_filled(mark.center(), 14.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 42 } else { 28 }));
+                        ui.painter().text(mark.center(), Align2::CENTER_CENTER, "◈", FontId::proportional(19.0), accent);
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new("DYNAMIC ISLAND RU  /  OVERLORD")
+                                    .size(9.0)
+                                    .strong()
+                                    .color(accent),
+                            );
+                            ui.label(
+                                egui::RichText::new(&self.active_page)
+                                    .size(22.0)
+                                    .strong()
+                                    .color(primary_text),
+                            );
+                        });
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
@@ -4417,7 +4501,7 @@ impl eframe::App for DynamicIslandApp {
                         ui.label(
                             egui::RichText::new(APP_VERSION)
                                 .size(11.0)
-                                .color(Color32::from_rgb(112, 130, 154)),
+                                .color(Color32::from_rgb(153, 149, 173)),
                         );
                     });
                 });
@@ -6234,6 +6318,24 @@ mod app_data_tests {
             MediaSessionInfo { source_app: "player.a".to_owned(), ..Default::default() },
         ];
         assert_eq!(choose_media_session_index(&sessions, Some("player.a"), None), Some(1));
+    }
+
+    #[test]
+    fn overlord_accent_migration_updates_only_legacy_defaults() {
+        let mut legacy_violet = DesignSettings::default();
+        legacy_violet.accent = [166, 132, 255];
+        normalize_widget_config(&mut legacy_violet);
+        assert_eq!(legacy_violet.accent, [139, 92, 246]);
+
+        let mut legacy_blue = DesignSettings::default();
+        legacy_blue.accent = [77, 156, 255];
+        normalize_widget_config(&mut legacy_blue);
+        assert_eq!(legacy_blue.accent, [139, 92, 246]);
+
+        let mut custom = DesignSettings::default();
+        custom.accent = [20, 190, 145];
+        normalize_widget_config(&mut custom);
+        assert_eq!(custom.accent, [20, 190, 145]);
     }
 
     #[test]
