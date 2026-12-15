@@ -20,7 +20,7 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 # PROJECT OVERLORD — Dynamic Island RU (Rust / Native Direct2D Island)
 
-**0.8.0 development:** work is in 0.8.0-integrations (dev version 0.8.0-dev.1). The first automation iteration adds local event triggers for focus completion, media play/pause transitions and new Windows notifications, plus ShowIsland/HideIsland actions. Rules are stored in a separate versioned automations.json with backup recovery. See TEST_PLAN_0.8.0.md.
+**0.8.0 development:** work is in 0.8.0-integrations (dev version 0.8.0-dev.1). The first automation iteration adds local event triggers for focus completion, media play/pause transitions and new Windows notifications, plus ShowIsland/HideIsland actions. Rules are stored in a separate versioned automations.json with backup recovery; the automation page shows each rule's last trigger. See TEST_PLAN_0.8.0.md.
 
 **Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
 **Current stable branch:** `rust/wgpu-prototype`  
