@@ -1088,8 +1088,16 @@ fn app_data_directory_name(version: &str) -> &'static str {
     if version.starts_with("0.6.") { "DynamicIslandRU-Rust" } else { "DynamicIslandRU-Rust-Beta" }
 }
 
-fn app_identity_suffix(_version: &str) -> &'static str {
-    ""
+fn app_identity_suffix(version: &str) -> &'static str {
+    if version.starts_with("0.6.") {
+        ""
+    } else if version.starts_with("0.7.") {
+        "-V07"
+    } else if version.starts_with("0.8.") {
+        "-V08"
+    } else {
+        "-Next"
+    }
 }
 
 fn app_data_dir() -> PathBuf {
@@ -5196,11 +5204,12 @@ mod app_data_tests {
     #[test]
     fn v07_build_uses_isolated_storage_autostart_and_instance_identity() {
         assert_eq!(app_data_directory_name("0.7.0-beta.1"), "DynamicIslandRU-Rust-Beta");
-        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "");
+        assert_eq!(app_identity_suffix("0.7.0-beta.1"), "-V07");
         assert_eq!(app_data_directory_name("0.7.0"), "DynamicIslandRU-Rust-Beta");
-        assert_eq!(app_identity_suffix("0.7.0"), "");
+        assert_eq!(app_identity_suffix("0.7.0"), "-V07");
         assert_eq!(app_data_directory_name("0.6.0"), "DynamicIslandRU-Rust");
         assert_eq!(app_data_directory_name("0.8.0"), "DynamicIslandRU-Rust-Beta");
+        assert_eq!(app_identity_suffix("0.8.0-dev.1"), "-V08");
         assert_eq!(app_identity_suffix("0.6.0"), "");
     }
 
