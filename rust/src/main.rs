@@ -3613,6 +3613,7 @@ impl DynamicIslandApp {
 
         if let Some(index) = remove_index {
             self.data.tasks.remove(index);
+            self.island_tab_scroll = 0;
             changed = true;
         }
         if changed {
@@ -3681,6 +3682,7 @@ impl DynamicIslandApp {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add_sized([150.0, 36.0], egui::Button::new(egui::RichText::new("Сохранить заметки").strong().color(Color32::WHITE))
                         .fill(accent).corner_radius(CornerRadius::same(10))).clicked() {
+                        self.island_tab_scroll = 0;
                         self.data_status = match save_app_data(&self.data) {
                             Ok(()) => "Заметки сохранены".to_owned(),
                             Err(error) => format!("Не удалось сохранить заметки: {error}"),
@@ -4103,6 +4105,7 @@ impl DynamicIslandApp {
         });
         if let Some(index) = remove {
             self.data.calendar_events.remove(index);
+            self.island_tab_scroll = 0;
             self.data_status = match save_app_data(&self.data) {
                 Ok(()) => "Событие удалено".to_owned(),
                 Err(error) => format!("Не удалось сохранить удаление: {error}"),
