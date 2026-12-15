@@ -13,6 +13,8 @@ on:
       - "rust/build.rs"
       - "rust/src/**"
       - "rust/installer/**"
+      - "design/**"
+      - "DESIGN_HANDOFF_OVERLORD.md"
       - ".github/workflows/rust-wgpu-prototype.yml"
   workflow_dispatch:
 
