@@ -22,10 +22,10 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 **0.8.0 development:** work is in 0.8.0-integrations (dev version 0.8.0-dev.1). The first automation iteration adds local event triggers for focus completion, media play/pause transitions and new Windows notifications, plus ShowIsland/HideIsland actions. Rules are stored in a separate versioned automations.json with backup recovery; the automation page shows each rule's last trigger. See TEST_PLAN_0.8.0.md.
 
-**Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
+**Base branch:** `rust/wgpu-prototype` (integrated 0.6.0 + 0.7.0 release line)  
 **Current stable branch:** `rust/wgpu-prototype`  
-**Application baseline:** `0.6.0` (user-tested baseline; release preparation completed)  
-**Current version:** `0.7.0` (design profiles, JSON import/export, preview and validation; integrated into the stable line; release packaging in CI)  
+**Application baseline:** `0.7.0` (published stable release; portable ZIP, Setup and SHA256SUMS attached)  
+**Current development version:** `0.8.0-dev.1` (automation and integration work in `0.8.0-integrations`)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
