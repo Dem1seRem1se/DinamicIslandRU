@@ -29,7 +29,7 @@ use windows::{
             SetWindowPos, ShowWindow, TranslateMessage, WNDCLASSW, CS_HREDRAW, CS_VREDRAW,
             IDC_ARROW, MSG, SW_HIDE, SW_SHOWNA, HTCAPTION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
             SM_CXSCREEN, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_MOVE, WM_NCHITTEST,
-            WM_LBUTTONUP, WM_SIZE, WM_TIMER, WM_EXITSIZEMOVE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_LBUTTONUP, WM_MOUSEWHEEL, WM_SIZE, WM_TIMER, WM_EXITSIZEMOVE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             HWND_TOPMOST,
         },
     },
@@ -124,6 +124,7 @@ pub enum NativeIslandAction {
     AddTab,
     RemoveTab(String),
     DismissNotificationToast,
+    ScrollTab(i32),
 }
 
 #[derive(Clone, Debug)]
@@ -410,6 +411,13 @@ unsafe extern "system" fn window_proc(
                 send_event(NativeIslandEvent::Action(action));
             } else {
                 send_event(NativeIslandEvent::ToggleExpanded);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            let wheel_delta = ((wparam.0 >> 16) as u16 as i16) as i32;
+            if wheel_delta != 0 {
+                send_event(NativeIslandEvent::Action(NativeIslandAction::ScrollTab(if wheel_delta > 0 { -1 } else { 1 })));
             }
             LRESULT(0)
         }

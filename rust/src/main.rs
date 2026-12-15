@@ -2028,6 +2028,7 @@ struct DynamicIslandApp {
     notification_filter: u8,
     island_position: Arc<Mutex<Option<[f32; 2]>>>,
     island_tab_state: Arc<Mutex<String>>,
+    island_tab_scroll: usize,
     island_tabs: Arc<Mutex<Vec<String>>>,
     design: DesignSettings,
     design_profiles: DesignProfileStore,
@@ -2188,6 +2189,7 @@ impl DynamicIslandApp {
             notification_filter: 0,
             island_position: Arc::new(Mutex::new(load_island_position())),
             island_tab_state: Arc::new(Mutex::new("Обзор".to_owned())),
+            island_tab_scroll: 0,
             island_tabs: Arc::new(Mutex::new(design.island_tabs.clone())),
             design,
             design_profiles,
@@ -5655,7 +5657,7 @@ impl DynamicIslandApp {
             "Заметки" => {
                 add("Заметки".to_owned(), top, 13.0, *main, true);
                 let preview = if self.data.notes.trim().is_empty() { "Пока нет заметок".to_owned() }
-                    else { self.data.notes.chars().take(180).collect::<String>() };
+                    else { self.data.notes.chars().skip(self.island_tab_scroll.saturating_mul(120)).take(180).collect::<String>() };
                 add(preview, top + 28.0, 11.0, *muted, false);
             }
                         "События" => {
@@ -5668,7 +5670,7 @@ impl DynamicIslandApp {
                 if events.is_empty() {
                     add("Запланированных событий нет".to_owned(), top + 28.0, 11.0, *muted, false);
                 } else {
-                    for (index, event) in events.into_iter().take(3).enumerate() {
+                    for (index, event) in events.into_iter().skip(self.island_tab_scroll).take(3).enumerate() {
                         add(format!("{} · {}  {}", event.date, event.time, event.title),
                             top + 26.0 + index as f32 * 24.0, 11.0, *muted, false);
                     }
@@ -5677,7 +5679,7 @@ impl DynamicIslandApp {
             "Задачи" => {
                 let done = self.data.tasks.iter().filter(|task| task.completed).count();
                 add(format!("Задачи · выполнено {done} из {}", self.data.tasks.len()), top, 13.0, *main, true);
-                for (index, task) in self.data.tasks.iter().take(3).enumerate() {
+                for (index, task) in self.data.tasks.iter().skip(self.island_tab_scroll).take(3).enumerate() {
                     add(format!("{} {}", if task.completed { "✓" } else { "○" }, task.title),
                         top + 28.0 + index as f32 * 24.0, 11.0, *muted, false);
                 }
@@ -5806,6 +5808,23 @@ impl DynamicIslandApp {
                     }
                     Action::SelectTab(tab) => {
                         if let Ok(mut selected) = self.island_tab_state.lock() { *selected = tab; }
+                        self.island_tab_scroll = 0;
+                    }
+                    Action::ScrollTab(delta) => {
+                        let selected = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
+                        let max_scroll = match selected.as_str() {
+                            "Заметки" => self.data.notes.chars().count().saturating_sub(180) / 120,
+                            "События" => {
+                                let now = Local::now();
+                                self.data.calendar_events.iter()
+                                    .filter(|event| calendar_event_is_upcoming(event, now.naive_local()))
+                                    .count().saturating_sub(3)
+                            }
+                            "Задачи" => self.data.tasks.len().saturating_sub(3),
+                            _ => 0,
+                        };
+                        self.island_tab_scroll = (self.island_tab_scroll as isize + delta.signum() as isize)
+                            .clamp(0, max_scroll as isize) as usize;
                     }
                     Action::DismissNotificationToast => {
                         self.notification_active_toast = None;
