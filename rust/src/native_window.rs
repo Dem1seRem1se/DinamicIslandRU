@@ -416,7 +416,13 @@ unsafe extern "system" fn window_proc(
         }
         WM_MOUSEWHEEL => {
             let wheel_delta = ((wparam.0 >> 16) as u16 as i16) as i32;
-            if wheel_delta != 0 {
+            let expanded = SNAPSHOT.with(|slot| {
+                slot.borrow().as_ref()
+                    .and_then(|state| state.read().ok())
+                    .is_some_and(|snapshot| matches!(snapshot.mode,
+                        NativeIslandMode::CompactExpanded | NativeIslandMode::Full))
+            });
+            if expanded && wheel_delta != 0 {
                 send_event(NativeIslandEvent::Action(NativeIslandAction::ScrollTab(if wheel_delta > 0 { -1 } else { 1 })));
             }
             LRESULT(0)

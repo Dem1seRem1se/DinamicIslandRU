@@ -5653,8 +5653,10 @@ impl DynamicIslandApp {
         let mut add = |text: String, y: f32, size: f32, color: [u8; 4], bold: bool| {
             Self::native_add_text(snapshot, text, 22.0, y, width, 22.0, size, color, bold, false);
         };
+        let mut scroll_max = 0usize;
         match selected.as_str() {
             "Заметки" => {
+                scroll_max = self.data.notes.chars().count().saturating_sub(180).saturating_add(119) / 120;
                 add("Заметки".to_owned(), top, 13.0, *main, true);
                 let preview = if self.data.notes.trim().is_empty() { "Пока нет заметок".to_owned() }
                     else { self.data.notes.chars().skip(self.island_tab_scroll.saturating_mul(120)).take(180).collect::<String>() };
@@ -5667,6 +5669,7 @@ impl DynamicIslandApp {
                     .filter(|event| calendar_event_is_upcoming(event, now.naive_local()))
                     .collect();
                 events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
+                scroll_max = events.len().saturating_sub(3);
                 if events.is_empty() {
                     add("Запланированных событий нет".to_owned(), top + 28.0, 11.0, *muted, false);
                 } else {
@@ -5677,6 +5680,7 @@ impl DynamicIslandApp {
                 }
             }
             "Задачи" => {
+                scroll_max = self.data.tasks.len().saturating_sub(3);
                 let done = self.data.tasks.iter().filter(|task| task.completed).count();
                 add(format!("Задачи · выполнено {done} из {}", self.data.tasks.len()), top, 13.0, *main, true);
                 for (index, task) in self.data.tasks.iter().skip(self.island_tab_scroll).take(3).enumerate() {
@@ -5706,6 +5710,19 @@ impl DynamicIslandApp {
                     format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64)),
                     top + 28.0, 11.0, *muted, false);
             }
+        }
+        if scroll_max > 0 {
+            let track_x = width + 13.0;
+            let track_y = top + 31.0;
+            let track_height = 54.0;
+            let thumb_height = (track_height * 3.0 / (scroll_max as f32 + 3.0)).clamp(12.0, track_height);
+            let travel = track_height - thumb_height;
+            let thumb_y = track_y + travel * self.island_tab_scroll as f32 / scroll_max as f32;
+            Self::native_add_shape(snapshot, track_x, track_y, 2.0, track_height, 1.0,
+                if light_theme { [211, 205, 223, 130] } else { [255, 255, 255, 42] },
+                if light_theme { [211, 205, 223, 130] } else { [255, 255, 255, 42] });
+            Self::native_add_shape(snapshot, track_x - 0.5, thumb_y, 3.0, thumb_height, 1.5,
+                [accent[0], accent[1], accent[2], 235], [accent[0], accent[1], accent[2], 235]);
         }
     }
 
@@ -5813,7 +5830,7 @@ impl DynamicIslandApp {
                     Action::ScrollTab(delta) => {
                         let selected = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
                         let max_scroll = match selected.as_str() {
-                            "Заметки" => self.data.notes.chars().count().saturating_sub(180) / 120,
+                            "Заметки" => self.data.notes.chars().count().saturating_sub(180).saturating_add(119) / 120,
                             "События" => {
                                 let now = Local::now();
                                 self.data.calendar_events.iter()
