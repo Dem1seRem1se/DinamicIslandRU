@@ -20,6 +20,8 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 
 # PROJECT OVERLORD — Dynamic Island RU (Rust / Native Direct2D Island)
 
+**0.8.0 development:** work is in 0.8.0-integrations (dev version 0.8.0-dev.1). The first automation iteration adds local event triggers for focus completion, media play/pause transitions and new Windows notifications, plus ShowIsland/HideIsland actions. Rules are stored in a separate versioned automations.json with backup recovery. See TEST_PLAN_0.8.0.md.
+
 **Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
 **Current stable branch:** `rust/wgpu-prototype`  
 **Application baseline:** `0.6.0` (user-tested baseline; release preparation completed)  
@@ -80,7 +82,7 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 ## Статус реализации
 
-Ветка `rust/wgpu-prototype` содержит объединённую линию 0.6.0 + 0.7.0; текущая версия приложения — 0.7.0. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
+Ветка `rust/wgpu-prototype` содержит объединённую линию 0.6.0 + 0.7.0; релиз 0.7.0 опубликован. Разработка 0.8.0 ведётся отдельно в `0.8.0-integrations`. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
 
 ## Windows notification center — 0.6.0 (stable baseline)
 
@@ -88,7 +90,7 @@ The Windows notification listener requires explicit user permission and polls to
 
 ## Data safety
 
-The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its stable 0.6.0 application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Version 0.7.0 continues using the isolated `%APPDATA%\\DynamicIslandRU-Rust-Beta\\` directory originally introduced for beta testing, preserving test data while keeping 0.6.0 data untouched. Import from the Python app will be an explicit, one-way migration step.
+The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its stable 0.6.0 application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Versions 0.7.0 and 0.8.0 continue using the isolated `%APPDATA%\\DynamicIslandRU-Rust-Beta\\` directory originally introduced for beta testing, preserving test data while keeping 0.6.0 data untouched. The 0.8 automation store is automations.json in that directory. Import from the Python app will be an explicit, one-way migration step.
 
 ## Built-in widget system — 0.4.0
 
