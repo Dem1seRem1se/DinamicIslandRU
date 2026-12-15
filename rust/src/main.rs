@@ -2505,7 +2505,7 @@ impl DynamicIslandApp {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(issue_url.clone()));
                                 self.diagnostic_issue_url = Some(issue_url);
                                 self.diagnostic_report_path = Some(path.clone());
-                                self.diagnostic_status = format!("JSON сохранён: {}. Открываю GitHub — прикрепите этот файл к обращению.", path.display());
+                                self.diagnostic_status = format!("JSON сохранён: {}. Открываю GitHub — прикрепите этот файл к обращению. Если браузер не открылся, скопируйте ссылку ниже.", path.display());
                             }
                             Err(error) => {
                                 self.diagnostic_issue_url = None;
@@ -2530,9 +2530,22 @@ impl DynamicIslandApp {
             }
         }
 
-        if let (Some(url), Some(path)) = (&self.diagnostic_issue_url, &self.diagnostic_report_path) {
+        if let (Some(url), Some(path)) = (self.diagnostic_issue_url.clone(), self.diagnostic_report_path.clone()) {
             ui.add_space(10.0);
-            ui.hyperlink_to("Открыть подготовленное обращение на GitHub", url);
+            ui.hyperlink_to("Открыть подготовленное обращение на GitHub", &url);
+            let full_text = self.diagnostic_preview.as_ref().map(diagnostics::github_issue_full_text);
+            ui.horizontal(|ui| {
+                if ui.button("Копировать ссылку").clicked() {
+                    ui.ctx().copy_text(url.clone());
+                    self.diagnostic_status = "Ссылка скопирована. Если браузер не открылся, вставьте её в адресную строку.".to_owned();
+                }
+                if ui.add_enabled(full_text.is_some(), egui::Button::new("Копировать полный текст")).clicked() {
+                    if let Some(text) = full_text.clone() {
+                        ui.ctx().copy_text(text);
+                        self.diagnostic_status = "Полный текст скопирован. Вставьте его в описание обращения на GitHub.".to_owned();
+                    }
+                }
+            });
             ui.label(format!("Прикрепите файл: {}", path.display()));
             ui.label(egui::RichText::new("Важно: браузер откроет черновик. Проверьте текст, прикрепите JSON и нажмите Submit new issue — до этого обращение не отправлено.").size(10.0).color(Color32::from_rgb(220, 190, 130)));
         }

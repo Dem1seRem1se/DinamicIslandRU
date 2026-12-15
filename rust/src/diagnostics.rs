@@ -125,27 +125,80 @@ mod tests {
 }
 
 
-/// Build a GitHub issue draft URL. The full report remains in the local JSON attachment;
-/// only a bounded description is placed in the URL to avoid browser URL length limits.
-pub fn github_issue_draft_url(report: &DiagnosticReport) -> String {
-    let description: String = report.user_description.chars().take(1_000).collect();
-    let body = format!(
-        "## Описание проблемы\n{}\n\n## Среда\n- Версия: {}\n- ОС: {}\n- Архитектура: {}\n- Тип сборки: {}\n- Графический backend: {}\n- Время работы: {} сек.\n\n## Диагностический файл\nПриложите сохранённый файл `diagnostic-*.json` к этому обращению. В нём находится полный отчёт и полное описание проблемы.\n\n---\nСоздано из Dynamic Island RU → Диагностика.",
-        if description.trim().is_empty() { "Пользователь не добавил описание. Подробности находятся в приложенном JSON.".to_owned() } else { description },
+/// Longest issue-draft URL the app will hand to the browser. Windows shell/browser launching
+/// fails for URLs of about 2 000+ characters, and every Cyrillic letter costs 6 characters once
+/// percent-encoded, so the previous 1 000-character description produced links of ~7 700 characters
+/// that never opened. The full text stays available via the clipboard button and the JSON file.
+pub const MAX_ISSUE_URL_LEN: usize = 2_000;
+
+const ISSUE_TRUNCATION_MARK: &str = "… (полный текст в приложенном JSON)";
+
+/// Compact issue body used inside the URL.
+fn compact_issue_body(report: &DiagnosticReport, description: &str, truncated: bool) -> String {
+    let description = if description.trim().is_empty() {
+        "Описание не добавлено, подробности в приложенном JSON.".to_owned()
+    } else if truncated {
+        format!("{}{}", description.trim_end(), ISSUE_TRUNCATION_MARK)
+    } else {
+        description.trim_end().to_owned()
+    };
+    format!(
+        "## Описание\n{}\n\n## Среда\n{} | {} {} | {} | {} | {} с\n\nПриложите diagnostic-*.json.",
+        description,
         report.app_version,
         report.operating_system,
         report.architecture,
         report.build_profile,
         report.graphics_backend,
         report.uptime_seconds,
-    );
-    let title = format!("Ошибка Dynamic Island RU {}", report.app_version);
+    )
+}
+
+/// Full issue text (no length limit) for pasting into the issue form.
+pub fn github_issue_full_text(report: &DiagnosticReport) -> String {
     format!(
-        "https://github.com/{}/issues/new?title={}&body={}",
+        "## Описание проблемы\n{}\n\n## Среда\n- Версия: {}\n- ОС: {}\n- Архитектура: {}\n- Тип сборки: {}\n- Графический backend: {}\n- Время работы: {} сек.\n\n## Диагностический файл\nПриложите сохранённый файл `diagnostic-*.json` к этому обращению.\n\n---\nСоздано из Dynamic Island RU → Диагностика.",
+        if report.user_description.trim().is_empty() { "Пользователь не добавил описание." } else { report.user_description.trim() },
+        report.app_version,
+        report.operating_system,
+        report.architecture,
+        report.build_profile,
+        report.graphics_backend,
+        report.uptime_seconds,
+    )
+}
+
+/// Build a GitHub issue draft URL that is guaranteed to stay within [`MAX_ISSUE_URL_LEN`]:
+/// the description is shortened (never the metadata) until the encoded URL fits.
+pub fn github_issue_draft_url(report: &DiagnosticReport) -> String {
+    let title = format!("Ошибка Dynamic Island RU {}", report.app_version);
+    let prefix = format!(
+        "https://github.com/{}/issues/new?title={}&body=",
         crate::GITHUB_REPO,
         encode_query_component(&title),
-        encode_query_component(&body),
-    )
+    );
+    let description: Vec<char> = report.user_description.trim().chars().collect();
+    let build = |count: usize| -> String {
+        let text: String = description[..count].iter().collect();
+        let body = compact_issue_body(report, &text, count < description.len());
+        format!("{prefix}{}", encode_query_component(&body))
+    };
+
+    let full = build(description.len());
+    if full.len() <= MAX_ISSUE_URL_LEN {
+        return full;
+    }
+    // The URL grows monotonically with the number of kept characters: binary search the longest fit.
+    let (mut low, mut high) = (0usize, description.len());
+    while low < high {
+        let middle = (low + high + 1) / 2;
+        if build(middle).len() <= MAX_ISSUE_URL_LEN {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    build(low)
 }
 
 fn encode_query_component(value: &str) -> String {
@@ -179,12 +232,45 @@ mod issue_url_tests {
         assert!(url.contains("%26"));
         assert!(!url.contains("пробелы"));
         assert!(url.contains("diagnostic-"));
+        assert!(url.is_ascii());
     }
 
     #[test]
-    fn github_issue_draft_url_bounds_description_length() {
-        let report = DiagnosticReport::create("0.8.0-dev.1", Duration::ZERO, "DX12", &"я".repeat(4_000));
-        let url = github_issue_draft_url(&report);
-        assert!(url.len() < 12_000);
+    fn github_issue_draft_url_always_fits_the_browser_limit() {
+        for description in [
+            String::new(),
+            "коротко".to_owned(),
+            "я".repeat(4_000),
+            "x".repeat(4_000),
+            "Ошибка & «кавычки» \n перенос строки ".repeat(120),
+        ] {
+            let report = DiagnosticReport::create("0.8.0-dev.1", Duration::from_secs(90), "DX12", &description);
+            let url = github_issue_draft_url(&report);
+            assert!(url.len() <= MAX_ISSUE_URL_LEN, "{} > {}", url.len(), MAX_ISSUE_URL_LEN);
+            assert!(url.is_ascii());
+            assert!(!url.contains(' ') && !url.contains('\n'));
+        }
+    }
+
+    #[test]
+    fn short_description_is_kept_whole_and_long_one_is_marked_as_truncated() {
+        let short = DiagnosticReport::create("0.8.0-dev.1", Duration::ZERO, "DX12", "Приложение зависает");
+        let short_url = github_issue_draft_url(&short);
+        assert!(short_url.contains(&encode_query_component("Приложение зависает")));
+        assert!(!short_url.contains(&encode_query_component("полный текст")));
+
+        let long = DiagnosticReport::create("0.8.0-dev.1", Duration::ZERO, "DX12", &"я".repeat(2_000));
+        let long_url = github_issue_draft_url(&long);
+        assert!(long_url.contains(&encode_query_component("полный текст в приложенном JSON")));
+        assert!(long_url.len() > MAX_ISSUE_URL_LEN - 120, "description should use the available room");
+    }
+
+    #[test]
+    fn empty_description_has_a_placeholder_and_full_text_is_not_limited() {
+        let empty = DiagnosticReport::create("0.8.0-dev.1", Duration::ZERO, "DX12", "  ");
+        assert!(github_issue_draft_url(&empty).contains(&encode_query_component("Описание не добавлено")));
+
+        let long = DiagnosticReport::create("0.8.0-dev.1", Duration::ZERO, "DX12", &"я".repeat(3_500));
+        assert!(github_issue_full_text(&long).contains(&"я".repeat(3_500)));
     }
 }
