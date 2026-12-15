@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - rust/wgpu-prototype
+      - design/overlord-integration
       - 0.7.0-customization
       - 0.8.0-integrations
     paths:
