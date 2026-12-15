@@ -5606,20 +5606,20 @@ impl DynamicIslandApp {
                 }
             }
             Mode::Full => {
-                // A compact action cluster visually separates navigation from live widgets.
-                for (x, width) in [(578.0, 32.0), (610.0, 26.0)] {
-                    Self::native_add_shape(&mut snapshot, x, 4.0, width, 32.0, 10.0, control_fill, control_stroke);
+                // Keep the entire control cluster inside the safe area of the rounded right edge.
+                for x in [566.0, 594.0] {
+                    Self::native_add_shape(&mut snapshot, x, 4.0, 24.0, 32.0, 10.0, control_fill, control_stroke);
                 }
-                Self::native_add_shape(&mut snapshot, 636.0, 4.0, 22.0, 32.0, 10.0, control_active, control_stroke);
+                Self::native_add_shape(&mut snapshot, 622.0, 4.0, 24.0, 32.0, 10.0, control_active, control_stroke);
                 Self::native_add_text(&mut snapshot, date, 18.0, 11.0, 130.0, 22.0, 12.0, muted, true, false);
-                // Leave room for the optional page counter on the left and action buttons on the right.
-                Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 54.0, 27.0, 17.0, main, true, true);
-                Self::native_add_text(&mut snapshot, "↩", 582.0, 7.0, 26.0, 28.0, 18.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 578.0, 4.0, 32.0, 32.0, Action::ReturnToApp);
-                Self::native_add_text(&mut snapshot, "▱", 614.0, 7.0, 22.0, 28.0, 16.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 610.0, 4.0, 26.0, 32.0, Action::SetMode(Mode::Compact));
-                Self::native_add_text(&mut snapshot, "—", 638.0, 7.0, 16.0, 28.0, 16.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 636.0, 4.0, 22.0, 32.0, Action::SetMode(Mode::Minimal));
+                // The clock lane ends before the first control; keep a clear gap between them.
+                Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 48.0, 27.0, 17.0, main, true, true);
+                Self::native_add_text(&mut snapshot, "↩", 569.0, 7.0, 18.0, 28.0, 17.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 566.0, 4.0, 24.0, 32.0, Action::ReturnToApp);
+                Self::native_add_text(&mut snapshot, "▱", 597.0, 7.0, 18.0, 28.0, 15.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 594.0, 4.0, 24.0, 32.0, Action::SetMode(Mode::Compact));
+                Self::native_add_text(&mut snapshot, "—", 625.0, 7.0, 18.0, 28.0, 15.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 622.0, 4.0, 24.0, 32.0, Action::SetMode(Mode::Minimal));
 
                 let widgets = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
                     &self.design.full_hidden_island_widgets);
@@ -5696,8 +5696,12 @@ impl DynamicIslandApp {
                                     Self::native_add_shape(&mut snapshot, control_x, control_y - 3.0, control_width, 28.0, 9.0,
                                         if active_control { control_active } else { control_fill },
                                         control_stroke);
-                                    Self::native_add_text(&mut snapshot, label, control_x + 2.0, control_y,
-                                        control_width - 4.0, 24.0, if control_width < 30.0 { 11.0 } else { 14.0 }, main, true, true);
+                                    // Use a narrow glyph box centered on the capsule; a full-width
+                                    // left-aligned text layout made Play/Pause look shifted.
+                                    let glyph_width = 16.0_f32.min(control_width - 4.0).max(10.0);
+                                    let glyph_x = control_x + (control_width - glyph_width) * 0.5;
+                                    Self::native_add_text(&mut snapshot, label, glyph_x, control_y - 1.0,
+                                        glyph_width, 24.0, if control_width < 30.0 { 11.0 } else { 14.0 }, main, true, true);
                                     Self::native_add_hit(&mut snapshot, control_x, control_y - 3.0, control_width, 28.0, action);
                                 }
                             }
