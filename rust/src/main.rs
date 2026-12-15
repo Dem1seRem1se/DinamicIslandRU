@@ -350,25 +350,34 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, ac
 /// fully translucent overlay (the main window has no backdrop blur behind its widgets).
 fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl FnOnce(&mut egui::Ui)) {
     let dark = ui.visuals().dark_mode;
-    let panel_fill = if dark { Color32::from_rgb(33, 31, 48) } else { Color32::from_rgb(255, 255, 255) };
-    let panel_stroke = if dark { Color32::from_rgb(53, 49, 73) } else { Color32::from_rgb(227, 223, 236) };
-    let top_edge = if dark { Color32::from_white_alpha(54) } else { Color32::from_white_alpha(230) };
+    let panel_fill = if dark { Color32::from_rgb(29, 27, 43) } else { Color32::from_rgb(253, 252, 255) };
+    let panel_stroke = if dark { Color32::from_rgb(58, 53, 78) } else { Color32::from_rgb(226, 221, 237) };
+    let top_edge = if dark { Color32::from_white_alpha(34) } else { Color32::WHITE };
     let frame = egui::Frame::default()
         .fill(panel_fill)
         .stroke(Stroke::new(1.0, panel_stroke))
-        .corner_radius(CornerRadius::same(18))
+        .corner_radius(CornerRadius::same(16))
         .inner_margin(egui::Margin::same(pad));
     let response = frame.show(ui, add_contents).response;
     let rect = response.rect;
-    let inset = 16.0_f32.min(rect.width() * 0.2);
+
+    // OVERLORD surfaces use a restrained accent rail instead of a permanent
+    // purple outline around every card. Hover adds definition without noise.
+    let accent_alpha = if response.is_pointer_button_down_on() { 220 } else if response.hovered() { 176 } else { 112 };
     ui.painter().line_segment(
-        [Pos2::new(rect.left() + inset, rect.top() + 1.0), Pos2::new(rect.right() - inset, rect.top() + 1.0)],
+        [Pos2::new(rect.left() + 16.0, rect.top() + 1.0), Pos2::new(rect.right() - 16.0, rect.top() + 1.0)],
         Stroke::new(1.0, top_edge),
     );
+    ui.painter().line_segment(
+        [Pos2::new(rect.left() + 16.0, rect.top() + 1.0), Pos2::new((rect.left() + 52.0).min(rect.right() - 8.0), rect.top() + 1.0)],
+        Stroke::new(2.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), accent_alpha)),
+    );
     ui.painter().rect_stroke(
-        rect.shrink(2.0),
+        rect,
         CornerRadius::same(16),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 48 } else { 42 })),
+        Stroke::new(if response.hovered() { 1.25 } else { 1.0 }, if response.hovered() {
+            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 150 } else { 132 })
+        } else { panel_stroke }),
         StrokeKind::Inside,
     );
 }
