@@ -2001,6 +2001,7 @@ struct DynamicIslandApp {
     automation_engine: automation::AutomationEngine,
     automation_status: String,
     automation_last_runs: HashMap<String, String>,
+    automation_journal: automation::AutomationJournal,
     automation_last_media_state: Option<(String, bool)>,
     automation_media_state_initialized: bool,
     diagnostic_description: String,
@@ -2165,6 +2166,7 @@ impl DynamicIslandApp {
             automation_engine: automation::AutomationEngine::default(),
             automation_status,
             automation_last_runs: HashMap::new(),
+            automation_journal: automation::AutomationJournal::default(),
             automation_last_media_state: None,
             automation_media_state_initialized: false,
             diagnostic_description: String::new(),
@@ -2218,10 +2220,26 @@ impl DynamicIslandApp {
         };
         let executions = self.automation_engine.evaluate(&self.automation_store, &event);
         for execution in executions {
+            let rule_name = self.automation_store.rules.iter()
+                .find(|rule| rule.id == execution.rule_id)
+                .map(|rule| rule.name.clone())
+                .unwrap_or_else(|| execution.rule_id.clone());
+            let action_label = match execution.action {
+                automation::AutomationAction::ShowIsland => "Показать остров",
+                automation::AutomationAction::HideIsland => "Скрыть остров",
+            };
             self.automation_last_runs.insert(
                 execution.rule_id.clone(),
                 format!("Последний запуск: {trigger_label} · {}", Local::now().format("%H:%M:%S")),
             );
+            self.automation_journal.record(automation::AutomationJournalEntry {
+                rule_id: execution.rule_id.clone(),
+                rule_name,
+                trigger_label: trigger_label.to_owned(),
+                action_label: action_label.to_owned(),
+                executed_at: Local::now().format("%H:%M:%S").to_string(),
+                result_label: "Выполнено".to_owned(),
+            });
             match execution.action {
                 automation::AutomationAction::ShowIsland => {
                     self.island_open.store(true, Ordering::SeqCst);
@@ -2360,11 +2378,36 @@ impl DynamicIslandApp {
 
         if let Some(id) = remove_id {
             self.automation_store.rules.retain(|rule| rule.id != id);
+            self.automation_last_runs.remove(&id);
             changed = true;
         }
         if changed {
             self.save_automation_rules();
         }
+
+        ui.add_space(12.0);
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("ИСТОРИЯ ВЫПОЛНЕНИЯ").strong().size(10.0));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Очистить").clicked() {
+                        self.automation_journal.clear();
+                    }
+                    ui.label(format!("{}/{}", self.automation_journal.len(), automation::MAX_JOURNAL_ENTRIES));
+                });
+            });
+            if self.automation_journal.is_empty() {
+                ui.label(egui::RichText::new("Пока нет выполненных автоматизаций.").size(11.0).color(Color32::from_rgb(150, 165, 185)));
+            } else {
+                for entry in self.automation_journal.newest_first().take(20) {
+                    ui.label(egui::RichText::new(format!(
+                        "{} · {} · {} → {} · {}",
+                        entry.executed_at, entry.rule_name, entry.trigger_label, entry.action_label, entry.result_label
+                    )).size(11.0).color(Color32::from_rgb(180, 195, 212)));
+                }
+            }
+            ui.label(egui::RichText::new("История хранится только в памяти до закрытия приложения; максимум 100 записей.").size(10.0).color(Color32::from_rgb(135, 148, 166)));
+        });
 
         ui.add_space(8.0);
         ui.label(egui::RichText::new(
