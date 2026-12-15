@@ -17,6 +17,7 @@ mod gpu_monitor;
 mod weather;
 mod notifications;
 mod automation;
+mod diagnostics;
 
 #[cfg(windows)]
 mod native_renderer;
@@ -2002,6 +2003,9 @@ struct DynamicIslandApp {
     automation_last_runs: HashMap<String, String>,
     automation_last_media_state: Option<(String, bool)>,
     automation_media_state_initialized: bool,
+    diagnostic_description: String,
+    diagnostic_preview: Option<diagnostics::DiagnosticReport>,
+    diagnostic_status: String,
 }
 
 impl DynamicIslandApp {
@@ -2163,6 +2167,9 @@ impl DynamicIslandApp {
             automation_last_runs: HashMap::new(),
             automation_last_media_state: None,
             automation_media_state_initialized: false,
+            diagnostic_description: String::new(),
+            diagnostic_preview: None,
+            diagnostic_status: "Отчёт ещё не сформирован".to_owned(),
         }
     }
 
@@ -2366,11 +2373,87 @@ impl DynamicIslandApp {
         ui.label(egui::RichText::new(&self.automation_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
     }
 
+    fn show_diagnostics(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Диагностика и отчёт об ошибке");
+        ui.label("Отчёт формируется локально. Перед сохранением вы увидите точный состав файла.");
+        ui.add_space(10.0);
+
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("ОПИСАНИЕ ПРОБЛЕМЫ").strong().size(10.0));
+            ui.add(
+                egui::TextEdit::multiline(&mut self.diagnostic_description)
+                    .desired_rows(5)
+                    .hint_text("Что произошло? Что вы ожидали увидеть?"),
+            );
+            ui.label(format!(
+                "{} / {} символов",
+                self.diagnostic_description.chars().count(),
+                diagnostics::MAX_DESCRIPTION_CHARS
+            ));
+            ui.horizontal(|ui| {
+                if ui.button("Сформировать предпросмотр").clicked() {
+                    self.diagnostic_preview = Some(diagnostics::DiagnosticReport::create(
+                        APP_VERSION,
+                        self.app_started_at.elapsed(),
+                        &self.graphics_backend,
+                        &self.diagnostic_description,
+                    ));
+                    self.diagnostic_status = "Предпросмотр готов. Проверьте содержимое перед сохранением.".to_owned();
+                }
+                if ui.button("Очистить").clicked() {
+                    self.diagnostic_description.clear();
+                    self.diagnostic_preview = None;
+                    self.diagnostic_status = "Черновик очищен".to_owned();
+                }
+            });
+        });
+
+        ui.add_space(12.0);
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("ЧТО ПОПАДЁТ В ОТЧЁТ").strong().size(10.0));
+            ui.label("• Версия приложения, ОС и архитектура");
+            ui.label("• Тип сборки, время работы приложения и графический backend");
+            ui.label("• Только ваше описание проблемы");
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Не собираются: заметки, задачи, календарь, уведомления, имена пользователя и компьютера, локальные пути, токены и содержимое других файлов. Отчёт никуда не отправляется автоматически.").color(Color32::from_rgb(150, 190, 170)));
+        });
+
+        if let Some(report) = self.diagnostic_preview.as_ref() {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("ПРЕДПРОСМОТР JSON").strong().size(10.0));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Сохранить локально").clicked() {
+                        match report.save_local(&app_data_dir().join("reports")) {
+                            Ok(path) => self.diagnostic_status = format!("Отчёт сохранён: {}", path.display()),
+                            Err(error) => self.diagnostic_status = error,
+                        }
+                    }
+                });
+            });
+            match report.preview_json() {
+                Ok(preview) => {
+                    let mut preview_text = preview;
+                    ui.add(
+                        egui::TextEdit::multiline(&mut preview_text)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_rows(14)
+                            .interactive(false),
+                    );
+                }
+                Err(error) => { ui.colored_label(Color32::LIGHT_RED, error); }
+            }
+        }
+
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(&self.diagnostic_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
+    }
+
     fn show_sidebar(&mut self, ui: &mut egui::Ui) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
         let pages = [
             ("⌂", "Главная"), ("☷", "Уведомления"), ("☑", "Задачи"), ("▤", "Заметки"), ("◷", "Фокус"),
-            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚡", "Автоматизация"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
+            ("♫", "Музыка"), ("▦", "Календарь"), ("⌘", "Система"), ("⚡", "Автоматизация"), ("⚕", "Диагностика"), ("island", "Конструктор острова"), ("⚙", "Настройки"),
         ];
         ui.vertical(|ui| {
             ui.add_space(10.0);
@@ -4315,6 +4398,8 @@ impl eframe::App for DynamicIslandApp {
                             self.show_system(ui);
                         } else if self.active_page == "Автоматизация" {
                             self.show_automations(ui);
+                        } else if self.active_page == "Диагностика" {
+                            self.show_diagnostics(ui);
                         } else if self.active_page == "Конструктор острова" {
                             self.show_island_builder(ui);
                         } else if self.active_page == "Настройки" {
