@@ -7,6 +7,7 @@ on:
     branches:
       - rust/wgpu-prototype
       - 0.7.0-customization
+      - 0.8.0-integrations
     paths:
       - "rust/Cargo.toml"
       - "rust/build.rs"
