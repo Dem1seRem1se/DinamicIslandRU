@@ -658,7 +658,19 @@ unsafe extern "system" fn window_proc(
                 }
                 if local_x <= edge { return LRESULT(HTLEFT as isize); }
                 if local_x >= width - edge { return LRESULT(HTRIGHT as isize); }
-                if local_y > (4.0 * scale) as i32 && local_y < (34.0 * scale) as i32
+                // Interactive controls must win over the draggable caption area.
+                // Without this check Windows treats clicks on header buttons (including
+                // the compact-to-minimal button) as non-client title-bar drags, so
+                // WM_LBUTTONUP is never delivered to the island's hit-test dispatcher.
+                let over_interactive_control = SNAPSHOT.with(|slot| {
+                    slot.borrow().as_ref()
+                        .and_then(|state| state.read().ok())
+                        .is_some_and(|snapshot| point_over_hit_target(
+                            &snapshot.hit_targets, local_x, local_y, scale,
+                        ))
+                });
+                if !over_interactive_control
+                    && local_y > (4.0 * scale) as i32 && local_y < (34.0 * scale) as i32
                     && local_x > (140.0 * scale) as i32 && local_x < drag_right {
                     return LRESULT(HTCAPTION as isize);
                 }
@@ -908,9 +920,36 @@ fn clamp_window_to_monitor(hwnd: HWND) {
     }
 }
 
+fn point_over_hit_target(targets: &[HitTarget], x: i32, y: i32, scale: f32) -> bool {
+    targets.iter().any(|target| {
+        let left = (target.x * scale).round() as i32;
+        let top = (target.y * scale).round() as i32;
+        let right = ((target.x + target.width) * scale).round() as i32;
+        let bottom = ((target.y + target.height) * scale).round() as i32;
+        x >= left && x <= right && y >= top && y <= bottom
+    })
+}
+
 #[cfg(test)]
 mod positioning_tests {
-    use super::{animation_duration_ms, centered_window_left, eased_progress, window_size_differs};
+    use super::{
+        animation_duration_ms, centered_window_left, eased_progress, point_over_hit_target,
+        window_size_differs, HitTarget, NativeIslandAction,
+    };
+
+    #[test]
+    fn interactive_header_buttons_are_excluded_from_caption_drag_area() {
+        let targets = [HitTarget {
+            x: 304.0,
+            y: 2.0,
+            width: 26.0,
+            height: 30.0,
+            action: NativeIslandAction::SetMode(super::NativeIslandMode::Minimal),
+        }];
+        // At 125% scale, the center of the minus button must remain clickable.
+        assert!(point_over_hit_target(&targets, 396, 21, 1.25));
+        assert!(!point_over_hit_target(&targets, 370, 21, 1.25));
+    }
 
     #[test]
     fn animation_easing_is_monotonic_and_reaches_both_endpoints() {

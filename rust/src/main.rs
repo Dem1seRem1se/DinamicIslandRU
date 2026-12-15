@@ -5504,7 +5504,8 @@ impl DynamicIslandApp {
                 for (index, widget) in visible_page.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
-                    Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
+                    let card_height = if widget == "music" { 58.0 } else { 52.0 };
+                    Self::native_add_shape(&mut snapshot, x, 34.0, width, card_height, 14.0,
                         [color[0], color[1], color[2], 48], [color[0], color[1], color[2], 88]);
                     Self::native_add_shape(&mut snapshot, x + 12.0, 35.0, (width - 24.0).min(42.0), 2.0, 1.0,
                         [color[0], color[1], color[2], 135], [color[0], color[1], color[2], 0]);
@@ -5528,24 +5529,44 @@ impl DynamicIslandApp {
                             }
                             Self::native_add_text(&mut snapshot,
                                 if has_session && !title.is_empty() { title } else { "Музыка не играет" },
-                                x + 42.0, 39.0, width - 78.0, 18.0, 10.0, main, true, false);
+                                x + 42.0, 38.0, (width - 52.0).max(8.0), 15.0, 9.5, main, true, false);
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot,
                                     if has_session && !artist.is_empty() { artist } else { "Ожидание" },
-                                    x + 42.0, 53.0, width - 78.0, 12.0, 8.5, muted, false, false);
+                                    x + 42.0, 51.0, (width - 52.0).max(8.0), 11.0, 7.5, muted, false, false);
                             }
                             if has_session {
-                                for (label, action, offset) in [
-                                    ("|◀", Action::PreviousTrack, 42.0),
-                                    (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 68.0),
-                                    ("▶|", Action::NextTrack, 94.0),
-                                ] {
+                                let time_label = format!(
+                                    "{} / {}",
+                                    format_media_time(media.position_secs),
+                                    format_media_time(media.duration_secs),
+                                );
+                                Self::native_add_text(&mut snapshot, time_label,
+                                    x + 42.0, 61.0, (width - 52.0).max(8.0), 10.0, 7.0, muted, false, true);
+
+                                // Keep transport controls inside the music card at every compact width.
+                                // The previous fixed offsets could push Next beyond a narrow card and
+                                // leave its hit target partly outside the visible control group.
+                                let control_gap = 3.0;
+                                let control_width = ((width - 20.0 - control_gap * 2.0) / 3.0).max(18.0);
+                                let group_width = control_width * 3.0 + control_gap * 2.0;
+                                let group_start = x + ((width - group_width) * 0.5).max(0.0);
+                                for (index, (label, action)) in [
+                                    ("|◀", Action::PreviousTrack),
+                                    (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback),
+                                    ("▶|", Action::NextTrack),
+                                ].into_iter().enumerate() {
                                     let active_control = label == (if is_playing { "Ⅱ" } else { "▶" });
-                                    Self::native_add_shape(&mut snapshot, x + offset - 2.0, 63.0, 26.0, 22.0, 8.0,
+                                    let control_x = group_start + index as f32 * (control_width + control_gap);
+                                    Self::native_add_shape(&mut snapshot, control_x, 72.0, control_width, 17.0, 7.0,
                                         if active_control { control_active } else { control_fill },
                                         control_stroke);
-                                    Self::native_add_text(&mut snapshot, label, x + offset, 66.0, 22.0, 18.0, 11.0, main, true, false);
-                                    Self::native_add_hit(&mut snapshot, x + offset - 3.0, 63.0, 26.0, 22.0, action);
+                                    let glyph_width = control_width.min(18.0);
+                                    Self::native_add_text(&mut snapshot, label,
+                                        control_x + (control_width - glyph_width) * 0.5, 72.0,
+                                        glyph_width, 17.0, 9.0, main, true, true);
+                                    Self::native_add_hit(&mut snapshot, control_x - 1.0, 70.0,
+                                        control_width + 2.0, 21.0, action);
                                 }
                             }
                         }
