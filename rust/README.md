@@ -21,9 +21,9 @@ The floating island has a minimal strip, a compact dashboard and a full dashboar
 # PROJECT OVERLORD — Dynamic Island RU (Rust / Native Direct2D Island)
 
 **Base branch:** `rust/wgpu-prototype` (0.6.0, reserved for user testing)  
-**Current development branch:** `0.7.0-customization`  
+**Current stable branch:** `rust/wgpu-prototype`  
 **Application baseline:** `0.6.0` (user-tested baseline; release preparation completed)  
-**Next target:** `0.7.0` (design profiles, JSON import/export, preview and validation; isolated branch; no release tag or GitHub Release)  
+**Current version:** `0.7.0` (design profiles, JSON import/export, preview and validation; integrated into the stable line; release packaging in CI)  
 **Status:** единственная актуальная и поддерживаемая реализация проекта; Python-ветка `main` устарела и выведена из разработки.
 
 ## Прозрачность плавающего острова
@@ -80,7 +80,7 @@ The first Cargo build downloads dependencies from crates.io. The resulting execu
 
 ## Статус реализации
 
-Ветка `rust/wgpu-prototype` содержит стабильную 0.6.0; активная разработка 0.7.0 ведётся отдельно в `0.7.0-customization`. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
+Ветка `rust/wgpu-prototype` содержит объединённую линию 0.6.0 + 0.7.0; текущая версия приложения — 0.7.0. Python-ветка `main` устарела и не получает новых функций или исправлений; до её удаления она сохраняется только как архивный исторический снимок. Default branch GitHub ещё требуется переключить на `rust/wgpu-prototype`.
 
 ## Windows notification center — 0.6.0 (stable baseline)
 
@@ -88,7 +88,7 @@ The Windows notification listener requires explicit user permission and polls to
 
 ## Data safety
 
-The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its stable 0.6.0 application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. The 0.7.0 beta uses the isolated `%APPDATA%\\DynamicIslandRU-Rust-Beta\\` directory so testing cannot overwrite stable user data. Import from the Python app will be an explicit, one-way migration step.
+The Rust prototype does not access or overwrite the Python app's `%APPDATA%\\DynamicIslandRU\\data.json`. Its stable 0.6.0 application data (tasks and notes) is stored in `%APPDATA%\\DynamicIslandRU-Rust\\data.json`; design settings are stored separately in `%APPDATA%\\DynamicIslandRU-Rust\\settings.json`. Version 0.7.0 continues using the isolated `%APPDATA%\\DynamicIslandRU-Rust-Beta\\` directory originally introduced for beta testing, preserving test data while keeping 0.6.0 data untouched. Import from the Python app will be an explicit, one-way migration step.
 
 ## Built-in widget system — 0.4.0
 
@@ -309,7 +309,7 @@ The Windows GSMTC media worker now handles queued user commands before doing pot
 - Рабочая ветка: `0.7.0-customization`; подтверждённый HEAD на момент актуализации: `7b4a539e238d86e800e8dce3bdf9ed947c047594` (`Improve media command responsiveness and player switching`).
 - GitHub Actions run `49082047997` для этого коммита завершился со статусом **success**; job `Check and build Windows x64` завершён успешно. Это подтверждает CI-сборку и автоматические проверки, но не заменяет ручную проверку на реальной Windows.
 - В ветке собраны функции профилей оформления (создание, переименование, переключение, предпросмотр/отмена, сброс, JSON import/export, резервное восстановление), автоматическое открытие острова для новых уведомлений Windows и ускоренное переключение медиасеансов.
-- Ручная проверка уведомлений, профилей и переключения медиаплееров остаётся в общем пользовательском тестировании. Не переносить изменения в `rust/wgpu-prototype` и не выпускать 0.7.0 без отдельного согласования.
+- Ручная проверка уведомлений, профилей и переключения медиаплееров остаётся в общем пользовательском тестировании. Изменения 0.7.0 объединены в `rust/wgpu-prototype`; текущий релизный цикл выполняется через GitHub Actions.
 - Следующий инженерный проход: проверить устойчивость сценариев профилей и уведомлений, затем закрыть обнаруженные регрессии; не менять датчик температуры GPU и не затрагивать пользовательские данные.
 
 
