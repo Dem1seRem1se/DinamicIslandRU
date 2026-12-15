@@ -2522,21 +2522,26 @@ impl DynamicIslandApp {
 
     fn show_home(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::WHITE } else { Color32::from_rgb(31, 35, 46) };
+        let muted = if dark { Color32::from_rgb(158, 170, 188) } else { Color32::from_rgb(105, 112, 128) };
+        let hero_fill = if dark { Color32::from_rgb(23, 39, 61) } else { Color32::from_rgb(239, 237, 250) };
+        let card_fill = if dark { Color32::from_rgb(31, 42, 58) } else { Color32::from_rgb(250, 249, 253) };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("ВАШЕ ПРОСТРАНСТВО").size(10.0).strong().color(accent));
-                ui.label(egui::RichText::new("Рабочее пространство").size(30.0).strong().color(Color32::WHITE));
-                ui.label(egui::RichText::new("Управляйте задачами, временем и музыкой").size(13.0).color(Color32::from_rgb(158, 170, 188)));
+                ui.label(egui::RichText::new("Рабочее пространство").size(30.0).strong().color(primary));
+                ui.label(egui::RichText::new("Управляйте задачами, временем и музыкой").size(13.0).color(muted));
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(12.0).color(Color32::from_rgb(158, 170, 188)));
+                ui.label(egui::RichText::new(Local::now().format("%d %B %Y").to_string()).size(12.0).color(muted));
             });
         });
         ui.add_space(20.0);
 
         let hero_width = ui.available_width();
         egui::Frame::default()
-            .fill(Color32::from_rgb(23, 39, 61))
+            .fill(hero_fill)
             .stroke(Stroke::new(1.5, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 210)))
             .corner_radius(CornerRadius::same(22))
             .inner_margin(egui::Margin::same(22))
@@ -2547,9 +2552,9 @@ impl DynamicIslandApp {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("DYNAMIC ISLAND  /  CONTROL CENTER").size(9.0).strong().color(accent));
                         ui.add_space(8.0);
-                        ui.label(egui::RichText::new("Всё под контролем.").size(27.0).strong().color(Color32::WHITE));
+                        ui.label(egui::RichText::new("Всё под контролем.").size(27.0).strong().color(primary));
                         ui.label(egui::RichText::new("Ваши инструменты всегда на расстоянии одного нажатия.")
-                            .size(12.0).color(Color32::from_rgb(181, 194, 212)));
+                            .size(12.0).color(muted));
                         ui.add_space(18.0);
                         if ui.add_sized([210.0, 42.0], egui::Button::new(
                             egui::RichText::new("ОТКРЫТЬ ОСТРОВ  ↗").strong().color(Color32::WHITE))
@@ -2571,9 +2576,9 @@ impl DynamicIslandApp {
 
         ui.add_space(22.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(11.0).strong().color(Color32::WHITE));
+            ui.label(egui::RichText::new("БЫСТРЫЙ ДОСТУП").size(11.0).strong().color(primary));
             ui.add_space(6.0);
-            ui.label(egui::RichText::new("Выберите инструмент").size(10.0).color(Color32::from_rgb(130, 146, 167)));
+            ui.label(egui::RichText::new("Выберите инструмент").size(10.0).color(muted));
         });
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
@@ -2585,7 +2590,7 @@ impl DynamicIslandApp {
             ];
             for (symbol, page, subtitle) in shortcuts {
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(31, 42, 58))
+                    .fill(card_fill)
                     .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105)))
                     .corner_radius(CornerRadius::same(16))
                     .inner_margin(egui::Margin::same(14))
@@ -2595,11 +2600,11 @@ impl DynamicIslandApp {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(symbol).size(23.0).strong().color(accent));
                             ui.add_space(4.0);
-                            ui.label(egui::RichText::new("↗").size(12.0).color(Color32::from_rgb(130, 146, 167)));
+                            ui.label(egui::RichText::new("↗").size(12.0).color(muted));
                         });
                         ui.add_space(7.0);
-                        ui.label(egui::RichText::new(page).size(14.0).strong().color(Color32::WHITE));
-                        ui.label(egui::RichText::new(subtitle).size(10.0).color(Color32::from_rgb(153, 165, 182)));
+                        ui.label(egui::RichText::new(page).size(14.0).strong().color(primary));
+                        ui.label(egui::RichText::new(subtitle).size(10.0).color(muted));
                         let rect = ui.min_rect();
                         if ui.interact(rect, egui::Id::unique(("home-shortcut", page)), Sense::click()).clicked() {
                             self.active_page = page.to_owned();
@@ -2608,7 +2613,7 @@ impl DynamicIslandApp {
             }
         });
         ui.add_space(22.0);
-        ui.label(egui::RichText::new("ТЕХНОЛОГИИ ПРОЕКТА").size(10.0).strong().color(Color32::from_rgb(139, 151, 170)));
+        ui.label(egui::RichText::new("ТЕХНОЛОГИИ ПРОЕКТА").size(10.0).strong().color(muted));
         ui.add_space(9.0);
         ui.horizontal_wrapped(|ui| {
             info_card(ui, "Графический движок", "WGPU");
@@ -2617,7 +2622,7 @@ impl DynamicIslandApp {
         });
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Экспериментальная версия · некоторые возможности зависят от Windows и подключённых приложений.")
-            .size(10.0).color(Color32::from_rgb(119, 131, 148)));
+            .size(10.0).color(muted));
     }
 
     #[cfg(windows)]
@@ -4371,14 +4376,20 @@ impl eframe::App for DynamicIslandApp {
             if let Some(window) = self.native_island.as_ref() { window.hide(); }
         }
         self.sync_media_artwork(&ctx);
-        // The root window is transparent-capable (see main); panels below use slightly translucent
-        // fills, so paint a solid backdrop first to keep the main window opaque.
-        ui.painter().rect_filled(ui.max_rect(), 0.0, Color32::from_rgb(16, 20, 28));
+        let dark = ui.visuals().dark_mode;
+        let shell_bg = if dark { Color32::from_rgb(16, 20, 28) } else { Color32::from_rgb(242, 244, 249) };
+        let top_fill = if dark { Color32::from_rgba_unmultiplied(29, 36, 49, 238) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 248) };
+        let side_fill = if dark { Color32::from_rgba_unmultiplied(25, 31, 43, 242) } else { Color32::from_rgba_unmultiplied(248, 249, 252, 248) };
+        let content_fill = if dark { Color32::from_rgba_unmultiplied(20, 25, 35, 246) } else { Color32::from_rgba_unmultiplied(246, 247, 251, 250) };
+        let primary_text = if dark { Color32::WHITE } else { Color32::from_rgb(31, 35, 46) };
+        let muted_text = if dark { Color32::from_rgb(154, 170, 192) } else { Color32::from_rgb(105, 112, 128) };
+        // Keep the main window opaque while using the selected app theme.
+        ui.painter().rect_filled(ui.max_rect(), 0.0, shell_bg);
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgba_unmultiplied(29, 36, 49, 238))
-                    .stroke(Stroke::new(1.0, Color32::from_white_alpha(24)))
+                    .fill(top_fill)
+                    .stroke(Stroke::new(1.0, if dark { Color32::from_white_alpha(24) } else { Color32::from_rgb(220, 224, 234) }))
                     .inner_margin(egui::Margin::symmetric(28, 18)),
             )
             .show(ui, |ui| {
@@ -4388,19 +4399,19 @@ impl eframe::App for DynamicIslandApp {
                             egui::RichText::new("DYNAMIC ISLAND RU")
                                 .size(11.0)
                                 .strong()
-                                .color(Color32::from_rgb(126, 145, 171)),
+                                .color(muted_text),
                         );
                         ui.label(
                             egui::RichText::new(&self.active_page)
                                 .size(24.0)
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(primary_text),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
                             egui::RichText::new(Local::now().format("%d.%m.%Y · %H:%M").to_string())
-                                .color(Color32::from_rgb(154, 170, 192)),
+                                .color(muted_text),
                         );
                         ui.add_space(12.0);
                         ui.label(
@@ -4417,8 +4428,8 @@ impl eframe::App for DynamicIslandApp {
             .resizable(false)
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgba_unmultiplied(25, 31, 43, 242))
-                    .stroke(Stroke::new(1.0, Color32::from_white_alpha(28)))
+                    .fill(side_fill)
+                    .stroke(Stroke::new(1.0, if dark { Color32::from_white_alpha(28) } else { Color32::from_rgb(222, 226, 235) }))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ui, |ui| self.show_sidebar(ui));
@@ -4426,7 +4437,7 @@ impl eframe::App for DynamicIslandApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgba_unmultiplied(20, 25, 35, 246))
+                    .fill(content_fill)
                     .inner_margin(egui::Margin::same(28)),
             )
             .show(ui, |ui| {
