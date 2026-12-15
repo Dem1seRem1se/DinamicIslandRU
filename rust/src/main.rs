@@ -2007,6 +2007,8 @@ struct DynamicIslandApp {
     diagnostic_description: String,
     diagnostic_preview: Option<diagnostics::DiagnosticReport>,
     diagnostic_status: String,
+    diagnostic_issue_url: Option<String>,
+    diagnostic_report_path: Option<PathBuf>,
 }
 
 impl DynamicIslandApp {
@@ -2172,6 +2174,8 @@ impl DynamicIslandApp {
             diagnostic_description: String::new(),
             diagnostic_preview: None,
             diagnostic_status: "Отчёт ещё не сформирован".to_owned(),
+            diagnostic_issue_url: None,
+            diagnostic_report_path: None,
         }
     }
 
@@ -2450,6 +2454,8 @@ impl DynamicIslandApp {
             );
             if description_response.changed() {
                 self.diagnostic_preview = None;
+                self.diagnostic_issue_url = None;
+                self.diagnostic_report_path = None;
                 self.diagnostic_status = "Описание изменено. Сформируйте предпросмотр заново.".to_owned();
             }
             ui.label(format!(
@@ -2470,6 +2476,8 @@ impl DynamicIslandApp {
                 if ui.button("Очистить").clicked() {
                     self.diagnostic_description.clear();
                     self.diagnostic_preview = None;
+                    self.diagnostic_issue_url = None;
+                    self.diagnostic_report_path = None;
                     self.diagnostic_status = "Черновик очищен".to_owned();
                 }
             });
@@ -2480,9 +2488,9 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("ЧТО ПОПАДЁТ В ОТЧЁТ").strong().size(10.0));
             ui.label("• Версия приложения, ОС и архитектура");
             ui.label("• Тип сборки, время работы приложения и графический backend");
-            ui.label("• Только ваше описание проблемы");
+            ui.label("• Только ваше описание проблемы (до 4 000 символов)");
             ui.add_space(4.0);
-            ui.label(egui::RichText::new("Не собираются: заметки, задачи, календарь, уведомления, имена пользователя и компьютера, локальные пути, токены и содержимое других файлов. Отчёт никуда не отправляется автоматически.").color(Color32::from_rgb(150, 190, 170)));
+            ui.label(egui::RichText::new("Не собираются: заметки, задачи, календарь, уведомления, имена пользователя и компьютера, локальные пути, токены и содержимое других файлов. Ничего не отправляется без вашего подтверждения на GitHub.").color(Color32::from_rgb(150, 190, 170)));
         });
 
         if let Some(report) = self.diagnostic_preview.as_ref() {
@@ -2490,10 +2498,18 @@ impl DynamicIslandApp {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("ПРЕДПРОСМОТР JSON").strong().size(10.0));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Сохранить локально").clicked() {
+                    if ui.button("Подготовить отправку").clicked() {
                         match report.save_local(&app_data_dir().join("reports")) {
-                            Ok(path) => self.diagnostic_status = format!("Отчёт сохранён: {}", path.display()),
-                            Err(error) => self.diagnostic_status = error,
+                            Ok(path) => {
+                                self.diagnostic_issue_url = Some(diagnostics::github_issue_draft_url(report));
+                                self.diagnostic_report_path = Some(path.clone());
+                                self.diagnostic_status = format!("JSON сохранён: {}. Откройте форму GitHub и прикрепите этот файл.", path.display());
+                            }
+                            Err(error) => {
+                                self.diagnostic_issue_url = None;
+                                self.diagnostic_report_path = None;
+                                self.diagnostic_status = error;
+                            }
                         }
                     }
                 });
@@ -2512,6 +2528,12 @@ impl DynamicIslandApp {
             }
         }
 
+        if let (Some(url), Some(path)) = (&self.diagnostic_issue_url, &self.diagnostic_report_path) {
+            ui.add_space(10.0);
+            ui.hyperlink_to("Открыть подготовленное обращение на GitHub", url);
+            ui.label(format!("Прикрепите файл: {}", path.display()));
+            ui.label(egui::RichText::new("Важно: браузер откроет черновик. Проверьте текст, прикрепите JSON и нажмите Submit new issue — до этого обращение не отправлено.").size(10.0).color(Color32::from_rgb(220, 190, 130)));
+        }
         ui.add_space(8.0);
         ui.label(egui::RichText::new(&self.diagnostic_status).size(11.0).color(Color32::from_rgb(126, 190, 156)));
     }

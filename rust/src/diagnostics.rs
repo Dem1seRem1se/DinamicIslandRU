@@ -123,3 +123,68 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+
+/// Build a GitHub issue draft URL. The full report remains in the local JSON attachment;
+/// only a bounded description is placed in the URL to avoid browser URL length limits.
+pub fn github_issue_draft_url(report: &DiagnosticReport) -> String {
+    let description: String = report.user_description.chars().take(1_000).collect();
+    let body = format!(
+        "## Описание проблемы\n{}\n\n## Среда\n- Версия: {}\n- ОС: {}\n- Архитектура: {}\n- Тип сборки: {}\n- Графический backend: {}\n- Время работы: {} сек.\n\n## Диагностический файл\nПриложите сохранённый файл `diagnostic-*.json` к этому обращению. В нём находится полный отчёт и полное описание проблемы.\n\n---\nСоздано из Dynamic Island RU → Диагностика.",
+        if description.trim().is_empty() { "Пользователь не добавил описание. Подробности находятся в приложенном JSON.".to_owned() } else { description },
+        report.app_version,
+        report.operating_system,
+        report.architecture,
+        report.build_profile,
+        report.graphics_backend,
+        report.uptime_seconds,
+    );
+    let title = format!("Ошибка Dynamic Island RU {}", report.app_version);
+    format!(
+        "https://github.com/{}/issues/new?title={}&body={}",
+        crate::GITHUB_REPO,
+        encode_query_component(&title),
+        encode_query_component(&body),
+    )
+}
+
+fn encode_query_component(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
+#[cfg(test)]
+mod issue_url_tests {
+    use super::*;
+
+    #[test]
+    fn github_issue_draft_url_contains_encoded_report_metadata_and_no_unescaped_text() {
+        let report = DiagnosticReport::create(
+            "0.8.0-dev.1",
+            Duration::from_secs(42),
+            "DX12",
+            "Не открывается остров: пробелы & символы / кириллица",
+        );
+        let url = github_issue_draft_url(&report);
+        assert!(url.starts_with("https://github.com/Dem1seRem1se/DinamicIslandRU/issues/new?title="));
+        assert!(url.contains("%D0%9E%D1%88%D0%B8%D0%B1%D0%BA%D0%B0"));
+        assert!(url.contains("%26"));
+        assert!(!url.contains("пробелы"));
+        assert!(url.contains("diagnostic-"));
+    }
+
+    #[test]
+    fn github_issue_draft_url_bounds_description_length() {
+        let report = DiagnosticReport::create("0.8.0-dev.1", Duration::ZERO, "DX12", &"я".repeat(4_000));
+        let url = github_issue_draft_url(&report);
+        assert!(url.len() < 12_000);
+    }
+}
