@@ -5146,6 +5146,8 @@ impl DynamicIslandApp {
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
                         [color[0], color[1], color[2], 22], [color[0], color[1], color[2], 72]);
+                    Self::native_add_shape(&mut snapshot, x + 1.0, 44.0, 3.0, 30.0, 1.5,
+                        [color[0], color[1], color[2], 190], [color[0], color[1], color[2], 0]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
                     match widgets::widget_content(widget, &widget_data) {
                         Some(widgets::WidgetContent::Tasks { next_task, .. }) => {
@@ -5290,6 +5292,8 @@ impl DynamicIslandApp {
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
                         [color[0], color[1], color[2], if light_theme { 17 } else { 23 }],
                         [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
+                    Self::native_add_shape(&mut snapshot, x + 1.0, 62.0, 3.0, 78.0, 1.5,
+                        [color[0], color[1], color[2], 180], [color[0], color[1], color[2], 0]);
                     let widget_options = self.design.widget_settings.get(widget).cloned().unwrap_or_default();
                     match widgets::widget_content(widget, &widget_data) {
                         Some(widgets::WidgetContent::Tasks { next_task, completed, total }) => {
