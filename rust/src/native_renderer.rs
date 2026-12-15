@@ -33,7 +33,7 @@ use windows::Win32::{
         DirectWrite::{
             DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
             DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
-            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL,
+            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_WORD_WRAPPING_NO_WRAP,
         },
         Dxgi::{
             Common::{
@@ -477,6 +477,8 @@ impl NativeGlassRenderer {
                         size_key as f32 / 10.0,
                         w!("ru-RU"),
                     )?;
+                    // Island labels are single-line UI elements; wrapping spills into adjacent cards.
+                    format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                     self.text_formats.insert(key, format);
                 }
                 let brush = self.context.CreateSolidColorBrush(

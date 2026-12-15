@@ -5488,7 +5488,7 @@ impl DynamicIslandApp {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 34.0, width, 52.0, 14.0,
-                        [color[0], color[1], color[2], 22], [color[0], color[1], color[2], 72]);
+                        [color[0], color[1], color[2], 48], [color[0], color[1], color[2], 88]);
                     Self::native_add_shape(&mut snapshot, x + 12.0, 35.0, (width - 24.0).min(42.0), 2.0, 1.0,
                         [color[0], color[1], color[2], 135], [color[0], color[1], color[2], 0]);
                     Self::native_add_shape(&mut snapshot, x + 1.0, 44.0, 3.0, 30.0, 1.5,
@@ -5642,7 +5642,7 @@ impl DynamicIslandApp {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
                     Self::native_add_shape(&mut snapshot, x, 46.0, width, 116.0, 20.0,
-                        [color[0], color[1], color[2], if light_theme { 17 } else { 23 }],
+                        [color[0], color[1], color[2], if light_theme { 42 } else { 52 }],
                         [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
                     Self::native_add_shape(&mut snapshot, x + 14.0, 47.0, (width - 28.0).min(54.0), 2.0, 1.0,
                         [color[0], color[1], color[2], 145], [color[0], color[1], color[2], 0]);
