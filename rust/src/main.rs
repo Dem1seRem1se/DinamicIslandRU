@@ -2571,7 +2571,7 @@ impl DynamicIslandApp {
 
         let completed_tasks = self.data.tasks.iter().filter(|task| task.completed).count();
         let active_tasks = self.data.tasks.len().saturating_sub(completed_tasks);
-        let notes_count = usize::from(!self.data.notes.trim().is_empty());
+        let notes_count = if self.data.notes.trim().is_empty() { 0usize } else { 1usize };
         let focus_time = format_duration(self.focus_remaining_secs.ceil().max(0.0) as u64);
         let media = self.media_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
         let monitor = self.system_snapshot.lock().map(|value| value.clone()).unwrap_or_default();
@@ -2689,7 +2689,7 @@ impl DynamicIslandApp {
                         ui.add_space(8.0);
                         ui.label(egui::RichText::new(value).size(25.0).strong().color(primary));
                         ui.add_space(2.0);
-                        ui.label(egui::RichText::new(detail).size(9.0).color(muted).truncate());
+                        ui.add(egui::Label::new(egui::RichText::new(detail).size(9.0).color(muted)).truncate());
                     });
             }
         });
