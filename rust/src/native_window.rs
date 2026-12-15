@@ -8,6 +8,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     sync::{
         mpsc::{self, Receiver, Sender, TryRecvError},
         Arc, RwLock,
@@ -29,7 +30,8 @@ use windows::{
             SetWindowPos, ShowWindow, TranslateMessage, WNDCLASSW, CS_HREDRAW, CS_VREDRAW,
             IDC_ARROW, MSG, SW_HIDE, SW_SHOWNA, HTCAPTION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
             SM_CXSCREEN, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_MOVE, WM_NCHITTEST,
-            WM_LBUTTONUP, WM_MOUSEWHEEL, WM_SIZE, WM_TIMER, WM_EXITSIZEMOVE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_LBUTTONUP, WM_MOUSEWHEEL, WM_SIZE, WM_TIMER, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            HTLEFT, HTRIGHT, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
             HWND_TOPMOST,
         },
     },
@@ -90,7 +92,7 @@ pub enum NativeIslandEvent {
     RendererRecovered,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NativeIslandMode {
     Minimal,
     Compact,
@@ -227,6 +229,38 @@ thread_local! {
     static DPI_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static LAST_RECREATE_ATTEMPT: RefCell<Option<Instant>> = const { RefCell::new(None) };
     static WINDOW_ANIMATION: RefCell<Option<WindowAnimation>> = const { RefCell::new(None) };
+    static CUSTOM_SIZES: RefCell<HashMap<NativeIslandMode, (i32, i32)>> = RefCell::new(load_custom_sizes());
+    static USER_RESIZING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn dimensions_for(mode: NativeIslandMode) -> (i32, i32) {
+    CUSTOM_SIZES.with(|sizes| sizes.borrow().get(&mode).copied().unwrap_or_else(|| mode.dimensions()))
+}
+
+fn custom_sizes_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|root| std::path::PathBuf::from(root).join("DynamicIslandRU-Rust-Beta").join("island_sizes.json"))
+}
+
+fn load_custom_sizes() -> HashMap<NativeIslandMode, (i32, i32)> {
+    let Some(path) = custom_sizes_path() else { return HashMap::new(); };
+    let Ok(data) = std::fs::read_to_string(path) else { return HashMap::new(); };
+    let Ok(raw) = serde_json::from_str::<HashMap<String, [i32; 2]>>(&data) else { return HashMap::new(); };
+    raw.into_iter().filter_map(|(key, value)| {
+        let mode = match key.as_str() { "minimal" => NativeIslandMode::Minimal, "compact" => NativeIslandMode::Compact, "compact_expanded" => NativeIslandMode::CompactExpanded, "full" => NativeIslandMode::Full, _ => return None };
+        let (min_w, min_h) = match mode { NativeIslandMode::Minimal => (150, 40), NativeIslandMode::Compact => (300, 72), NativeIslandMode::CompactExpanded => (340, 150), NativeIslandMode::Full => (420, 190) };
+        Some((mode, (value[0].clamp(min_w, 1100), value[1].clamp(min_h, 700))))
+    }).collect()
+}
+
+fn save_custom_sizes() {
+    let Some(path) = custom_sizes_path() else { return; };
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let data = CUSTOM_SIZES.with(|sizes| {
+        let map: HashMap<&str, [i32; 2]> = sizes.borrow().iter().map(|(mode, (w, h))| {
+            let key = match mode { NativeIslandMode::Minimal => "minimal", NativeIslandMode::Compact => "compact", NativeIslandMode::CompactExpanded => "compact_expanded", NativeIslandMode::Full => "full" }; (key, [*w, *h])
+        }).collect(); serde_json::to_vec_pretty(&map).ok()
+    });
+    if let Some(data) = data { let temp = path.with_extension("json.tmp"); if std::fs::write(&temp, data).is_ok() { let _ = std::fs::rename(temp, path); } }
 }
 
 fn run_window(
@@ -260,7 +294,7 @@ fn run_window(
         }
 
         let initial_mode = snapshot.read().map(|state| state.mode).unwrap_or(NativeIslandMode::Full);
-        let (window_width, window_height) = initial_mode.dimensions();
+        let (window_width, window_height) = dimensions_for(initial_mode);
         let initial_ui_scale = snapshot.read().map(|state| state.ui_scale.clamp(0.8, 1.2)).unwrap_or(1.0);
         let screen_width = GetSystemMetrics(SM_CXSCREEN).max(window_width);
         let saved_position = snapshot.read().ok().and_then(|state| state.position);
@@ -348,8 +382,8 @@ unsafe extern "system" fn window_proc(
                 } else if state.visible && !animation_active {
                     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
                 }
-                if state.visible && !animation_active && !fullscreen {
-                    let (base_width, base_height) = state.mode.dimensions();
+                if state.visible && !animation_active && !fullscreen && !USER_RESIZING.with(Cell::get) {
+                    let (base_width, base_height) = dimensions_for(state.mode);
                     let scale = DPI_SCALE.with(Cell::get) * state.ui_scale.clamp(0.8, 1.2);
                     let desired_width = (base_width as f32 * scale).round() as i32;
                     let desired_height = ((base_height + state.toast_height.max(0)) as f32 * scale).round() as i32;
@@ -483,9 +517,28 @@ unsafe extern "system" fn window_proc(
             let _ = unsafe { SetTimer(Some(hwnd), TIMER_ID, refresh_interval_ms(hwnd), None) };
             LRESULT(0)
         }
+        WM_ENTERSIZEMOVE => {
+            USER_RESIZING.with(|resizing| resizing.set(true));
+            LRESULT(0)
+        }
         WM_EXITSIZEMOVE => {
+            USER_RESIZING.with(|resizing| resizing.set(false));
             let mut rect = RECT::default();
             if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                let (ui_scale, mode) = SNAPSHOT.with(|slot| slot.borrow().as_ref()
+                    .and_then(|state| state.read().ok().map(|snapshot| (snapshot.ui_scale, snapshot.mode)))
+                    .unwrap_or((1.0, NativeIslandMode::Full)));
+                let logical_scale = (DPI_SCALE.with(Cell::get) * ui_scale.clamp(0.8, 1.2)).max(0.1);
+                let (min_w, min_h) = match mode {
+                    NativeIslandMode::Minimal => (150, 40),
+                    NativeIslandMode::Compact => (300, 72),
+                    NativeIslandMode::CompactExpanded => (340, 150),
+                    NativeIslandMode::Full => (420, 190),
+                };
+                let width = (((rect.right - rect.left) as f32 / logical_scale).round() as i32).clamp(min_w, 1100);
+                let height = (((rect.bottom - rect.top) as f32 / logical_scale).round() as i32).clamp(min_h, 700);
+                CUSTOM_SIZES.with(|sizes| { sizes.borrow_mut().insert(mode, (width, height)); });
+                save_custom_sizes();
                 send_event(NativeIslandEvent::Moved { x: rect.left, y: rect.top });
             }
             LRESULT(0)
@@ -508,6 +561,19 @@ unsafe extern "system" fn window_proc(
                 } else {
                     width - (90.0 * scale) as i32
                 };
+                let edge = (9.0 * scale).round() as i32;
+                if local_y >= height - edge {
+                    if local_x <= edge { return LRESULT(HTBOTTOMLEFT as isize); }
+                    if local_x >= width - edge { return LRESULT(HTBOTTOMRIGHT as isize); }
+                    return LRESULT(HTBOTTOM as isize);
+                }
+                if local_x <= edge { return LRESULT(HTLEFT as isize); }
+                if local_x >= width - edge { return LRESULT(HTRIGHT as isize); }
+                if local_y <= edge {
+                    if local_x <= edge { return LRESULT(HTTOPLEFT as isize); }
+                    if local_x >= width - edge { return LRESULT(HTTOPRIGHT as isize); }
+                    return LRESULT(HTTOP as isize);
+                }
                 if local_y > (4.0 * scale) as i32 && local_y < (34.0 * scale) as i32
                     && local_x > (140.0 * scale) as i32 && local_x < drag_right {
                     return LRESULT(HTCAPTION as isize);
@@ -557,7 +623,7 @@ fn begin_window_animation(hwnd: HWND, target: NativeIslandMode, hide_after: bool
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() { return; }
     let from_width = (rect.right - rect.left).max(1);
     let from_height = (rect.bottom - rect.top).max(1);
-    let (base_width, base_height) = if hide_after { NativeIslandMode::Minimal.dimensions() } else { target.dimensions() };
+    let (base_width, base_height) = if hide_after { NativeIslandMode::Minimal.dimensions() } else { dimensions_for(target) };
     let (ui_scale, animation_intensity) = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
         .and_then(|state| state.read().ok().map(|value| (value.ui_scale, value.glass.animation_intensity)))
         .unwrap_or((1.0, 0.65)));
