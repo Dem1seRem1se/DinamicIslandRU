@@ -20,7 +20,7 @@ use std::{
 use windows::{
     core::w,
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, MINMAXINFO, RECT, WPARAM},
         Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, HBRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST, MonitorFromWindow, GetMonitorInfoW, VREFRESH},
         System::{Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED}, LibraryLoader::GetModuleHandleW},
         UI::HiDpi::GetDpiForWindow,
@@ -30,7 +30,7 @@ use windows::{
             SetWindowPos, ShowWindow, TranslateMessage, WNDCLASSW, CS_HREDRAW, CS_VREDRAW,
             IDC_ARROW, MSG, SW_HIDE, SW_SHOWNA, HTCAPTION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
             SM_CXSCREEN, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_MOVE, WM_NCHITTEST,
-            WM_LBUTTONUP, WM_MOUSEWHEEL, WM_SIZE, WM_TIMER, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WM_LBUTTONUP, WM_MOUSEWHEEL, WM_SIZE, WM_TIMER, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             HTLEFT, HTRIGHT, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
             HWND_TOPMOST,
         },
@@ -563,6 +563,34 @@ unsafe extern "system" fn window_proc(
             USER_RESIZING.with(|resizing| resizing.set(true));
             LRESULT(0)
         }
+        WM_GETMINMAXINFO => {
+            // Enforce a real minimum tracking size while the user is dragging the
+            // island edges. Without this, Windows can shrink the HWND below the
+            // usable hit-test area and make it appear impossible to resize again.
+            let info = lparam.0 as *mut MINMAXINFO;
+            if !info.is_null() {
+                let (mode, ui_scale, toast_height) = SNAPSHOT.with(|slot| {
+                    slot.borrow().as_ref()
+                        .and_then(|state| state.read().ok()
+                            .map(|snapshot| (snapshot.mode, snapshot.ui_scale, snapshot.toast_height)))
+                        .unwrap_or((NativeIslandMode::Full, 1.0, 0))
+                });
+                let (min_width, min_height) = match mode {
+                    NativeIslandMode::Minimal => (150, 40),
+                    NativeIslandMode::Compact => (300, 72),
+                    NativeIslandMode::CompactExpanded => (340, 150),
+                    NativeIslandMode::Full => (420, 190),
+                };
+                let scale = DPI_SCALE.with(Cell::get) * ui_scale.clamp(0.8, 1.2);
+                unsafe {
+                    (*info).ptMinTrackSize.x = (min_width as f32 * scale).ceil() as i32;
+                    (*info).ptMinTrackSize.y = ((min_height + toast_height.max(0)) as f32 * scale).ceil() as i32;
+                    (*info).ptMaxTrackSize.x = (1100.0 * scale).round() as i32;
+                    (*info).ptMaxTrackSize.y = (700.0 * scale).round() as i32;
+                }
+            }
+            LRESULT(0)
+        }
         WM_EXITSIZEMOVE => {
             USER_RESIZING.with(|resizing| resizing.set(false));
             let mut rect = RECT::default();
@@ -579,6 +607,18 @@ unsafe extern "system" fn window_proc(
                 };
                 let width = (((rect.right - rect.left) as f32 / logical_scale).round() as i32).clamp(min_w, 1100);
                 let height = (((rect.bottom - rect.top) as f32 / logical_scale).round() as i32).clamp(min_h, 700);
+
+                // Repair a window that was already dragged below the safe bounds
+                // before this protection existed. Apply the corrected dimensions
+                // immediately instead of only saving a clamped preference.
+                let corrected_width = (width as f32 * logical_scale).round() as i32;
+                let corrected_height = (height as f32 * logical_scale).round() as i32;
+                if corrected_width != rect.right - rect.left || corrected_height != rect.bottom - rect.top {
+                    let _ = unsafe {
+                        SetWindowPos(hwnd, None, rect.left, rect.top, corrected_width, corrected_height,
+                            SWP_NOZORDER | SWP_NOACTIVATE)
+                    };
+                }
                 CUSTOM_SIZES.with(|sizes| { sizes.borrow_mut().insert(mode, (width, height)); });
                 save_custom_sizes();
                 send_event(NativeIslandEvent::Moved { x: rect.left, y: rect.top });
