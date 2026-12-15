@@ -4,7 +4,7 @@
 - **Dev-версия:** 0.8.0-dev.1 (Cargo package и APP_VERSION).
 - Добавлен модуль rust/src/automation.rs: AppEvent, EventOrigin, AutomationTrigger, AutomationAction, AutomationRule, AutomationStore и AutomationEngine.
 - Подключены события FocusCompleted, MediaStarted/MediaPaused и NotificationReceived (только новые уведомления после первичного snapshot).
-- В интерфейсе добавлен раздел «Автоматизация» с готовыми шаблонами, enable/disable, удалением и настройкой cooldown.
+- В интерфейсе добавлен раздел «Автоматизация» с готовыми шаблонами, enable/disable, удалением, настройкой cooldown и отображением последнего триггера.
 - Начальные действия: ShowIsland / HideIsland.
 - Защита от повторов: event ID dedup, cooldown, запрет самозапуска правила, ограничение глубины цепочки и числа запусков.
 - Отдельный automations.json с версией схемы, backup и сохранением повреждённого файла.
