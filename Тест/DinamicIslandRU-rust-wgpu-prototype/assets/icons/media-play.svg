@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="652.8 281.7 326.4 281.7" role="img" aria-label="Воспроизведение">
+  <defs>
+    <filter id="icon" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 -0.2126 -0.7152 -0.0722 0 1"/>
+    </filter>
+  </defs>
+  <image href="../media-player-icons-thin-line-style-media-player-icons-thin-line-style-designers-design-all-kinds-works-169170126%20%D0%BA%D0%BE%D0%BF%D0%B8%D1%8F.png" x="0" y="0" width="1632" height="1690" filter="url(#icon)"/>
+</svg>
