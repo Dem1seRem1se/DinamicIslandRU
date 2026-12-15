@@ -324,14 +324,26 @@ fn glass_card(
 /// Shared page heading used by the workspace sections.
 fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, accent: Color32) {
     let dark = ui.visuals().dark_mode;
-    let primary = if dark { Color32::from_rgb(244, 247, 252) } else { Color32::from_rgb(31, 35, 46) };
-    let muted = if dark { Color32::from_rgb(158, 170, 188) } else { Color32::from_rgb(105, 112, 128) };
-    ui.vertical(|ui| {
-        ui.label(egui::RichText::new(eyebrow.to_uppercase()).size(10.0).strong().color(accent));
-        ui.label(egui::RichText::new(title).size(27.0).strong().color(primary));
-        ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
+    let primary = if dark { Color32::from_rgb(244, 242, 255) } else { Color32::from_rgb(37, 32, 51) };
+    let muted = if dark { Color32::from_rgb(158, 153, 179) } else { Color32::from_rgb(119, 113, 134) };
+    ui.horizontal_top(|ui| {
+        ui.add_space(1.0);
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(eyebrow.to_uppercase()).size(9.5).strong().color(accent));
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new(title).size(29.0).strong().color(primary));
+            ui.add_space(1.0);
+            ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
+        });
     });
-    ui.add_space(16.0);
+    let y = ui.cursor().top() + 12.0;
+    let x = ui.min_rect().left();
+    let right = ui.min_rect().right();
+    ui.painter().line_segment([Pos2::new(x, y), Pos2::new(right, y)],
+        Stroke::new(1.0, if dark { Color32::from_rgb(57, 52, 76) } else { Color32::from_rgb(226, 221, 237) }));
+    ui.painter().line_segment([Pos2::new(x, y), Pos2::new((x + 54.0).min(right), y)],
+        Stroke::new(2.5, accent));
+    ui.add_space(23.0);
 }
 
 /// Main-window panel: use a stable graphite glass surface rather than the island's
@@ -364,42 +376,39 @@ fn glass_panel(ui: &mut egui::Ui, accent: Color32, pad: i8, add_contents: impl F
 /// Sidebar entry: fixed icon column, left-aligned single-line label, no wrapping.
 /// The symbol "island" is drawn as a pill outline (no dependency on font glyph coverage).
 fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent: Color32) -> bool {
+    let dark = ui.visuals().dark_mode;
     let width = ui.available_width().clamp(120.0, 200.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 42.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::click());
     let painter = ui.painter();
+    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 42 } else { 30 });
     if selected {
-        let fill = if ui.visuals().dark_mode { 48 } else { 34 };
-        painter.rect_filled(rect, 12.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), fill));
-        painter.rect_stroke(rect, 12.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 150)), StrokeKind::Inside);
+        painter.rect_filled(rect, 13.0, accent_fill);
+        painter.rect_stroke(rect, 13.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 118)), StrokeKind::Inside);
         painter.rect_filled(
-            egui::Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 9.0), Vec2::new(3.0, rect.height() - 18.0)),
-            2.0,
-            accent,
+            egui::Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 10.0), Vec2::new(3.0, rect.height() - 20.0)),
+            2.0, accent,
         );
     } else if response.hovered() {
-        painter.rect_filled(rect, 12.0, if ui.visuals().dark_mode { Color32::from_white_alpha(12) } else { Color32::from_rgb(234, 229, 244) });
+        painter.rect_filled(rect, 13.0, if dark { Color32::from_white_alpha(15) } else { Color32::from_rgb(238, 234, 246) });
     }
-    let foreground = if selected {
-        accent
-    } else if ui.visuals().dark_mode {
-        Color32::from_rgb(190, 198, 210)
-    } else {
-        Color32::from_rgb(78, 84, 100)
-    };
-    let icon_center = Pos2::new(rect.left() + 26.0, rect.center().y);
+    let foreground = if selected { accent } else if dark { Color32::from_rgb(190, 186, 207) } else { Color32::from_rgb(83, 77, 99) };
+    let icon_center = Pos2::new(rect.left() + 25.0, rect.center().y);
+    let icon_rect = egui::Rect::from_center_size(icon_center, Vec2::splat(28.0));
+    if selected {
+        painter.rect_filled(icon_rect, 9.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 55 } else { 42 }));
+    }
     if symbol == "island" {
         painter.rect_stroke(
-            egui::Rect::from_center_size(icon_center, Vec2::new(19.0, 10.0)),
-            5.0,
-            Stroke::new(1.6, foreground),
-            StrokeKind::Inside,
+            egui::Rect::from_center_size(icon_center, Vec2::new(18.0, 10.0)),
+            5.0, Stroke::new(1.7, foreground), StrokeKind::Inside,
         );
+        painter.circle_filled(Pos2::new(icon_center.x + 5.0, icon_center.y), 1.4, foreground);
     } else {
         painter.text(icon_center, Align2::CENTER_CENTER, symbol, FontId::proportional(16.0), foreground);
     }
-    let text_left = rect.left() + 50.0;
+    let text_left = rect.left() + 49.0;
     let max_text_width = (rect.right() - text_left - 8.0).max(20.0);
-    let mut font_size = 14.0;
+    let mut font_size = if selected { 14.0 } else { 13.5 };
     let mut galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(font_size), foreground);
     while galley.size().x > max_text_width && font_size > 10.5 {
         font_size -= 0.5;
