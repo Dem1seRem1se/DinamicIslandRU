@@ -56,10 +56,10 @@
 
 ## 5. Автоматические проверки
 
-- [ ] cargo fmt --check
-- [ ] cargo check
-- [ ] cargo test
-- [ ] cargo build --release
+- [x] cargo fmt --check
+- [x] cargo check
+- [x] cargo test — 128 passed, 0 failed (CI run `49480698424`)
+- [x] cargo build --release — Windows x64
 - [ ] Проверить Windows-артефакт из CI на реальной системе.
 
 ## 6. Диагностика и приватность отчёта
