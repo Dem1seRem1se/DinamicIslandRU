@@ -3424,11 +3424,12 @@ impl DynamicIslandApp {
         let active = total.saturating_sub(completed);
         page_header(ui, "ПЛАНИРОВАНИЕ  /  WORKFLOW", "Задачи", "Собери планы в одном месте и держи фокус на главном.", accent);
 
-        ui.horizontal(|ui| {
-            for (label, value) in [("ВСЕГО", total), ("В РАБОТЕ", active), ("ГОТОВО", completed)] {
-                glass_panel(ui, accent, 12, |ui| {
-                    ui.set_min_width(105.0);
+        ui.columns(3, |columns| {
+            for (column, (label, value)) in columns.iter_mut().zip([("ВСЕГО", total), ("В РАБОТЕ", active), ("ГОТОВО", completed)]) {
+                glass_panel(column, accent, 12, |ui| {
+                    ui.set_min_height(70.0);
                     ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
+                    ui.add_space(3.0);
                     ui.label(egui::RichText::new(format!("{value:02}")).size(24.0).strong().color(primary));
                 });
             }
@@ -3535,15 +3536,17 @@ impl DynamicIslandApp {
         let chars = self.data.notes.chars().count();
         page_header(ui, "ЛИЧНАЯ БИБЛИОТЕКА  /  NOTES", "Заметки", "Пространство для мыслей, идей и важных деталей.", accent);
 
-        ui.horizontal(|ui| {
-            glass_panel(ui, accent, 12, |ui| {
-                ui.set_min_width(130.0);
+        ui.columns(2, |columns| {
+            glass_panel(&mut columns[0], accent, 12, |ui| {
+                ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("СИМВОЛЫ").size(8.0).strong().color(muted));
+                ui.add_space(3.0);
                 ui.label(egui::RichText::new(format!("{chars}")).size(23.0).strong().color(primary));
             });
-            glass_panel(ui, accent, 12, |ui| {
-                ui.set_min_width(130.0);
+            glass_panel(&mut columns[1], accent, 12, |ui| {
+                ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("СТАТУС").size(8.0).strong().color(muted));
+                ui.add_space(3.0);
                 ui.label(egui::RichText::new(if chars == 0 { "Пусто" } else { "Черновик" }).size(16.0).strong().color(accent));
             });
         });
@@ -3962,15 +3965,16 @@ impl DynamicIslandApp {
         } else { "Недоступно".to_owned() };
         page_header(ui, "DEVICE  /  TELEMETRY", "Система", "Состояние устройства, ресурсов и внутренних компонентов.", accent);
 
-        ui.horizontal(|ui| {
-            for (label, value) in [
+        ui.columns(3, |columns| {
+            for (column, (label, value)) in columns.iter_mut().zip([
                 ("CPU", cpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
                 ("RAM", memory_pct.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
                 ("GPU", gpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
-            ] {
-                glass_panel(ui, accent, 12, |ui| {
-                    ui.set_min_width(105.0);
+            ]) {
+                glass_panel(column, accent, 12, |ui| {
+                    ui.set_min_height(70.0);
                     ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
+                    ui.add_space(3.0);
                     ui.label(egui::RichText::new(value).size(23.0).strong().color(accent));
                 });
             }
