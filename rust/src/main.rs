@@ -2469,12 +2469,17 @@ impl DynamicIslandApp {
             ui.add_space(18.0);
             ui.label(egui::RichText::new("РАБОЧЕЕ ПРОСТРАНСТВО").size(9.0).strong().color(Color32::from_rgb(139, 151, 170)));
             ui.add_space(9.0);
-            for (symbol, page) in pages {
-                let selected = self.active_page == page;
-                if nav_item(ui, symbol, page, selected, accent) {
-                    self.active_page = page.to_owned();
-                }
-            }
+            egui::ScrollArea::vertical()
+                .id_salt("sidebar-navigation")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (symbol, page) in pages {
+                        let selected = self.active_page == page;
+                        if nav_item(ui, symbol, page, selected, accent) {
+                            self.active_page = page.to_owned();
+                        }
+                    }
+                });
             ui.with_layout(Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.label(egui::RichText::new(format!("●  ВЕРСИЯ {}", APP_VERSION)).size(9.0).strong().color(Color32::from_rgb(115, 145, 175)));
             });
