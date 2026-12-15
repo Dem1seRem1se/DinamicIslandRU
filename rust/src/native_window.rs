@@ -364,7 +364,7 @@ fn scaled_snapshot_layout(
     if unsafe { GetClientRect(hwnd, &mut client) }.is_err() {
         return (snapshot.artwork.clone(), snapshot.shapes.clone(), snapshot.text_runs.clone());
     }
-    let (base_width, base_height) = dimensions_for(snapshot.mode);
+    let (base_width, base_height) = snapshot.mode.dimensions();
     let logical_width = (base_width as f32 * dpi_and_ui_scale).max(1.0);
     let logical_height = ((base_height + snapshot.toast_height.max(0)) as f32 * dpi_and_ui_scale).max(1.0);
     let scale_x = ((client.right - client.left) as f32 / logical_width).clamp(0.45, 2.5);
