@@ -5399,7 +5399,7 @@ impl DynamicIslandApp {
                     }
                     Self::native_add_text(&mut snapshot, "+", tab_x + 2.0, 100.0, 18.0, 18.0, 15.0, accent_rgba, true, false);
                     Self::native_add_hit(&mut snapshot, tab_x, 94.0, 24.0, 30.0, Action::AddTab);
-                    self.native_add_selected_tab_content(&mut snapshot, &media, 134.0, 445.0, &main, &muted);
+                    self.native_add_selected_tab_content(&mut snapshot, &media, 134.0, 430.0, &main, &muted);
                 }
             }
             Mode::Full => {
@@ -5638,11 +5638,16 @@ impl DynamicIslandApp {
         let accent = self.design.accent;
         let panel_fill = if light_theme { [255, 255, 255, 224] } else { [24, 22, 36, 224] };
         let panel_border = if light_theme { [220, 213, 232, 210] } else { [75, 67, 99, 210] };
-        Self::native_add_shape(snapshot, 14.0, top - 6.0, width + 16.0, 96.0, 14.0, panel_fill, panel_border);
-        Self::native_add_shape(snapshot, 14.0, top + 8.0, 3.0, 48.0, 1.5,
+        let compact_panel = top < 160.0;
+        let panel_height = if compact_panel { 108.0 } else { 96.0 };
+        Self::native_add_shape(snapshot, 14.0, top - 6.0, width + 16.0, panel_height, 14.0, panel_fill, panel_border);
+        Self::native_add_shape(snapshot, 14.0, top + 8.0, 3.0, panel_height - 34.0, 1.5,
             [accent[0], accent[1], accent[2], 210], [accent[0], accent[1], accent[2], 0]);
         Self::native_add_shape(snapshot, 28.0, top - 5.0, 48.0, 1.5, 0.75,
             [accent[0], accent[1], accent[2], 145], [accent[0], accent[1], accent[2], 0]);
+        Self::native_add_shape(snapshot, 28.0, top + 23.0, (width - 12.0).max(24.0), 1.0, 0.5,
+            if light_theme { [221, 216, 233, 170] } else { [255, 255, 255, 28] },
+            [accent[0], accent[1], accent[2], 0]);
         let mut add = |text: String, y: f32, size: f32, color: [u8; 4], bold: bool| {
             Self::native_add_text(snapshot, text, 22.0, y, width, 22.0, size, color, bold, false);
         };
