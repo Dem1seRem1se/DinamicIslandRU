@@ -332,14 +332,15 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, ac
     let dark = ui.visuals().dark_mode;
     let primary = if dark { Color32::from_rgb(244, 242, 255) } else { Color32::from_rgb(37, 32, 51) };
     let muted = if dark { Color32::from_rgb(158, 153, 179) } else { Color32::from_rgb(119, 113, 134) };
+    let title_size = (ui.available_width() / 18.0).clamp(21.0, 29.0);
     ui.horizontal_top(|ui| {
         ui.add_space(1.0);
         ui.vertical(|ui| {
-            ui.label(egui::RichText::new(eyebrow.to_uppercase()).size(9.5).strong().color(accent));
+            ui.add(egui::Label::new(egui::RichText::new(eyebrow.to_uppercase()).size(9.5).strong().color(accent)).truncate());
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(title).size(29.0).strong().color(primary));
+            ui.add(egui::Label::new(egui::RichText::new(title).size(title_size).strong().color(primary)).truncate());
             ui.add_space(1.0);
-            ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
+            ui.add(egui::Label::new(egui::RichText::new(subtitle).size(12.0).color(muted)).truncate());
         });
     });
     let y = ui.cursor().top() + 12.0;
@@ -350,6 +351,12 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str, ac
     ui.painter().line_segment([Pos2::new(x, y), Pos2::new((x + 54.0).min(right), y)],
         Stroke::new(2.5, accent));
     ui.add_space(23.0);
+}
+
+/// Select a readable column count for dashboard cards and paired panels.
+fn responsive_column_count(ui: &egui::Ui, max_columns: usize, min_column_width: f32) -> usize {
+    let max_columns = max_columns.max(1);
+    ((ui.available_width() / min_column_width.max(1.0)).floor() as usize).clamp(1, max_columns)
 }
 
 /// Main-window panel: use a stable graphite glass surface rather than the island's
@@ -394,20 +401,29 @@ fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent
     let dark = ui.visuals().dark_mode;
     let width = ui.available_width().clamp(120.0, 200.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::click());
+    let pressed = response.is_pointer_button_down_on();
     let painter = ui.painter();
-    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 42 } else { 30 });
+    let accent_fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if pressed { 68 } else if dark { 42 } else { 30 });
     if selected {
         painter.rect_filled(rect, 13.0, accent_fill);
-        painter.rect_stroke(rect, 13.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 118)), StrokeKind::Inside);
+        painter.rect_stroke(rect, 13.0, Stroke::new(if pressed { 1.5 } else { 1.0 }, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if pressed { 190 } else { 118 })), StrokeKind::Inside);
         painter.rect_filled(
             egui::Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 10.0), Vec2::new(3.0, rect.height() - 20.0)),
             2.0, accent,
         );
-    } else if response.hovered() {
-        painter.rect_filled(rect, 13.0, if dark { Color32::from_white_alpha(15) } else { Color32::from_rgb(238, 234, 246) });
+    } else if response.hovered() || pressed {
+        painter.rect_filled(rect, 13.0, if dark {
+            Color32::from_white_alpha(if pressed { 28 } else { 15 })
+        } else {
+            Color32::from_rgb(if pressed { 231 } else { 238 }, if pressed { 226 } else { 234 }, if pressed { 242 } else { 246 })
+        });
+        if pressed {
+            painter.rect_stroke(rect, 13.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 88)), StrokeKind::Inside);
+        }
     }
     let foreground = if selected { accent } else if dark { Color32::from_rgb(190, 186, 207) } else { Color32::from_rgb(83, 77, 99) };
-    let icon_center = Pos2::new(rect.left() + 25.0, rect.center().y);
+    let press_offset = if pressed { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
+    let icon_center = Pos2::new(rect.left() + 25.0, rect.center().y) + press_offset;
     let icon_rect = egui::Rect::from_center_size(icon_center, Vec2::splat(28.0));
     if selected {
         painter.rect_filled(icon_rect, 9.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if dark { 55 } else { 42 }));
@@ -429,28 +445,67 @@ fn nav_item(ui: &mut egui::Ui, symbol: &str, label: &str, selected: bool, accent
         font_size -= 0.5;
         galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(font_size), foreground);
     }
-    painter.galley(Pos2::new(text_left, rect.center().y - galley.size().y * 0.5), galley, foreground);
-    response.clicked()
+    painter.galley(Pos2::new(text_left, rect.center().y - galley.size().y * 0.5) + press_offset, galley, foreground);
+    response.on_hover_text(label).clicked()
 }
 
 fn glass_button(ui: &mut egui::Ui, glyph: &str, tooltip: &str, size: f32) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let pressed = response.is_pointer_button_down_on();
     let hovered = response.hovered();
+    let fill_alpha = if pressed { 72 } else if hovered { 42 } else { 18 };
+    let stroke_alpha = if pressed { 150 } else if hovered { 96 } else { 44 };
+    let glyph_alpha = if pressed { 235 } else if hovered { 255 } else { 215 };
+    let center = rect.center() + if pressed { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
     let painter = ui.painter();
-    painter.circle_filled(rect.center(), size * 0.5, Color32::from_white_alpha(if hovered { 42 } else { 18 }));
+    painter.circle_filled(center, size * 0.5, Color32::from_white_alpha(fill_alpha));
     painter.circle_stroke(
-        rect.center(),
+        center,
         size * 0.5 - 0.5,
-        Stroke::new(1.0, Color32::from_white_alpha(if hovered { 96 } else { 44 })),
+        Stroke::new(if pressed { 1.5 } else { 1.0 }, Color32::from_white_alpha(stroke_alpha)),
     );
     painter.text(
-        rect.center(),
+        center,
         Align2::CENTER_CENTER,
         glyph,
         FontId::proportional(size * 0.5),
-        Color32::from_white_alpha(if hovered { 255 } else { 215 }),
+        Color32::from_white_alpha(glyph_alpha),
     );
     response.on_hover_text(tooltip).clicked()
+}
+
+/// Compact OVERLORD switch with a clear on/off track and tactile pressed state.
+fn overlord_switch(ui: &mut egui::Ui, value: &mut bool, accent: Color32) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(48.0, 27.0), Sense::click());
+    let dark = ui.visuals().dark_mode;
+    let pressed = response.is_pointer_button_down_on();
+    let clicked = response.clicked();
+    if clicked {
+        *value = !*value;
+    }
+    let track = if *value {
+        accent
+    } else if dark {
+        Color32::from_rgb(62, 59, 77)
+    } else {
+        Color32::from_rgb(216, 212, 225)
+    };
+    let track = if pressed { track.gamma_multiply(0.88) } else { track };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(14), track);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(14),
+        Stroke::new(1.0, if *value { accent } else if dark { Color32::from_rgb(82, 77, 99) } else { Color32::from_rgb(199, 194, 210) }),
+        StrokeKind::Inside,
+    );
+    let switch_progress = ui.ctx().animate_bool(response.id, *value);
+    let knob_x = rect.left() + 13.5 + switch_progress * (rect.width() - 27.0);
+    let knob_center = Pos2::new(knob_x, rect.center().y + if pressed { 0.5 } else { 0.0 });
+    painter.circle_filled(knob_center, 9.5, if *value { Color32::WHITE } else if dark { Color32::from_rgb(231, 228, 241) } else { Color32::WHITE });
+    painter.circle_stroke(knob_center, 9.5, Stroke::new(0.7, Color32::from_black_alpha(if dark { 35 } else { 20 })));
+    response.on_hover_text(if *value { "Включено" } else { "Выключено" });
+    clicked
 }
 
 /// Single-line text that is cut with an ellipsis instead of wrapping mid-word.
@@ -1136,15 +1191,20 @@ fn island_card_weight(name: &str) -> f32 {
     widgets::widget_definition(name).map(|definition| definition.width_weight).unwrap_or(1.0)
 }
 
-/// Splits `total` points between cards. Widths are rounded down, so the cards plus the gaps
-/// never exceed `total` (the old fixed minimums could push the last card out of the island).
+/// Splits `total` points between cards without overflow and assigns rounding remainder
+/// to the final card so the row fills its available width exactly.
 fn weighted_card_widths(names: &[String], total: f32, gap: f32) -> Vec<f32> {
     if names.is_empty() { return Vec::new(); }
     let usable = (total - gap * names.len().saturating_sub(1) as f32).max(1.0);
-    let weight_sum: f32 = names.iter().map(|name| island_card_weight(name)).sum();
-    names.iter()
-        .map(|name| (usable * island_card_weight(name) / weight_sum).floor().max(1.0))
-        .collect()
+    let weight_sum: f32 = names.iter().map(|name| island_card_weight(name)).sum::<f32>().max(f32::EPSILON);
+    let mut widths: Vec<f32> = names.iter()
+        .map(|name| (usable * island_card_weight(name) / weight_sum).floor())
+        .collect();
+    let allocated: f32 = widths.iter().sum();
+    if let Some(last) = widths.last_mut() {
+        *last += (usable - allocated).max(0.0);
+    }
+    widths
 }
 
 /// Returns the visible slice for a paged card row, clamping stale page indices safely.
@@ -2442,7 +2502,7 @@ impl DynamicIslandApp {
             ui.add_space(7.0);
             glass_panel(ui, accent, 12, |ui| {
                 ui.horizontal(|ui| {
-                    changed |= ui.checkbox(&mut rule.enabled, "").changed();
+                    changed |= overlord_switch(ui, &mut rule.enabled, accent);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&rule.name).size(12.0).strong().color(primary));
                         let trigger = match rule.trigger {
@@ -2752,9 +2812,16 @@ impl DynamicIslandApp {
             ("ФОКУС-СЕССИЯ", focus_time, if self.focus_running { "Сессия выполняется".to_owned() } else { "Готов к запуску".to_owned() }, "◷"),
             ("МЕДИА", media_state, media_title, "♫"),
         ];
-        ui.columns(4, |columns| {
-            for (column, (label, value, detail, glyph)) in columns.iter_mut().zip(metrics.iter()) {
-                glass_panel(column, accent, 14, |ui| {
+        // Adapt the metric grid to the actual content width instead of forcing four
+        // narrow cards into every window size.
+        let metric_columns = responsive_column_count(ui, 4, 280.0);
+        ui.columns(metric_columns, |columns| {
+            for (index, (label, value, detail, glyph)) in metrics.iter().enumerate() {
+                let column_index = index % metric_columns;
+                if index >= metric_columns {
+                    columns[column_index].add_space(12.0);
+                }
+                glass_panel(&mut columns[column_index], accent, 14, |ui| {
                     ui.set_min_height(116.0);
                     ui.horizontal(|ui| {
                         ui.add(egui::Label::new(egui::RichText::new(*label).size(8.5).strong().color(muted)).truncate());
@@ -2774,7 +2841,9 @@ impl DynamicIslandApp {
 
         // Upcoming tasks and live device metrics.
         ui.add_space(18.0);
-        ui.columns(2, |columns| {
+        // Stack the two information panels when the content area gets narrow.
+        let summary_columns = responsive_column_count(ui, 2, 380.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 16, |ui| {
                 ui.label(egui::RichText::new("Ближайшие задачи").size(16.0).strong().color(primary));
                 ui.label(egui::RichText::new("Твой текущий список дел").size(10.0).color(muted));
@@ -2797,7 +2866,11 @@ impl DynamicIslandApp {
                     }
                 }
             });
-            glass_panel(&mut columns[1], accent, 16, |ui| {
+            let system_column = if summary_columns == 1 { 0 } else { 1 };
+            if summary_columns == 1 {
+                columns[0].add_space(12.0);
+            }
+            glass_panel(&mut columns[system_column], accent, 16, |ui| {
                 ui.label(egui::RichText::new("Состояние системы").size(16.0).strong().color(primary));
                 ui.label(egui::RichText::new("Мониторинг ресурсов").size(10.0).color(muted));
                 ui.add_space(12.0);
@@ -3169,14 +3242,17 @@ impl DynamicIslandApp {
         let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
         let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         page_header(ui, "NOTIFICATION CENTER  /  INBOX", "Уведомления", "История событий и управление тем, что отвлекает.", accent);
-        ui.columns(2, |columns| {
+        let summary_columns = responsive_column_count(ui, 2, 340.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 12, |ui| {
                 ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("ВСЕГО").size(8.0).strong().color(muted));
                 ui.add_space(3.0);
                 ui.label(egui::RichText::new(format!("{:02}", self.data.notification_center.notifications.len())).size(23.0).strong().color(primary));
             });
-            glass_panel(&mut columns[1], accent, 12, |ui| {
+            if summary_columns == 1 { columns[0].add_space(10.0); }
+            let second_column = if summary_columns == 1 { 0 } else { 1 };
+            glass_panel(&mut columns[second_column], accent, 12, |ui| {
                 ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("НЕ ПРОЧИТАНО").size(8.0).strong().color(muted));
                 ui.add_space(3.0);
@@ -3220,8 +3296,8 @@ impl DynamicIslandApp {
                         .size(11.0).color(muted));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let dnd_label = if do_not_disturb { "Включено" } else { "Выключено" };
-                    ui.checkbox(&mut do_not_disturb, dnd_label);
+                    overlord_switch(ui, &mut do_not_disturb, accent);
+                    ui.label(egui::RichText::new(if do_not_disturb { "Включено" } else { "Выключено" }).size(10.0).color(muted));
                 });
             });
             ui.separator();
@@ -3232,19 +3308,15 @@ impl DynamicIslandApp {
                         .size(11.0).color(muted));
                 });
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let auto_remove_label = if auto_remove_windows { "Включена" } else { "Выключена" };
-                    ui.checkbox(&mut auto_remove_windows, auto_remove_label);
+                    overlord_switch(ui, &mut auto_remove_windows, accent);
+                    ui.label(egui::RichText::new(if auto_remove_windows { "Включена" } else { "Выключена" }).size(10.0).color(muted));
                 });
             });
             ui.separator();
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(egui::RichText::new("ВРЕМЯ ПОКАЗА КАРТОЧКИ").size(10.0).strong().color(accent));
-                    ui.label(egui::RichText::new("Сколько секунд уведомление остаётся под островом.").size(11.0).color(muted));
-                });
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(egui::Slider::new(&mut toast_duration_secs, 3..=10).suffix(" сек."));
-                });
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new("ВРЕМЯ ПОКАЗА КАРТОЧКИ").size(10.0).strong().color(accent));
+                ui.label(egui::RichText::new("Сколько секунд уведомление остаётся под островом.").size(11.0).color(muted));
+                ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut toast_duration_secs, 3..=10).suffix(" сек."));
             });
             ui.separator();
             ui.horizontal(|ui| {
@@ -3292,14 +3364,19 @@ impl DynamicIslandApp {
                     for app_name in &app_names {
                         let mut show_toasts = !muted_apps.iter()
                             .any(|muted| muted.to_lowercase() == app_name.to_lowercase());
-                        if ui.checkbox(&mut show_toasts, app_name).changed() {
-                            if show_toasts {
-                                muted_apps.retain(|muted| muted.to_lowercase() != app_name.to_lowercase());
-                            } else if !muted_apps.iter().any(|muted| muted.to_lowercase() == app_name.to_lowercase()) {
-                                muted_apps.push(app_name.clone());
-                            }
-                            app_preferences_changed = true;
-                        }
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(app_name).size(11.0).color(primary));
+                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                if overlord_switch(ui, &mut show_toasts, accent) {
+                                    if show_toasts {
+                                        muted_apps.retain(|muted| muted.to_lowercase() != app_name.to_lowercase());
+                                    } else if !muted_apps.iter().any(|muted| muted.to_lowercase() == app_name.to_lowercase()) {
+                                        muted_apps.push(app_name.clone());
+                                    }
+                                    app_preferences_changed = true;
+                                }
+                            });
+                        });
                     }
                 });
             }
@@ -3378,14 +3455,21 @@ impl DynamicIslandApp {
         }
 
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("ИСТОРИЯ").size(10.0).strong().color(accent));
-            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.notification_search)
-                    .hint_text("Поиск по приложению и тексту…")
-                    .desired_width(230.0));
+        if ui.available_width() < 560.0 {
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new("ИСТОРИЯ").size(10.0).strong().color(accent));
+                ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.notification_search)
+                    .hint_text("Поиск по приложению и тексту…"));
             });
-        });
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("ИСТОРИЯ").size(10.0).strong().color(accent));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_sized([260.0, 38.0], egui::TextEdit::singleline(&mut self.notification_search)
+                        .hint_text("Поиск по приложению и тексту…"));
+                });
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             let filters = [
                 ("Все", 0u8, self.data.notification_center.notifications.len()),
@@ -3520,9 +3604,12 @@ impl DynamicIslandApp {
         let active = total.saturating_sub(completed);
         page_header(ui, "ПЛАНИРОВАНИЕ  /  WORKFLOW", "Задачи", "Собери планы в одном месте и держи фокус на главном.", accent);
 
-        ui.columns(3, |columns| {
-            for (column, (label, value)) in columns.iter_mut().zip([("ВСЕГО", total), ("В РАБОТЕ", active), ("ГОТОВО", completed)]) {
-                glass_panel(column, accent, 12, |ui| {
+        let metric_columns = responsive_column_count(ui, 3, 240.0);
+        ui.columns(metric_columns, |columns| {
+            for (index, (label, value)) in [("ВСЕГО", total), ("В РАБОТЕ", active), ("ГОТОВО", completed)].into_iter().enumerate() {
+                let column_index = index % metric_columns;
+                if index >= metric_columns { columns[column_index].add_space(10.0); }
+                glass_panel(&mut columns[column_index], accent, 12, |ui| {
                     ui.set_min_height(70.0);
                     ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
                     ui.add_space(3.0);
@@ -3536,16 +3623,27 @@ impl DynamicIslandApp {
         glass_panel(ui, accent, 14, |ui| {
             ui.label(egui::RichText::new("НОВАЯ ЗАДАЧА").size(9.0).strong().color(accent));
             ui.add_space(7.0);
-            ui.horizontal(|ui| {
+            if ui.available_width() < 440.0 {
                 let response = ui.add_sized(
-                    [ui.available_width() - 112.0, 40.0],
+                    [ui.available_width(), 40.0],
                     egui::TextEdit::singleline(&mut self.task_input).hint_text("Например: подготовить обновление…"),
                 );
                 let button = egui::Button::new(egui::RichText::new("＋  Добавить").strong().color(Color32::WHITE))
                     .fill(accent).corner_radius(CornerRadius::same(10));
-                add_requested = ui.add_sized([104.0, 40.0], button).clicked()
+                add_requested = ui.add_sized([ui.available_width(), 40.0], button).clicked()
                     || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
-            });
+            } else {
+                ui.horizontal(|ui| {
+                    let response = ui.add_sized(
+                        [ui.available_width() - 112.0, 40.0],
+                        egui::TextEdit::singleline(&mut self.task_input).hint_text("Например: подготовить обновление…"),
+                    );
+                    let button = egui::Button::new(egui::RichText::new("＋  Добавить").strong().color(Color32::WHITE))
+                        .fill(accent).corner_radius(CornerRadius::same(10));
+                    add_requested = ui.add_sized([104.0, 40.0], button).clicked()
+                        || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+                });
+            }
         });
 
         if add_requested {
@@ -3637,14 +3735,17 @@ impl DynamicIslandApp {
         let chars = self.data.notes.chars().count();
         page_header(ui, "ЛИЧНАЯ БИБЛИОТЕКА  /  NOTES", "Заметки", "Пространство для мыслей, идей и важных деталей.", accent);
 
-        ui.columns(2, |columns| {
+        let summary_columns = responsive_column_count(ui, 2, 340.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 12, |ui| {
                 ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("СИМВОЛЫ").size(8.0).strong().color(muted));
                 ui.add_space(3.0);
                 ui.label(egui::RichText::new(format!("{chars}")).size(23.0).strong().color(primary));
             });
-            glass_panel(&mut columns[1], accent, 12, |ui| {
+            if summary_columns == 1 { columns[0].add_space(10.0); }
+            let second_column = if summary_columns == 1 { 0 } else { 1 };
+            glass_panel(&mut columns[second_column], accent, 12, |ui| {
                 ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("СТАТУС").size(8.0).strong().color(muted));
                 ui.add_space(3.0);
@@ -3671,25 +3772,21 @@ impl DynamicIslandApp {
                         ui.label(egui::RichText::new("Мои заметки").size(16.0).strong().color(primary));
                     });
                     ui.add_space(8.0);
-                    ui.add(egui::TextEdit::multiline(&mut self.data.notes)
+                    ui.add_sized([ui.available_width(), 360.0], egui::TextEdit::multiline(&mut self.data.notes)
                         .desired_width(f32::INFINITY).desired_rows(18)
                         .hint_text("Начни записывать идею…"));
                 });
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.add_space(14.0);
+            ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new("Изменения хранятся локально на этом компьютере.").size(9.0).color(muted));
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_sized([150.0, 36.0], egui::Button::new(egui::RichText::new("Сохранить заметки").strong().color(Color32::WHITE))
-                        .fill(accent).corner_radius(CornerRadius::same(10))).clicked() {
-                        self.island_tab_scroll = 0;
-                        self.data_status = match save_app_data(&self.data) {
-                            Ok(()) => "Заметки сохранены".to_owned(),
-                            Err(error) => format!("Не удалось сохранить заметки: {error}"),
-                        };
-                    }
-                    ui.add_space(14.0);
-                });
+                if ui.add_sized([150.0, 36.0], egui::Button::new(egui::RichText::new("Сохранить заметки").strong().color(Color32::WHITE))
+                    .fill(accent).corner_radius(CornerRadius::same(10))).clicked() {
+                    self.island_tab_scroll = 0;
+                    self.data_status = match save_app_data(&self.data) {
+                        Ok(()) => "Заметки сохранены".to_owned(),
+                        Err(error) => format!("Не удалось сохранить заметки: {error}"),
+                    };
+                }
             });
             ui.add_space(12.0);
         });
@@ -3757,7 +3854,7 @@ impl DynamicIslandApp {
                 ui.add_space(16.0);
                 ui.add_enabled_ui(!self.focus_running, |ui| {
                     let mut minutes = (self.focus_total_secs / 60.0).round() as u32;
-                    if ui.add(egui::Slider::new(&mut minutes, 1..=180).suffix(" мин").text("Длительность"))
+                    if ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut minutes, 1..=180).suffix(" мин").text("Длительность"))
                         .changed() {
                         self.focus_total_secs = minutes as f64 * 60.0;
                         self.focus_remaining_secs = self.focus_total_secs;
@@ -3769,7 +3866,7 @@ impl DynamicIslandApp {
                     }
                 });
                 ui.add_space(12.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if self.focus_running {
                         let pause = egui::Button::new(egui::RichText::new("Ⅱ  Пауза").strong().color(primary))
                             .fill(if dark { Color32::from_rgb(44, 40, 61) } else { Color32::from_rgb(245, 242, 250) })
@@ -3807,7 +3904,8 @@ impl DynamicIslandApp {
             });
         });
         ui.add_space(12.0);
-        ui.columns(2, |columns| {
+        let summary_columns = responsive_column_count(ui, 2, 340.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 12, |ui| {
                 ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("ДЛИТЕЛЬНОСТЬ").size(8.0).strong().color(muted));
@@ -3815,7 +3913,9 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new(format!("{} минут", (self.focus_total_secs / 60.0).round() as u32))
                     .size(15.0).strong().color(primary));
             });
-            glass_panel(&mut columns[1], accent, 12, |ui| {
+            if summary_columns == 1 { columns[0].add_space(10.0); }
+            let second_column = if summary_columns == 1 { 0 } else { 1 };
+            glass_panel(&mut columns[second_column], accent, 12, |ui| {
                 ui.set_min_height(68.0);
                 ui.label(egui::RichText::new("СОСТОЯНИЕ").size(8.0).strong().color(muted));
                 ui.add_space(3.0);
@@ -3884,7 +3984,7 @@ impl DynamicIslandApp {
         page_header(ui, "MEDIA CONTROL  /  NOW PLAYING", "Музыка", "Управляй воспроизведением во всех совместимых приложениях.", accent);
         if media.sessions.len() > 1 {
             glass_panel(ui, accent, 12, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new("ИСТОЧНИК").size(9.0).strong().color(accent));
                     let mut selected_index = self.selected_media_index;
                     egui::ComboBox::from_id_salt("media-session-select")
@@ -4001,24 +4101,38 @@ impl DynamicIslandApp {
         let today = Local::now().format("%Y-%m-%d").to_string();
         page_header(ui, "PLANNING  /  SCHEDULE", "Календарь", "События и планы, сохранённые локально на этом устройстве.", accent);
 
-        ui.columns(2, |columns| {
+        let summary_columns = responsive_column_count(ui, 2, 360.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 14, |ui| {
                 ui.set_min_height(92.0);
                 ui.label(egui::RichText::new("ВЫБРАННАЯ ДАТА").size(8.0).strong().color(accent));
                 ui.add_space(5.0);
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.calendar_date).desired_width(ui.available_width() - 76.0).hint_text("ГГГГ-ММ-ДД"));
-                    let today_button = egui::Button::new(egui::RichText::new("Сегодня").strong().color(accent))
-                        .fill(if dark { Color32::from_rgb(43, 38, 61) } else { Color32::from_rgb(245, 241, 251) })
-                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90)))
-                        .corner_radius(CornerRadius::same(9));
-                    if ui.add(today_button).clicked() { self.calendar_date = today.clone(); }
-                });
+                if ui.available_width() < 340.0 {
+                    ui.vertical(|ui| {
+                        ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.calendar_date).hint_text("ГГГГ-ММ-ДД"));
+                        let today_button = egui::Button::new(egui::RichText::new("Сегодня").strong().color(accent))
+                            .fill(if dark { Color32::from_rgb(43, 38, 61) } else { Color32::from_rgb(245, 241, 251) })
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90)))
+                            .corner_radius(CornerRadius::same(9));
+                        if ui.add_sized([ui.available_width(), 36.0], today_button).clicked() { self.calendar_date = today.clone(); }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([ui.available_width() - 88.0, 38.0], egui::TextEdit::singleline(&mut self.calendar_date).hint_text("ГГГГ-ММ-ДД"));
+                        let today_button = egui::Button::new(egui::RichText::new("Сегодня").strong().color(accent))
+                            .fill(if dark { Color32::from_rgb(43, 38, 61) } else { Color32::from_rgb(245, 241, 251) })
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 90)))
+                            .corner_radius(CornerRadius::same(9));
+                        if ui.add_sized([80.0, 38.0], today_button).clicked() { self.calendar_date = today.clone(); }
+                    });
+                }
                 if chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_err() {
                     ui.label(egui::RichText::new("Некорректная дата").size(9.0).color(Color32::from_rgb(220, 100, 105)));
                 }
             });
-            glass_panel(&mut columns[1], accent, 14, |ui| {
+            if summary_columns == 1 { columns[0].add_space(10.0); }
+            let second_column = if summary_columns == 1 { 0 } else { 1 };
+            glass_panel(&mut columns[second_column], accent, 14, |ui| {
                 ui.set_min_height(92.0);
                 let count = self.data.calendar_events.iter().filter(|event| event.date == self.calendar_date).count();
                 ui.label(egui::RichText::new("СОБЫТИЯ НА ДАТУ").size(8.0).strong().color(muted));
@@ -4032,11 +4146,16 @@ impl DynamicIslandApp {
         glass_panel(ui, accent, 14, |ui| {
             ui.label(egui::RichText::new("＋  ДОБАВИТЬ СОБЫТИЕ").size(9.0).strong().color(accent));
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.calendar_time).desired_width(82.0).hint_text("ЧЧ:ММ"));
-                ui.add(egui::TextEdit::singleline(&mut self.calendar_title).desired_width(ui.available_width()).hint_text("Название события"));
-            });
-            ui.add(egui::TextEdit::singleline(&mut self.calendar_details).desired_width(f32::INFINITY).hint_text("Описание (необязательно)"));
+            if ui.available_width() < 460.0 {
+                ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.calendar_title).hint_text("Название события"));
+                ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.calendar_time).hint_text("Время · ЧЧ:ММ"));
+            } else {
+                ui.horizontal(|ui| {
+                    ui.add_sized([88.0, 38.0], egui::TextEdit::singleline(&mut self.calendar_time).hint_text("ЧЧ:ММ"));
+                    ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.calendar_title).hint_text("Название события"));
+                });
+            }
+            ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.calendar_details).hint_text("Описание (необязательно)"));
             let valid_date = chrono::NaiveDate::parse_from_str(&self.calendar_date, "%Y-%m-%d").is_ok();
             let valid_time = chrono::NaiveTime::parse_from_str(&self.calendar_time, "%H:%M").is_ok();
             if ui.add_enabled(valid_date && valid_time && !self.calendar_title.trim().is_empty(),
@@ -4135,13 +4254,16 @@ impl DynamicIslandApp {
         } else { "Недоступно".to_owned() };
         page_header(ui, "DEVICE  /  TELEMETRY", "Система", "Состояние устройства, ресурсов и внутренних компонентов.", accent);
 
-        ui.columns(3, |columns| {
-            for (column, (label, value)) in columns.iter_mut().zip([
+        let metric_columns = responsive_column_count(ui, 3, 240.0);
+        ui.columns(metric_columns, |columns| {
+            for (index, (label, value)) in [
                 ("CPU", cpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
                 ("RAM", memory_pct.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
                 ("GPU", gpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".to_owned())),
-            ]) {
-                glass_panel(column, accent, 12, |ui| {
+            ].into_iter().enumerate() {
+                let column_index = index % metric_columns;
+                if index >= metric_columns { columns[column_index].add_space(10.0); }
+                glass_panel(&mut columns[column_index], accent, 12, |ui| {
                     ui.set_min_height(70.0);
                     ui.label(egui::RichText::new(label).size(8.0).strong().color(muted));
                     ui.add_space(3.0);
@@ -4189,7 +4311,8 @@ impl DynamicIslandApp {
         });
 
         ui.add_space(12.0);
-        ui.columns(2, |columns| {
+        let summary_columns = responsive_column_count(ui, 2, 380.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 14, |ui| {
                 ui.label(egui::RichText::new("ПЛАТФОРМА").size(9.0).strong().color(accent));
                 ui.add_space(8.0);
@@ -4208,7 +4331,9 @@ impl DynamicIslandApp {
                 #[cfg(not(windows))]
                 ui.label(egui::RichText::new("Нативный остров доступен в Windows-сборке").size(9.0).color(muted));
             });
-            glass_panel(&mut columns[1], accent, 14, |ui| {
+            if summary_columns == 1 { columns[0].add_space(12.0); }
+            let second_column = if summary_columns == 1 { 0 } else { 1 };
+            glass_panel(&mut columns[second_column], accent, 14, |ui| {
                 ui.label(egui::RichText::new("СЛУЖБЫ И ПОДКЛЮЧЕНИЯ").size(9.0).strong().color(accent));
                 ui.add_space(8.0);
                 for (name, status) in [
@@ -4352,9 +4477,10 @@ impl DynamicIslandApp {
                     }
                 }
             });
-            ui.horizontal(|ui| {
-                ui.label("Название");
-                ui.add(egui::TextEdit::singleline(&mut self.profile_name_input).desired_width(180.0).hint_text("Например, Ночной"));
+            ui.vertical(|ui| {
+                ui.label("Название профиля");
+                ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.profile_name_input).hint_text("Например, Ночной"));
+                ui.horizontal_wrapped(|ui| {
                 if ui.button("Создать из текущего").clicked() {
                     match self.design_profiles.add_profile(&self.profile_name_input, &self.design) {
                         Ok(id) => {
@@ -4381,6 +4507,7 @@ impl DynamicIslandApp {
                         Err(error) => self.settings_status = error,
                     }
                 }
+                });
             });
             ui.horizontal_wrapped(|ui| {
                 if !self.profile_reset_confirm && ui.button("Сбросить выбранный профиль").clicked() {
@@ -4436,8 +4563,8 @@ impl DynamicIslandApp {
             });
             ui.add_space(6.0);
             ui.label(egui::RichText::new("ИМПОРТ JSON").size(10.0).strong().color(accent));
-            ui.add(egui::TextEdit::multiline(&mut self.profile_import_json)
-                .desired_rows(4).desired_width(f32::INFINITY)
+            ui.add_sized([ui.available_width(), 150.0], egui::TextEdit::multiline(&mut self.profile_import_json)
+                .desired_rows(7).desired_width(f32::INFINITY)
                 .hint_text("Вставьте сюда JSON, экспортированный из Dynamic Island RU"));
             if ui.button("Импортировать как новый профиль").clicked() {
                 match DesignProfileStore::import_design_json(&self.profile_import_json) {
@@ -4575,12 +4702,20 @@ impl DynamicIslandApp {
                         });
                     });
                     if enabled {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.checkbox(&mut compact_visible, "Компактный режим");
-                            ui.checkbox(&mut full_visible, "Полная панель");
-                            ui.checkbox(&mut show_title, "Заголовок");
-                            ui.checkbox(&mut show_details, "Дополнительные сведения");
-                        });
+                        ui.add_space(5.0);
+                        for (label, value) in [
+                            ("Компактный режим", &mut compact_visible),
+                            ("Полная панель", &mut full_visible),
+                            ("Заголовок", &mut show_title),
+                            ("Дополнительные сведения", &mut show_details),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(label).size(10.0).color(muted));
+                                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                                    overlord_switch(ui, value, accent);
+                                });
+                            });
+                        }
                     }
                 });
                 if let Some(add) = operation {
@@ -4665,7 +4800,7 @@ impl DynamicIslandApp {
                 apply_app_style(ui.ctx(), &self.design);
             }
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Цвет акцента");
                 let mut color = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
                 if ui.color_edit_button_srgba(&mut color).changed() {
@@ -4675,14 +4810,14 @@ impl DynamicIslandApp {
                 ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b()))
                     .size(11.0).color(secondary));
             });
-            ui.add(egui::Slider::new(&mut self.design.opacity, 0.0..=1.0).text("Непрозрачность фона").step_by(0.01));
-            ui.add(egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
-            ui.add(egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
-            ui.add(egui::Slider::new(&mut self.design.border_strength, 0.0..=1.0).text("Выраженность рамки").step_by(0.01));
-            ui.add(egui::Slider::new(&mut self.design.animation_intensity, 0.0..=1.0).text("Интенсивность анимации").step_by(0.01));
-            ui.add(egui::Slider::new(&mut self.design.card_spacing, 4.0..=24.0).text("Расстояние между карточками").step_by(1.0));
-            ui.add(egui::Slider::new(&mut self.design.island_scale, 0.8..=1.2).text("Масштаб острова").step_by(0.01));
-            ui.horizontal(|ui| {
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.opacity, 0.0..=1.0).text("Непрозрачность фона").step_by(0.01));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.glow, 0.0..=1.0).text("Свечение").step_by(0.01));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.radius, 0.12..=0.36).text("Скругление").step_by(0.01));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.border_strength, 0.0..=1.0).text("Выраженность рамки").step_by(0.01));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.animation_intensity, 0.0..=1.0).text("Интенсивность анимации").step_by(0.01));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.card_spacing, 4.0..=24.0).text("Расстояние между карточками").step_by(1.0));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.island_scale, 0.8..=1.2).text("Масштаб острова").step_by(0.01));
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Семейство шрифта");
                 egui::ComboBox::from_id_salt("builder-font-family")
                     .selected_text(&self.design.font_family)
@@ -4691,7 +4826,7 @@ impl DynamicIslandApp {
                         ui.selectable_value(&mut self.design.font_family, "Моноширинный".to_owned(), "Моноширинный");
                     });
             });
-            ui.add(egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
+            ui.add_sized([ui.available_width(), 30.0], egui::Slider::new(&mut self.design.font_size, 11.0..=24.0).text("Размер шрифта").step_by(0.5));
             if ui.add(egui::Button::new("Применить и сохранить всё оформление").fill(accent)).clicked() {
                 apply_app_style(ui.ctx(), &self.design);
                 self.settings_status = match self.persist_design_and_profile() {
@@ -4725,7 +4860,8 @@ impl DynamicIslandApp {
         let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
         let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
         page_header(ui, "PREFERENCES  /  PERSONALIZATION", "Настройки", "Настрой внешний вид, поведение и обновления приложения.", accent);
-        ui.columns(2, |columns| {
+        let summary_columns = responsive_column_count(ui, 2, 380.0);
+        ui.columns(summary_columns, |columns| {
             glass_panel(&mut columns[0], accent, 14, |ui| {
                 ui.set_min_height(78.0);
                 ui.horizontal(|ui| {
@@ -4741,7 +4877,9 @@ impl DynamicIslandApp {
                     });
                 });
             });
-            glass_panel(&mut columns[1], accent, 14, |ui| {
+            if summary_columns == 1 { columns[0].add_space(10.0); }
+            let second_column = if summary_columns == 1 { 0 } else { 1 };
+            glass_panel(&mut columns[second_column], accent, 14, |ui| {
                 ui.set_min_height(78.0);
                 ui.horizontal(|ui| {
                     let (swatch, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
@@ -4795,7 +4933,13 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             let mut autostart = self.autostart;
-            if ui.checkbox(&mut autostart, "Запускать приложение вместе с Windows").changed() {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Запускать приложение вместе с Windows").size(12.0));
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    overlord_switch(ui, &mut autostart, accent);
+                });
+            });
+            if autostart != self.autostart {
                 match set_autostart(autostart) {
                     Ok(()) => {
                         self.autostart = autostart;
@@ -4811,22 +4955,31 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("ПОГОДА").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             ui.label("Город для погодного виджета");
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.weather_city_input)
-                    .desired_width(260.0).hint_text("Например, Ставрополь"));
-                let apply_weather = egui::Button::new(egui::RichText::new("Применить и обновить").strong().color(Color32::WHITE))
-                    .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(9));
-                if ui.add(apply_weather).clicked() {
-                    let city = self.weather_city_input.trim().to_owned();
-                    self.design.weather_city = city.clone();
-                    let send_result = self.weather_commands.send(city);
-                    self.settings_status = match (send_result, self.persist_design_and_profile()) {
-                        (Ok(()), Ok(())) => "Город сохранён. Погода обновляется в фоне.".to_owned(),
-                        (Err(error), _) => format!("Не удалось передать запрос погоде: {error}"),
-                        (_, Err(error)) => format!("Город применён, но настройки не сохранены: {error}"),
-                    };
-                }
-            });
+            let apply_weather = egui::Button::new(egui::RichText::new("Применить и обновить").strong().color(Color32::WHITE))
+                .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(9));
+            let narrow_weather_form = ui.available_width() < 440.0;
+            let mut apply_weather_requested = false;
+            if narrow_weather_form {
+                ui.add_sized([ui.available_width(), 38.0], egui::TextEdit::singleline(&mut self.weather_city_input)
+                    .hint_text("Например, Ставрополь"));
+                apply_weather_requested = ui.add_sized([ui.available_width(), 38.0], apply_weather).clicked();
+            } else {
+                ui.horizontal(|ui| {
+                    ui.add_sized([ui.available_width() - 172.0, 38.0], egui::TextEdit::singleline(&mut self.weather_city_input)
+                        .hint_text("Например, Ставрополь"));
+                    apply_weather_requested = ui.add_sized([164.0, 38.0], apply_weather).clicked();
+                });
+            }
+            if apply_weather_requested {
+                let city = self.weather_city_input.trim().to_owned();
+                self.design.weather_city = city.clone();
+                let send_result = self.weather_commands.send(city);
+                self.settings_status = match (send_result, self.persist_design_and_profile()) {
+                    (Ok(()), Ok(())) => "Город сохранён. Погода обновляется в фоне.".to_owned(),
+                    (Err(error), _) => format!("Не удалось передать запрос погоде: {error}"),
+                    (_, Err(error)) => format!("Город применён, но настройки не сохранены: {error}"),
+                };
+            }
             ui.label("Данные: Open-Meteo · обновление каждые 30 минут. Запрос выполняется в фоновом потоке.");
         });
 
@@ -4872,7 +5025,7 @@ impl DynamicIslandApp {
             }
             ui.add_space(8.0);
             ui.label("Токен GitHub (необязательно, хранится в защищённом хранилище Windows)");
-            ui.add(egui::TextEdit::singleline(&mut self.github_token_input)
+            ui.add_sized([ui.available_width(), 40.0], egui::TextEdit::singleline(&mut self.github_token_input)
                 .password(true).desired_width(f32::INFINITY).hint_text("Вставьте токен с доступом Contents: Read"));
             ui.horizontal(|ui| {
                 let save_token = egui::Button::new(egui::RichText::new("Сохранить токен").strong().color(Color32::WHITE))
@@ -5008,9 +5161,10 @@ impl eframe::App for DynamicIslandApp {
                 egui::Frame::default()
                     .fill(top_fill)
                     .stroke(Stroke::new(1.0, if dark { Color32::from_white_alpha(24) } else { Color32::from_rgb(220, 224, 234) }))
-                    .inner_margin(egui::Margin::symmetric(28, 18)),
+                    .inner_margin(egui::Margin::symmetric(if compact_shell { 16 } else { 28 }, if compact_shell { 12 } else { 18 })),
             )
             .show(ui, |ui| {
+                let narrow_topbar = ui.available_width() < 720.0;
                 ui.horizontal(|ui| {
                     ui.horizontal(|ui| {
                         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
@@ -5025,25 +5179,31 @@ impl eframe::App for DynamicIslandApp {
                                     .strong()
                                     .color(accent),
                             );
-                            ui.label(
-                                egui::RichText::new(&self.active_page)
-                                    .size(22.0)
-                                    .strong()
-                                    .color(primary_text),
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&self.active_page)
+                                        .size(if narrow_topbar { 17.0 } else { 22.0 })
+                                        .strong()
+                                        .color(primary_text),
+                                ).truncate(),
                             );
                         });
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        let clock_format = if narrow_topbar { "%H:%M" } else { "%d.%m.%Y · %H:%M" };
                         ui.label(
-                            egui::RichText::new(Local::now().format("%d.%m.%Y · %H:%M").to_string())
+                            egui::RichText::new(Local::now().format(clock_format).to_string())
+                                .size(if narrow_topbar { 11.0 } else { 13.0 })
                                 .color(muted_text),
                         );
-                        ui.add_space(12.0);
-                        ui.label(
-                            egui::RichText::new(APP_VERSION)
-                                .size(11.0)
-                                .color(muted_text),
-                        );
+                        if !narrow_topbar {
+                            ui.add_space(12.0);
+                            ui.label(
+                                egui::RichText::new(APP_VERSION)
+                                    .size(11.0)
+                                    .color(muted_text),
+                            );
+                        }
                     });
                 });
             });
@@ -5290,18 +5450,19 @@ impl DynamicIslandApp {
             }
             Mode::Compact | Mode::CompactExpanded => {
                 // Floating control capsules keep the header tactile without adding visual clutter.
-                for (x, width) in [(286.0, 32.0), (320.0, 26.0), (408.0, 32.0)] {
+                for (x, width) in [(270.0, 32.0), (304.0, 26.0), (408.0, 30.0)] {
                     Self::native_add_shape(&mut snapshot, x, 2.0, width, 30.0, 9.0, control_fill, control_stroke);
                 }
                 Self::native_add_shape(&mut snapshot, 438.0, 2.0, 22.0, 30.0, 9.0, control_active, control_stroke);
                 Self::native_add_text(&mut snapshot, date, 16.0, 8.0, 110.0, 20.0, 11.0, muted, true, false);
-                Self::native_add_text(&mut snapshot, clock, 350.0, 7.0, 58.0, 24.0, 15.0, main, true, true);
-                Self::native_add_text(&mut snapshot, "↩", 290.0, 5.0, 24.0, 28.0, 17.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 286.0, 2.0, 32.0, 30.0, Action::ReturnToApp);
-                Self::native_add_text(&mut snapshot, "—", 324.0, 5.0, 18.0, 28.0, 16.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 320.0, 2.0, 26.0, 30.0, Action::SetMode(Mode::Minimal));
-                Self::native_add_text(&mut snapshot, "↗", 414.0, 5.0, 26.0, 28.0, 18.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 408.0, 2.0, 32.0, 30.0, Action::SetMode(Mode::Full));
+                // Keep a narrow, centered clock lane clear of both control clusters.
+                Self::native_add_text(&mut snapshot, clock, 346.0, 7.0, 50.0, 24.0, 15.0, main, true, true);
+                Self::native_add_text(&mut snapshot, "↩", 274.0, 5.0, 24.0, 28.0, 17.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 270.0, 2.0, 32.0, 30.0, Action::ReturnToApp);
+                Self::native_add_text(&mut snapshot, "—", 308.0, 5.0, 18.0, 28.0, 16.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 304.0, 2.0, 26.0, 30.0, Action::SetMode(Mode::Minimal));
+                Self::native_add_text(&mut snapshot, "↗", 412.0, 5.0, 24.0, 28.0, 18.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 408.0, 2.0, 30.0, 30.0, Action::SetMode(Mode::Full));
                 let next_mode = if mode == Mode::CompactExpanded { Mode::Compact } else { Mode::CompactExpanded };
                 Self::native_add_text(&mut snapshot, if mode == Mode::CompactExpanded { "⌃" } else { "⌄" },
                     442.0, 5.0, 18.0, 28.0, 17.0, main, true, false);
@@ -5420,9 +5581,11 @@ impl DynamicIslandApp {
                 }
                 if mode == Mode::CompactExpanded {
                     let tabs = self.island_tabs.lock().map(|value| value.clone()).unwrap_or_else(|_| vec!["Обзор".to_owned()]);
+                    let visible_tab_count = tabs.len().min(4);
+                    let tab_width = if visible_tab_count == 0 { 0.0 }
+                        else { ((432.0 - 24.0 - visible_tab_count as f32 * 5.0) / visible_tab_count as f32).clamp(58.0, 108.0) };
                     let mut tab_x = 14.0;
-                    for tab in tabs.iter().take(4) {
-                        let tab_width = (tab.chars().count() as f32 * 7.0 + 40.0).clamp(72.0, 108.0);
+                    for tab in tabs.iter().take(visible_tab_count) {
                         let selected = selected_tab == *tab;
                         if selected {
                             Self::native_add_shape(&mut snapshot, tab_x, 96.0, tab_width, 26.0, 13.0,
@@ -5444,17 +5607,18 @@ impl DynamicIslandApp {
             }
             Mode::Full => {
                 // A compact action cluster visually separates navigation from live widgets.
-                for (x, width) in [(578.0, 32.0), (610.0, 28.0)] {
+                for (x, width) in [(578.0, 32.0), (610.0, 26.0)] {
                     Self::native_add_shape(&mut snapshot, x, 4.0, width, 32.0, 10.0, control_fill, control_stroke);
                 }
                 Self::native_add_shape(&mut snapshot, 636.0, 4.0, 22.0, 32.0, 10.0, control_active, control_stroke);
                 Self::native_add_text(&mut snapshot, date, 18.0, 11.0, 130.0, 22.0, 12.0, muted, true, false);
-                Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 62.0, 27.0, 17.0, main, true, true);
+                // Leave room for the optional page counter on the left and action buttons on the right.
+                Self::native_add_text(&mut snapshot, clock, 512.0, 8.0, 54.0, 27.0, 17.0, main, true, true);
                 Self::native_add_text(&mut snapshot, "↩", 582.0, 7.0, 26.0, 28.0, 18.0, main, true, false);
                 Self::native_add_hit(&mut snapshot, 578.0, 4.0, 32.0, 32.0, Action::ReturnToApp);
                 Self::native_add_text(&mut snapshot, "▱", 614.0, 7.0, 22.0, 28.0, 16.0, main, true, false);
-                Self::native_add_hit(&mut snapshot, 610.0, 4.0, 28.0, 32.0, Action::SetMode(Mode::Compact));
-                Self::native_add_text(&mut snapshot, "—", 638.0, 7.0, 18.0, 28.0, 16.0, main, true, false);
+                Self::native_add_hit(&mut snapshot, 610.0, 4.0, 26.0, 32.0, Action::SetMode(Mode::Compact));
+                Self::native_add_text(&mut snapshot, "—", 638.0, 7.0, 16.0, 28.0, 16.0, main, true, false);
                 Self::native_add_hit(&mut snapshot, 636.0, 4.0, 22.0, 32.0, Action::SetMode(Mode::Minimal));
 
                 let widgets = widgets::visible_widget_ids(&self.design.island_widgets, &self.design.hidden_island_widgets,
@@ -5477,7 +5641,7 @@ impl DynamicIslandApp {
                 for (index, widget) in visible_page.iter().enumerate() {
                     let width = widths.get(index).copied().unwrap_or(1.0);
                     let color = widgets::widget_definition(widget).map(|definition| definition.accent).unwrap_or(accent);
-                    Self::native_add_shape(&mut snapshot, x, 46.0, width, 112.0, 20.0,
+                    Self::native_add_shape(&mut snapshot, x, 46.0, width, 116.0, 20.0,
                         [color[0], color[1], color[2], if light_theme { 17 } else { 23 }],
                         [color[0], color[1], color[2], if light_theme { 62 } else { 78 }]);
                     Self::native_add_shape(&mut snapshot, x + 14.0, 47.0, (width - 28.0).min(54.0), 2.0, 1.0,
@@ -5517,17 +5681,24 @@ impl DynamicIslandApp {
                             }
                             if has_session {
                                 let control_y = 126.0;
-                                for (label, action, offset) in [
-                                    ("|◀", Action::PreviousTrack, 14.0),
-                                    (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback, 66.0),
-                                    ("▶|", Action::NextTrack, 118.0),
-                                ] {
+                                // Fit all three transport controls to the card without overlap.
+                                let control_gap = 4.0;
+                                let control_width = ((width - 24.0 - control_gap * 2.0) / 3.0).clamp(22.0, 42.0);
+                                let group_width = control_width * 3.0 + control_gap * 2.0;
+                                let group_start = (width - group_width).max(0.0) * 0.5;
+                                for (index, (label, action)) in [
+                                    ("|◀", Action::PreviousTrack),
+                                    (if is_playing { "Ⅱ" } else { "▶" }, Action::TogglePlayback),
+                                    ("▶|", Action::NextTrack),
+                                ].into_iter().enumerate() {
                                     let active_control = label == (if is_playing { "Ⅱ" } else { "▶" });
-                                    Self::native_add_shape(&mut snapshot, x + offset - 3.0, control_y - 3.0, 42.0, 28.0, 10.0,
+                                    let control_x = x + group_start + index as f32 * (control_width + control_gap);
+                                    Self::native_add_shape(&mut snapshot, control_x, control_y - 3.0, control_width, 28.0, 9.0,
                                         if active_control { control_active } else { control_fill },
                                         control_stroke);
-                                    Self::native_add_text(&mut snapshot, label, x + offset, control_y, 36.0, 24.0, 15.0, main, true, false);
-                                    Self::native_add_hit(&mut snapshot, x + offset - 3.0, control_y - 3.0, 42.0, 28.0, action);
+                                    Self::native_add_text(&mut snapshot, label, control_x + 2.0, control_y,
+                                        control_width - 4.0, 24.0, if control_width < 30.0 { 11.0 } else { 14.0 }, main, true, true);
+                                    Self::native_add_hit(&mut snapshot, control_x, control_y - 3.0, control_width, 28.0, action);
                                 }
                             }
                         }
@@ -5538,15 +5709,25 @@ impl DynamicIslandApp {
                             if widget_options.show_details {
                                 Self::native_add_text(&mut snapshot, remaining, x + 14.0, 78.0, width - 28.0, 32.0, 22.0, main, true, true);
                                 Self::native_add_text(&mut snapshot, if running { "В работе" } else { "Не запущен" },
-                                    x + 14.0, 113.0, width - 28.0, 18.0, 10.0, muted, false, false);
+                                    x + 14.0, 111.0, width - 28.0, 16.0, 10.0, muted, false, false);
                             }
-                            Self::native_add_shape(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, 10.0, control_active, control_stroke);
-                            Self::native_add_shape(&mut snapshot, x + 86.0, 129.0, 72.0, 30.0, 10.0, control_fill, control_stroke);
-                            Self::native_add_text(&mut snapshot, if running { "Ⅱ Пауза" } else { "▶ Старт" },
-                                x + 14.0, 135.0, 64.0, 20.0, 11.0, main, true, false);
-                            Self::native_add_hit(&mut snapshot, x + 10.0, 129.0, 74.0, 30.0, Action::FocusToggle);
-                            Self::native_add_text(&mut snapshot, "↺ Сброс", x + 90.0, 135.0, 64.0, 20.0, 10.0, muted, false, false);
-                            Self::native_add_hit(&mut snapshot, x + 86.0, 129.0, 72.0, 30.0, Action::FocusReset);
+                            let button_gap = 6.0;
+                            let button_width = ((width - 20.0 - button_gap) * 0.5).clamp(28.0, 76.0);
+                            let group_width = button_width * 2.0 + button_gap;
+                            let group_start = (width - group_width).max(0.0) * 0.5;
+                            let first_button_x = x + group_start;
+                            let second_button_x = first_button_x + button_width + button_gap;
+                            Self::native_add_shape(&mut snapshot, first_button_x, 130.0, button_width, 30.0, 10.0, control_active, control_stroke);
+                            Self::native_add_shape(&mut snapshot, second_button_x, 130.0, button_width, 30.0, 10.0, control_fill, control_stroke);
+                            let toggle_label = if button_width < 48.0 { if running { "Ⅱ" } else { "▶" } }
+                                else if running { "Ⅱ Пауза" } else { "▶ Старт" };
+                            let reset_label = if button_width < 48.0 { "↺" } else { "↺ Сброс" };
+                            Self::native_add_text(&mut snapshot, toggle_label,
+                                first_button_x + 3.0, 136.0, button_width - 6.0, 20.0, 11.0, main, true, true);
+                            Self::native_add_hit(&mut snapshot, first_button_x, 130.0, button_width, 30.0, Action::FocusToggle);
+                            Self::native_add_text(&mut snapshot, reset_label, second_button_x + 3.0, 136.0,
+                                button_width - 6.0, 20.0, 10.0, muted, false, true);
+                            Self::native_add_hit(&mut snapshot, second_button_x, 130.0, button_width, 30.0, Action::FocusReset);
                         }
                                                 Some(widgets::WidgetContent::Events { next_title, next_date, next_time, upcoming }) => {
                             if widget_options.show_title {
@@ -5585,9 +5766,11 @@ impl DynamicIslandApp {
                 }
 
                 let tabs = self.island_tabs.lock().map(|value| value.clone()).unwrap_or_else(|_| vec!["Обзор".to_owned()]);
+                let visible_tab_count = tabs.len().min(6);
+                let tab_width = if visible_tab_count == 0 { 0.0 }
+                    else { ((624.0 - 24.0 - visible_tab_count as f32 * 6.0) / visible_tab_count as f32).clamp(72.0, 116.0) };
                 let mut tab_x = 18.0;
-                for tab in tabs.iter().take(6) {
-                    let tab_width = (tab.chars().count() as f32 * 7.2 + 42.0).clamp(78.0, 116.0);
+                for tab in tabs.iter().take(visible_tab_count) {
                     let selected = selected_tab == *tab;
                     if selected {
                         Self::native_add_shape(&mut snapshot, tab_x, 165.0, tab_width, 28.0, 14.0,
@@ -6440,8 +6623,8 @@ mod app_data_tests {
                 let widths = weighted_card_widths(&names, total, gap);
                 assert_eq!(widths.len(), widgets::BUILTIN_WIDGETS.len());
                 let used: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
-                assert!(used <= total.max(gap * (widths.len() - 1) as f32 + widths.len() as f32),
-                    "total {total}, gap {gap}, used {used}");
+                assert!((used - total).abs() < 0.01,
+                    "card row should fill the available width exactly: total {total}, gap {gap}, used {used}");
                 assert!(widths[1] > widths[0], "music card must be wider than the tasks card");
             }
         }

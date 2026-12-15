@@ -547,15 +547,21 @@ fn eased_progress(progress: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
+fn animation_duration_ms(base_ms: u64, intensity: f32) -> u64 {
+    let intensity = if intensity.is_finite() { intensity.clamp(0.0, 1.0) } else { 0.65 };
+    (base_ms as f32 * (0.55 + intensity * 0.45)).round().max(1.0) as u64
+}
+
 fn begin_window_animation(hwnd: HWND, target: NativeIslandMode, hide_after: bool, show_before: bool) {
     let mut rect = RECT::default();
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() { return; }
     let from_width = (rect.right - rect.left).max(1);
     let from_height = (rect.bottom - rect.top).max(1);
     let (base_width, base_height) = if hide_after { NativeIslandMode::Minimal.dimensions() } else { target.dimensions() };
-    let ui_scale = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
-        .and_then(|state| state.read().ok().map(|value| value.ui_scale))
-        .unwrap_or(1.0).clamp(0.8, 1.2));
+    let (ui_scale, animation_intensity) = SNAPSHOT.with(|snapshot| snapshot.borrow().as_ref()
+        .and_then(|state| state.read().ok().map(|value| (value.ui_scale, value.glass.animation_intensity)))
+        .unwrap_or((1.0, 0.65)));
+    let ui_scale = ui_scale.clamp(0.8, 1.2);
     let scale = DPI_SCALE.with(Cell::get) * ui_scale;
     let to_width = (base_width as f32 * scale).round() as i32;
     let to_height = (base_height as f32 * scale).round() as i32;
@@ -569,12 +575,14 @@ fn begin_window_animation(hwnd: HWND, target: NativeIslandMode, hide_after: bool
             SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW) };
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
         WINDOW_ANIMATION.with(|slot| *slot.borrow_mut() = Some(WindowAnimation {
-            started: Instant::now(), duration_ms: 240, from_width: start_width, from_height: start_height,
+            started: Instant::now(), duration_ms: animation_duration_ms(240, animation_intensity),
+            from_width: start_width, from_height: start_height,
             to_width, to_height, center_x, top: rect.top, hide_after: false,
         }));
     } else {
         WINDOW_ANIMATION.with(|slot| *slot.borrow_mut() = Some(WindowAnimation {
-            started: Instant::now(), duration_ms: if hide_after { 170 } else { 230 },
+            started: Instant::now(), duration_ms: animation_duration_ms(
+                if hide_after { 170 } else { 230 }, animation_intensity),
             from_width, from_height, to_width, to_height, center_x, top: rect.top, hide_after,
         }));
     }
@@ -752,7 +760,7 @@ fn clamp_window_to_monitor(hwnd: HWND) {
 
 #[cfg(test)]
 mod positioning_tests {
-    use super::{centered_window_left, eased_progress, window_size_differs};
+    use super::{animation_duration_ms, centered_window_left, eased_progress, window_size_differs};
 
     #[test]
     fn animation_easing_is_monotonic_and_reaches_both_endpoints() {
@@ -760,6 +768,14 @@ mod positioning_tests {
         assert!((eased_progress(1.0) - 1.0).abs() < f32::EPSILON);
         let values = [0.0, 0.25, 0.5, 0.75, 1.0].map(eased_progress);
         assert!(values.windows(2).all(|pair| pair[0] <= pair[1]));
+    }
+
+    #[test]
+    fn animation_intensity_scales_transition_duration_safely() {
+        assert_eq!(animation_duration_ms(240, 0.0), 132);
+        assert_eq!(animation_duration_ms(240, 1.0), 240);
+        assert!(animation_duration_ms(240, 0.75) > animation_duration_ms(240, 0.25));
+        assert_eq!(animation_duration_ms(170, f32::NAN), animation_duration_ms(170, 0.65));
     }
 
     #[test]

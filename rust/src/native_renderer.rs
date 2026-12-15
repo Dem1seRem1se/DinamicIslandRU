@@ -380,6 +380,28 @@ impl NativeGlassRenderer {
                     radiusX: shape.radius.max(0.0) * scale,
                     radiusY: shape.radius.max(0.0) * scale,
                 };
+                // Give larger widget surfaces a restrained floating depth without
+                // adding heavy shadows to the small transport and navigation controls.
+                if shape.width >= 100.0 && shape.height >= 44.0 {
+                    let shadow_rect = D2D1_ROUNDED_RECT {
+                        rect: D2D_RECT_F {
+                            left: rect.left,
+                            top: rect.top + 2.0 * scale,
+                            right: rect.right,
+                            bottom: rect.bottom + 2.0 * scale,
+                        },
+                        radiusX: shape.radius.max(0.0) * scale,
+                        radiusY: shape.radius.max(0.0) * scale,
+                    };
+                    let shadow = self.context.CreateSolidColorBrush(
+                        &D2D1_COLOR_F {
+                            r: 0.0, g: 0.0, b: 0.0,
+                            a: if style.light_theme { 0.075 } else { 0.18 },
+                        },
+                        None,
+                    )?;
+                    self.context.FillRoundedRectangle(&shadow_rect, &shadow);
+                }
                 let fill = self.context.CreateSolidColorBrush(
                     &D2D1_COLOR_F {
                         r: shape.fill[0] as f32 / 255.0,
