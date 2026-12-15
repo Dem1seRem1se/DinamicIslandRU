@@ -4484,7 +4484,27 @@ impl DynamicIslandApp {
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         let update_repaint_ctx = ui.ctx().clone();
         let accent = Color32::from_rgb(self.design.accent[0], self.design.accent[1], self.design.accent[2]);
-        page_header(ui, "ПЕРСОНАЛИЗАЦИЯ", "Настройки", "Внешний вид, поведение приложения и обновления", accent);
+        let dark = ui.visuals().dark_mode;
+        let primary = if dark { Color32::from_rgb(245, 243, 255) } else { Color32::from_rgb(37, 32, 51) };
+        let muted = if dark { Color32::from_rgb(154, 149, 174) } else { Color32::from_rgb(119, 113, 134) };
+        page_header(ui, "PREFERENCES  /  PERSONALIZATION", "Настройки", "Настрой внешний вид, поведение и обновления приложения.", accent);
+        ui.horizontal(|ui| {
+            glass_panel(ui, accent, 12, |ui| {
+                ui.label(egui::RichText::new("ТЕКУЩАЯ ТЕМА").size(8.0).strong().color(muted));
+                ui.label(egui::RichText::new(match self.design.theme_mode.as_str() { "light" => "Светлая", "dark" => "Тёмная", _ => "Системная" }).size(15.0).strong().color(primary));
+            });
+            glass_panel(ui, accent, 12, |ui| {
+                ui.horizontal(|ui| {
+                    let (swatch, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                    ui.painter().circle_filled(swatch.center(), 10.0, accent);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("АКЦЕНТ OVERLORD").size(8.0).strong().color(muted));
+                        ui.label(egui::RichText::new(format!("#{:02X}{:02X}{:02X}", self.design.accent[0], self.design.accent[1], self.design.accent[2])).size(12.0).strong().color(primary));
+                    });
+                });
+            });
+        });
+        ui.add_space(10.0);
 
         glass_panel(ui, accent, 18, |ui| {
             ui.label(egui::RichText::new("ТЕМА ПРИЛОЖЕНИЯ").size(10.0).strong().color(accent));
@@ -4509,7 +4529,7 @@ impl DynamicIslandApp {
                 };
             }
             ui.label(egui::RichText::new("Системная тема учитывает параметр оформления приложений Windows.").size(11.0)
-                .color(if ui.visuals().dark_mode { Color32::from_rgb(158, 170, 188) } else { Color32::from_rgb(105, 112, 128) }));
+                .color(if ui.visuals().dark_mode { muted } else { muted }));
         });
         ui.add_space(12.0);
 
@@ -4558,7 +4578,7 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("ОБНОВЛЕНИЯ").size(10.0).strong().color(accent));
             ui.add_space(8.0);
             let status = self.update_status.lock().map(|value| value.clone()).unwrap_or_else(|_| "Статус проверки недоступен".to_owned());
-            ui.label(egui::RichText::new(status).size(11.0).color(Color32::from_rgb(170, 182, 199)));
+            ui.label(egui::RichText::new(status).size(11.0).color(muted));
             if ui.button("Проверить обновления").clicked() {
                 if let Ok(mut value) = self.update_status.lock() {
                     *value = "Проверяю GitHub…".to_owned();
@@ -4569,7 +4589,7 @@ impl DynamicIslandApp {
             let assets = self.update_assets.lock().ok().and_then(|value| value.clone());
             if let Some(info) = assets.filter(|info| info.update_available) {
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(126, 190, 156)));
+                ui.label(egui::RichText::new(format!("Доступна версия {}", info.tag)).strong().color(Color32::from_rgb(64, 174, 133)));
                 if let (Some(url), Some(checksums)) = (info.installer_url.clone(), info.checksums_url.clone()) {
                     if ui.button("Скачать и запустить установщик").clicked() {
                         download_verified_update(url, "DynamicIslandRU-Setup-win-x64.exe", checksums, Arc::clone(&self.update_status), true, Arc::clone(&self.update_exit_requested), update_repaint_ctx.clone());
@@ -4613,7 +4633,7 @@ impl DynamicIslandApp {
         glass_panel(ui, accent, 18, |ui| {
             ui.label(egui::RichText::new("О ПРОГРАММЕ").size(10.0).strong().color(accent));
             ui.add_space(8.0);
-            ui.label(egui::RichText::new("Dynamic Island RU").size(16.0).strong().color(Color32::WHITE));
+            ui.label(egui::RichText::new("Dynamic Island RU").size(16.0).strong().color(primary));
             ui.label(egui::RichText::new("PROJECT OVERLORD").size(11.0).strong().color(accent));
             ui.label(format!("Версия: {}", APP_VERSION));
             ui.label("Владелец и автор проекта: Dem1seRem1se");
