@@ -192,10 +192,16 @@ impl AutomationStore {
         }
         match Self::load(path) {
             Ok(store) => Ok(store),
-            Err(primary_error) => match Self::load(&backup) {
-                Ok(store) => Ok(store),
-                Err(_) => Err(primary_error),
-            },
+            Err(primary_error) => {
+                if backup.exists() {
+                    match Self::load(&backup) {
+                        Ok(store) => Ok(store),
+                        Err(_) => Err(primary_error),
+                    }
+                } else {
+                    Err(primary_error)
+                }
+            }
         }
     }
 }
@@ -459,6 +465,17 @@ mod tests {
 
         assert_eq!(fs::read(sibling_path(&path, "corrupt")).unwrap(), corrupt_bytes);
         assert_eq!(AutomationStore::load(&path).unwrap(), replacement);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn corrupt_primary_without_backup_reports_error() {
+        let path = temp_file("corrupt-no-backup");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"{ corrupt").unwrap();
+
+        assert!(AutomationStore::load_with_backup(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{ corrupt");
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
