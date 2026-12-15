@@ -2390,19 +2390,28 @@ impl DynamicIslandApp {
             ui.label(egui::RichText::new("БЫСТРЫЕ СЦЕНАРИИ").size(9.0).strong().color(accent));
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                let quick = egui::Button::new("◷  Фокус завершён").corner_radius(CornerRadius::same(9));
+                let quick = egui::Button::new(egui::RichText::new("◷  Фокус завершён").strong().color(Color32::WHITE))
+                    .fill(accent).stroke(Stroke::NONE).corner_radius(CornerRadius::same(10));
                 if ui.add(quick).clicked() {
                     self.add_automation_rule("Показать остров после фокуса", automation::AutomationTrigger::FocusCompleted, automation::AutomationAction::ShowIsland);
                 }
-                if ui.button("♫  Старт музыки").clicked() {
-                    self.add_automation_rule("Показать остров при старте музыки", automation::AutomationTrigger::MediaStarted, automation::AutomationAction::ShowIsland);
-                }
-                if ui.button("Ⅱ  Музыка на паузе").clicked() {
-                    self.add_automation_rule("Скрыть остров на паузе", automation::AutomationTrigger::MediaPaused, automation::AutomationAction::HideIsland);
+                let secondary_fill = if dark { Color32::from_rgb(42, 38, 59) } else { Color32::from_rgb(245, 242, 250) };
+                let secondary_stroke = if dark { Color32::from_rgb(66, 60, 86) } else { Color32::from_rgb(226, 221, 237) };
+                for (label, name, trigger, action) in [
+                    ("♫  Старт музыки", "Показать остров при старте музыки", automation::AutomationTrigger::MediaStarted, automation::AutomationAction::ShowIsland),
+                    ("Ⅱ  Музыка на паузе", "Скрыть остров на паузе", automation::AutomationTrigger::MediaPaused, automation::AutomationAction::HideIsland),
+                ] {
+                    let button = egui::Button::new(egui::RichText::new(label).strong().color(primary))
+                        .fill(secondary_fill).stroke(Stroke::new(1.0, secondary_stroke)).corner_radius(CornerRadius::same(10));
+                    if ui.add(button).clicked() { self.add_automation_rule(name, trigger, action); }
                 }
                 #[cfg(windows)]
-                if ui.button("▣  Новое уведомление").clicked() {
-                    self.add_automation_rule("Показать остров при уведомлении", automation::AutomationTrigger::NotificationReceived, automation::AutomationAction::ShowIsland);
+                {
+                    let button = egui::Button::new(egui::RichText::new("▣  Новое уведомление").strong().color(primary))
+                        .fill(secondary_fill).stroke(Stroke::new(1.0, secondary_stroke)).corner_radius(CornerRadius::same(10));
+                    if ui.add(button).clicked() {
+                        self.add_automation_rule("Показать остров при уведомлении", automation::AutomationTrigger::NotificationReceived, automation::AutomationAction::ShowIsland);
+                    }
                 }
             });
         });
@@ -3342,10 +3351,21 @@ impl DynamicIslandApp {
                     .desired_width(230.0));
             });
         });
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.notification_filter, 0, "Все");
-            ui.selectable_value(&mut self.notification_filter, 1, "Непрочитанные");
-            ui.selectable_value(&mut self.notification_filter, 2, "Прочитанные");
+        ui.horizontal_wrapped(|ui| {
+            let filters = [
+                ("Все", 0usize, self.data.notification_center.notifications.len()),
+                ("Непрочитанные", 1usize, self.data.notification_center.unread_count),
+                ("Прочитанные", 2usize, self.data.notification_center.notifications.iter().filter(|item| item.is_read).count()),
+            ];
+            for (label, filter, count) in filters {
+                let selected = self.notification_filter == filter;
+                let fill = if selected { accent } else if dark { Color32::from_rgb(39, 36, 55) } else { Color32::from_rgb(245, 242, 250) };
+                let stroke = if selected { accent } else if dark { Color32::from_rgb(63, 58, 83) } else { Color32::from_rgb(226, 221, 237) };
+                let foreground = if selected { Color32::WHITE } else { primary };
+                let button = egui::Button::new(egui::RichText::new(format!("{label}  {count}")).size(10.0).strong().color(foreground))
+                    .fill(fill).stroke(Stroke::new(1.0, stroke)).corner_radius(CornerRadius::same(10));
+                if ui.add(button).clicked() { self.notification_filter = filter; }
+            }
         });
         let search = self.notification_search.trim().to_lowercase();
         let items: Vec<notifications::NotificationItem> = self.data.notification_center.notifications.iter()
@@ -3400,7 +3420,14 @@ impl DynamicIslandApp {
                                 let received = chrono::DateTime::<chrono::Utc>::from_timestamp(item.received_at, 0)
                                     .map(|value| value.with_timezone(&Local).format("%d.%m.%Y · %H:%M").to_string())
                                     .unwrap_or_else(|| "Время неизвестно".to_owned());
-                                ui.label(egui::RichText::new(received).size(9.0).color(muted));
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(received).size(9.0).color(muted));
+                                    if item.is_read {
+                                        ui.label(egui::RichText::new("ПРОЧИТАНО").size(8.0).strong().color(muted));
+                                    } else {
+                                        ui.label(egui::RichText::new("● НОВОЕ").size(8.0).strong().color(accent));
+                                    }
+                                });
                             });
                             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                                 if !item.is_read && ui.small_button("Прочитано").clicked() {
@@ -3844,7 +3871,16 @@ impl DynamicIslandApp {
                 ui.add_space(22.0);
                 ui.vertical(|ui| {
                     ui.add_space(9.0);
-                    ui.label(egui::RichText::new(title).size(22.0).strong().color(primary));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(title).size(22.0).strong().color(primary));
+                        let source_badge = egui::Frame::default()
+                            .fill(if dark { Color32::from_rgb(43, 38, 61) } else { Color32::from_rgb(245, 241, 251) })
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(8, 4));
+                        source_badge.show(ui, |ui| {
+                            ui.label(egui::RichText::new(source_display_name).size(9.0).strong().color(accent));
+                        });
+                    });
                     ui.label(egui::RichText::new(subtitle).size(12.0).color(muted));
                     ui.add_space(22.0);
                     ui.add(egui::ProgressBar::new(progress.clamp(0.0, 1.0)).desired_width(ui.available_width()).desired_height(7.0).fill(accent).text(""));
@@ -3870,8 +3906,17 @@ impl DynamicIslandApp {
                         });
                     });
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new(if selected.is_playing { "●  Воспроизведение" } else if media.has_session { "Ⅱ  Пауза" } else { "○  Ожидание" })
-                        .size(10.0).strong().color(if selected.is_playing { Color32::from_rgb(64, 174, 133) } else { muted }));
+                    let playback_label = if selected.is_playing { "●  ВОСПРОИЗВЕДЕНИЕ" } else if media.has_session { "Ⅱ  ПАУЗА" } else { "○  ОЖИДАНИЕ" };
+                    let playback_color = if selected.is_playing { Color32::from_rgb(64, 174, 133) } else { muted };
+                    egui::Frame::default()
+                        .fill(if selected.is_playing {
+                            Color32::from_rgba_unmultiplied(64, 174, 133, if dark { 34 } else { 22 })
+                        } else if dark { Color32::from_rgb(42, 38, 58) } else { Color32::from_rgb(245, 242, 250) })
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(egui::Margin::symmetric(9, 5))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(playback_label).size(9.0).strong().color(playback_color));
+                        });
                 });
             });
         });
