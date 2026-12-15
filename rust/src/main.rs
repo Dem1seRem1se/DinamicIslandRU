@@ -1065,6 +1065,10 @@ fn calendar_event_is_upcoming(event: &CalendarEvent, now: chrono::NaiveDateTime)
     date.and_time(time) >= now
 }
 
+fn scroll_max_offset(item_count: usize, visible_count: usize) -> usize {
+    item_count.saturating_sub(visible_count)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 struct TaskItem {
     title: String,
@@ -5670,7 +5674,7 @@ impl DynamicIslandApp {
         match selected.as_str() {
             "Заметки" => {
                 let lines: Vec<&str> = self.data.notes.lines().collect();
-                scroll_max = lines.len().saturating_sub(3);
+                scroll_max = scroll_max_offset(lines.len(), 3);
                 add("Заметки".to_owned(), top, 13.0, *main, true);
                 if lines.is_empty() {
                     add("Пока нет заметок".to_owned(), top + 28.0, 11.0, *muted, false);
@@ -5687,7 +5691,7 @@ impl DynamicIslandApp {
                     .filter(|event| calendar_event_is_upcoming(event, now.naive_local()))
                     .collect();
                 events.sort_by(|a, b| (&a.date, &a.time).cmp(&(&b.date, &b.time)));
-                scroll_max = events.len().saturating_sub(3);
+                scroll_max = scroll_max_offset(events.len(), 3);
                 if events.is_empty() {
                     add("Запланированных событий нет".to_owned(), top + 28.0, 11.0, *muted, false);
                 } else {
@@ -5698,7 +5702,7 @@ impl DynamicIslandApp {
                 }
             }
             "Задачи" => {
-                scroll_max = self.data.tasks.len().saturating_sub(3);
+                scroll_max = scroll_max_offset(self.data.tasks.len(), 3);
                 let done = self.data.tasks.iter().filter(|task| task.completed).count();
                 add(format!("Задачи · выполнено {done} из {}", self.data.tasks.len()), top, 13.0, *main, true);
                 for (index, task) in self.data.tasks.iter().skip(self.island_tab_scroll).take(3).enumerate() {
@@ -5848,14 +5852,14 @@ impl DynamicIslandApp {
                     Action::ScrollTab(delta) => {
                         let selected = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
                         let max_scroll = match selected.as_str() {
-                            "Заметки" => self.data.notes.lines().count().saturating_sub(3),
+                            "Заметки" => scroll_max_offset(self.data.notes.lines().count(), 3),
                             "События" => {
                                 let now = Local::now();
-                                self.data.calendar_events.iter()
+                                scroll_max_offset(self.data.calendar_events.iter()
                                     .filter(|event| calendar_event_is_upcoming(event, now.naive_local()))
-                                    .count().saturating_sub(3)
+                                    .count(), 3)
                             }
-                            "Задачи" => self.data.tasks.len().saturating_sub(3),
+                            "Задачи" => scroll_max_offset(self.data.tasks.len(), 3),
                             _ => 0,
                         };
                         self.island_tab_scroll = (self.island_tab_scroll as isize + delta.signum() as isize)
@@ -6055,6 +6059,15 @@ mod design_theme_tests {
     fn explicit_theme_modes_resolve_consistently_for_app_and_native_island() {
         assert!(resolved_light_theme("light"));
         assert!(!resolved_light_theme("dark"));
+    }
+
+    #[test]
+    fn native_tab_scroll_is_clamped_to_available_content() {
+        assert_eq!(scroll_max_offset(0, 3), 0);
+        assert_eq!(scroll_max_offset(2, 3), 0);
+        assert_eq!(scroll_max_offset(3, 3), 0);
+        assert_eq!(scroll_max_offset(4, 3), 1);
+        assert_eq!(scroll_max_offset(12, 3), 9);
     }
 }
 
