@@ -5656,11 +5656,16 @@ impl DynamicIslandApp {
         let mut scroll_max = 0usize;
         match selected.as_str() {
             "Заметки" => {
-                scroll_max = self.data.notes.chars().count().saturating_sub(180).saturating_add(119) / 120;
+                let lines: Vec<&str> = self.data.notes.lines().collect();
+                scroll_max = lines.len().saturating_sub(3);
                 add("Заметки".to_owned(), top, 13.0, *main, true);
-                let preview = if self.data.notes.trim().is_empty() { "Пока нет заметок".to_owned() }
-                    else { self.data.notes.chars().skip(self.island_tab_scroll.saturating_mul(120)).take(180).collect::<String>() };
-                add(preview, top + 28.0, 11.0, *muted, false);
+                if lines.is_empty() {
+                    add("Пока нет заметок".to_owned(), top + 28.0, 11.0, *muted, false);
+                } else {
+                    for (index, line) in lines.iter().skip(self.island_tab_scroll).take(3).enumerate() {
+                        add((*line).to_owned(), top + 27.0 + index as f32 * 21.0, 10.5, *muted, false);
+                    }
+                }
             }
                         "События" => {
                 add("Планируемые события".to_owned(), top, 13.0, *main, true);
@@ -5830,7 +5835,7 @@ impl DynamicIslandApp {
                     Action::ScrollTab(delta) => {
                         let selected = self.island_tab_state.lock().map(|value| value.clone()).unwrap_or_else(|_| "Обзор".to_owned());
                         let max_scroll = match selected.as_str() {
-                            "Заметки" => self.data.notes.chars().count().saturating_sub(180).saturating_add(119) / 120,
+                            "Заметки" => self.data.notes.lines().count().saturating_sub(3),
                             "События" => {
                                 let now = Local::now();
                                 self.data.calendar_events.iter()
