@@ -221,6 +221,49 @@ pub struct AutomationExecution {
     pub chain_depth: u8,
 }
 
+pub const MAX_JOURNAL_ENTRIES: usize = 100;
+
+/// Bounded in-memory history of actions actually executed during this app session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutomationJournalEntry {
+    pub rule_id: String,
+    pub rule_name: String,
+    pub trigger_label: String,
+    pub action_label: String,
+    pub executed_at: String,
+    pub result_label: String,
+}
+
+#[derive(Default)]
+pub struct AutomationJournal {
+    entries: VecDeque<AutomationJournalEntry>,
+}
+
+impl AutomationJournal {
+    pub fn record(&mut self, entry: AutomationJournalEntry) {
+        self.entries.push_back(entry);
+        while self.entries.len() > MAX_JOURNAL_ENTRIES {
+            self.entries.pop_front();
+        }
+    }
+
+    pub fn newest_first(&self) -> impl Iterator<Item = &AutomationJournalEntry> {
+        self.entries.iter().rev()
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
 #[derive(Default)]
 pub struct AutomationEngine {
     seen_event_ids: HashSet<String>,
@@ -353,6 +396,27 @@ mod tests {
 
         assert_eq!(engine.evaluate(&rules, &input).len(), 1);
         assert!(engine.evaluate(&rules, &input).is_empty());
+    }
+
+    #[test]
+    fn journal_is_bounded_and_returns_newest_entries_first() {
+        let mut journal = AutomationJournal::default();
+        for index in 0..(MAX_JOURNAL_ENTRIES + 3) {
+            journal.record(AutomationJournalEntry {
+                rule_id: format!("rule-{index}"),
+                rule_name: format!("Rule {index}"),
+                trigger_label: "Фокус завершён".to_owned(),
+                action_label: "Показать остров".to_owned(),
+                executed_at: format!("00:00:{index:02}"),
+                result_label: "Выполнено".to_owned(),
+            });
+        }
+
+        assert_eq!(journal.len(), MAX_JOURNAL_ENTRIES);
+        assert_eq!(journal.newest_first().next().unwrap().rule_id, "rule-102");
+        assert_eq!(journal.newest_first().last().unwrap().rule_id, "rule-3");
+        journal.clear();
+        assert!(journal.is_empty());
     }
 
     #[test]
